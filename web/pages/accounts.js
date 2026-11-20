@@ -1,0 +1,184 @@
+import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
+import { attachAmountInput } from '../components/amount-input.js';
+import { attachItemAutocomplete } from '../components/item-autocomplete.js';
+import { attachPaymentMethodManager } from '../components/payment-method-manager.js';
+import { attachDatePicker } from '../components/date-picker.js';
+
+const today = () => {
+    const date = new Date();
+    const part = (value) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
+};
+
+const amountFromRow = (row) => {
+    const deposit = String(row.deposit ?? 0);
+    const withdrawal = String(row.withdrawal ?? 0);
+    return {
+        amount: BigInt(deposit) === 0n && BigInt(withdrawal) !== 0n ? withdrawal : deposit,
+        direction: BigInt(deposit) === 0n && BigInt(withdrawal) !== 0n ? 'withdrawal' : 'deposit',
+        originalAmounts: BigInt(deposit) !== 0n && BigInt(withdrawal) !== 0n ? { deposit, withdrawal } : null,
+    };
+};
+
+export async function accounts(version, requestedId = '') {
+    try {
+        const [templates, managerTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, items, ledgerData] = await Promise.all([
+            loadTemplates('accounts'),
+            loadTemplates('components/payment-method-manager'),
+            loadTemplates('components/modal'),
+            loadTemplates('components/amount-input'),
+            loadTemplates('components/item-autocomplete'),
+            loadTemplates('components/date-picker'),
+            api('/api/accounts'),
+            api('/api/items'),
+            api('/api/ledger?from=' + encodeURIComponent(state.from)),
+        ]);
+        const page = cloneTemplate(templates);
+        const select = page.querySelector('#account-select');
+        const form = page.querySelector('#account-entry-form');
+        const rowsBody = page.querySelector('tbody');
+        const selectedId = String(requestedId || accountData.find((account) => BigInt(account.balance || 0) !== 0n)?.id ||
+            accountData[0]?.id || '');
+        for (const account of accountData) {
+            select.append(new Option(`${account.bank} - ${account.name}`, account.id));
+        }
+        select.value = selectedId;
+        const data = selectedId
+            ? await api(`/api/accounts/${selectedId}?from=${encodeURIComponent(state.from)}`)
+            : { rows: [], balance: 0 };
+        page.querySelector('#summary-period').textContent = `현황(기간: ${ledgerData.period.start.slice(5).replace('-', '/')} ~ ${ledgerData.period.last.slice(5).replace('-', '/')})`;
+        page.querySelector('#summary-income').textContent = `수입: ${money(ledgerData.income)}`;
+        page.querySelector('#summary-expense').textContent = `지출: ${money(ledgerData.expense)}`;
+        page.querySelector('#summary-balance').textContent = `현재잔액: ${money(ledgerData.balance)}`;
+        page.querySelector('#account-empty').hidden = data.rows.length !== 0;
+        attachDatePicker(page, datePickerTemplates, {
+            value: state.from,
+            onChange: (value) => {
+                state.from = value;
+                runAction(() => accounts(version, selectedId));
+            },
+        });
+
+        const options = accountData.map((account) => ({
+            id: String(account.id),
+            label: `${account.bank} - ${account.name}`,
+        }));
+        attachPaymentMethodManager(page, managerTemplates, {
+            type: 'accounts',
+            selectedId,
+            options,
+            amountTemplates,
+            modalTemplates,
+            onChanged: async (nextId) => {
+                await accounts(version, nextId);
+                return nextId;
+            },
+        });
+
+        let edit = null;
+        let amounts = { amount: '', direction: 'deposit', originalAmounts: null, changed: false };
+        const itemInput = attachItemAutocomplete(page, itemTemplates, {
+            required: true,
+            onChange: (value) => { form.elements.namedItem('title').value = value; },
+        });
+        itemInput.setTemplates(items.items);
+        const amountInput = attachAmountInput(page, amountTemplates, {
+            label: '금액',
+            required: true,
+            onChange: (value) => {
+                amounts.amount = value;
+                amounts.changed = true;
+            },
+        });
+
+        const reset = () => {
+            edit = null;
+            amounts = { amount: '', direction: 'deposit', originalAmounts: null, changed: false };
+            form.reset();
+            form.elements.namedItem('date').value = today();
+            form.querySelector('#account-entry-id-field').hidden = true;
+            form.querySelector('#account-entry-cancel').hidden = true;
+            form.querySelector('.go').textContent = '저장하기';
+            form.querySelector('#account-entry-warning').hidden = true;
+            itemInput.setValue('');
+            amountInput.setValue('');
+            amountInput.setLabel('금액');
+        };
+        const selectRow = (row) => {
+            edit = row;
+            amounts = { ...amountFromRow(row), changed: false };
+            form.elements.namedItem('id').value = row.id;
+            form.elements.namedItem('date').value = row.date;
+            form.elements.namedItem('memo').value = row.memo || '';
+            form.querySelector('#account-entry-id-field').hidden = false;
+            form.querySelector('#account-entry-cancel').hidden = false;
+            form.querySelector('.go').textContent = '수정하기';
+            form.querySelector(`input[name="direction"][value="${amounts.direction}"]`).checked = true;
+            itemInput.setValue(row.title || '');
+            amountInput.setValue(amounts.amount);
+            form.querySelector('#account-entry-warning').hidden = !amounts.originalAmounts;
+        };
+        const render = () => {
+            rowsBody.replaceChildren();
+            for (const row of data.rows) {
+                const element = cloneTemplate(templates, 'row').firstElementChild;
+                element.classList.toggle('selected', edit?.id === row.id);
+                element.querySelector('.id').textContent = row.id;
+                element.querySelector('.date').textContent = shortDate(row.date);
+                element.querySelector('.date').title = row.date;
+                element.querySelector('.title').textContent = row.title || '';
+                element.querySelector('.deposit').textContent = money(row.deposit);
+                element.querySelector('.withdrawal').textContent = money(row.withdrawal);
+                element.querySelector('.balance').textContent = money(row.balance);
+                element.querySelector('.memo').textContent = row.memo || '';
+                element.onclick = (event) => {
+                    if (!event.target.closest('.del')) selectRow(row);
+                };
+                element.querySelector('.del').onclick = (event) => {
+                    event.stopPropagation();
+                    if (confirm('삭제할까요?')) runAction(async () => {
+                        await api(`/api/accounts/${selectedId}/entries/${row.id}`, { method: 'DELETE' });
+                        if (edit?.id === row.id) reset();
+                        await accounts(version, selectedId);
+                    });
+                };
+                rowsBody.append(element);
+            }
+        };
+        form.querySelectorAll('input[name="direction"]').forEach((input) => {
+            input.onchange = () => {
+                amounts.changed = true;
+                amountInput.setLabel(input.value === 'deposit' ? '입금액' : '출금액');
+            };
+        });
+        form.onsubmit = (event) => {
+            event.preventDefault();
+            if (!selectedId) return;
+            runAction(async () => {
+                const values = new FormData(form);
+                const direction = values.get('direction');
+                const amount = values.get('amount').replace(/,/g, '');
+                const body = {
+                    date: values.get('date'),
+                    title: values.get('title'),
+                    deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : direction === 'deposit' ? amount : '0',
+                    withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : direction === 'withdrawal' ? amount : '0',
+                    memo: values.get('memo'),
+                };
+                await api(edit ? `/api/accounts/${selectedId}/entries/${edit.id}` : `/api/accounts/${selectedId}`, {
+                    method: edit ? 'PUT' : 'POST',
+                    body: JSON.stringify(body),
+                });
+                await accounts(version, selectedId);
+            });
+        };
+        form.querySelector('#account-entry-cancel').onclick = reset;
+        select.onchange = () => runAction(() => accounts(version, select.value));
+        amountInput.setValue('');
+        form.elements.namedItem('date').value = today();
+        render();
+        shell('통장', page, version);
+    } catch (error) {
+        showError(error, version, '통장');
+    }
+}

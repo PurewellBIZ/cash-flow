@@ -1,0 +1,9 @@
+/target/
+/example/
+/export/
+/data/
+/backup/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.pdb

@@ -1,0 +1,23 @@
+<template id="page">
+    <div class="monthly-report">
+        <div class="tools monthly-report-tools">
+            <h1>월결산 보고서</h1>
+            <form class="tools monthly-report-month-form">
+                <button type="button" class="monthly-prev">이전 달</button>
+                <label>월 <input id="month" type="month" min="1000-01" max="9999-12" required></label>
+                <button type="submit">조회</button>
+                <button type="button" class="monthly-next">다음 달</button>
+            </form>
+            <span id="report-chart-slot"></span>
+        </div>
+        <p id="period"></p>
+        <p id="error" class="search-error" role="alert" hidden></p>
+        <div class="grid monthly-report-grid">
+            <table>
+                <thead><tr><th>대분류</th><th>소분류</th><th>지난달 결산</th><th>이달의 결산</th><th>증감(이달-지난달)</th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <p id="empty" class="search-empty" hidden>결산할 내역이 없습니다.</p>
+        </div>
+    </div>
+</template>

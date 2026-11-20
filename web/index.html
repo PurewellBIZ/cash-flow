@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>가계부</title>
+    <link rel="stylesheet" href="/assets/globals.css">
+</head>
+
+<body>
+    <main id="app"><div class="unlock-screen" role="status">비밀번호 설정을 확인하는 중...</div></main>
+    <template id="unlock-page">
+        <div class="unlock-screen">
+            <form class="box unlock-form">
+                <h1>비밀번호 확인</h1>
+                <label>접속 비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+                <p class="search-error" role="alert" hidden></p>
+                <button class="go">확인</button>
+            </form>
+        </div>
+    </template>
+    <script type="module" src="/assets/app.js"></script>
+</body>
+
+</html>

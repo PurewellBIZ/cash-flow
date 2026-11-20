@@ -1,0 +1,182 @@
+use super::{error, lock_db, AppState};
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use chrono::{Datelike, Months, NaiveDate};
+use rusqlite::params;
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Debug, Deserialize)]
+pub(super) struct LedgerQuery {
+    from: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct LedgerInput {
+    date: String,
+    title: String,
+    #[serde(default)]
+    income: i64,
+    #[serde(default)]
+    expense: i64,
+    #[serde(default)]
+    category_code: Option<String>,
+    #[serde(default)]
+    memo: Option<String>,
+}
+
+pub(super) async fn ledger(
+    State(state): State<AppState>,
+    Query(query): Query<LedgerQuery>,
+) -> Response {
+    if NaiveDate::parse_from_str(&query.from, "%Y-%m-%d").is_err() {
+        return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
+    }
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    let mut stmt = match db.prepare(
+        "SELECT l.id,l.date,l.title,l.income,l.expense,l.category_code,
+         COALESCE(c.name,''),COALESCE(l.memo,''),
+         (SELECT COALESCE(SUM(income-expense),0) FROM ledger WHERE date < ?1)
+           + SUM(l.income-l.expense) OVER (ORDER BY l.date,l.id)
+         FROM ledger l LEFT JOIN categories c ON c.code=l.category_code
+         WHERE l.date >= ?1 ORDER BY l.date DESC,l.id DESC LIMIT 1000",
+    ) {
+        Ok(s) => s,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let rows = match stmt.query_map([&query.from], |r| Ok(json!({
+        "id": r.get::<_, i64>(0)?, "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
+        "income": r.get::<_, i64>(3)?, "expense": r.get::<_, i64>(4)?,
+        "category_code": r.get::<_, Option<String>>(5)?, "category": r.get::<_, String>(6)?,
+        "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?
+    }))) { Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(), Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let settle_day = db
+        .query_row(
+            "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|day| (1..=28).contains(day))
+        .unwrap_or(25);
+    let month_start = NaiveDate::parse_from_str(&format!("{}-01", &query.from[..7]), "%Y-%m-%d")
+        .map_err(|_| ())
+        .ok();
+    let Some(month_start) = month_start else {
+        return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
+    };
+    let Some(period_start) = month_start.with_day(settle_day) else {
+        return error(
+            "결산기간을 계산할 수 없습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    };
+    let Some(period_end) = period_start.checked_add_months(Months::new(1)) else {
+        return error(
+            "결산기간을 계산할 수 없습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    };
+    let period_last = period_end.pred_opt().unwrap_or(period_end);
+    let period_start = period_start.format("%Y-%m-%d").to_string();
+    let period_end = period_end.format("%Y-%m-%d").to_string();
+    let period_last = period_last.format("%Y-%m-%d").to_string();
+    let (income, expense): (i64, i64) = db
+        .query_row(
+            "SELECT COALESCE(SUM(income),0),COALESCE(SUM(expense),0)
+             FROM ledger WHERE date >= ?1 AND date < ?2",
+            [&period_start, &period_end],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap_or_default();
+    let balance: i64 = db
+        .query_row(
+            "SELECT COALESCE(SUM(income-expense),0) FROM ledger",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+    Json(json!({
+        "rows": rows,
+        "period": { "start": period_start, "end": period_end, "last": period_last },
+        "income": income,
+        "expense": expense,
+        "balance": balance,
+        "from": query.from
+    }))
+    .into_response()
+}
+
+pub(super) async fn create_ledger(
+    State(state): State<AppState>,
+    Json(input): Json<LedgerInput>,
+) -> Response {
+    if input.date.len() != 10 || input.title.trim().is_empty() {
+        return error("날짜와 품목이 필요합니다.", StatusCode::BAD_REQUEST);
+    }
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    match db.execute(
+        "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,?,?,?,?)",
+        params![
+            input.date,
+            input.title.trim(),
+            input.income,
+            input.expense,
+            input.category_code,
+            input.memo
+        ],
+    ) {
+        Ok(_) => Json(json!({"id": db.last_insert_rowid()})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+    }
+}
+
+pub(super) async fn update_ledger(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<LedgerInput>,
+) -> Response {
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    match db.execute(
+        "UPDATE ledger SET date=?,title=?,income=?,expense=?,category_code=?,memo=? WHERE id=?",
+        params![
+            input.date,
+            input.title.trim(),
+            input.income,
+            input.expense,
+            input.category_code,
+            input.memo,
+            id
+        ],
+    ) {
+        Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(_) => Json(json!({"ok": true})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+    }
+}
+
+pub(super) async fn delete_ledger(State(state): State<AppState>, Path(id): Path<i64>) -> Response {
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    match db.execute("DELETE FROM ledger WHERE id=?", [id]) {
+        Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(_) => Json(json!({"ok": true})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+    }
+}

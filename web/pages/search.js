@@ -1,0 +1,129 @@
+import { api, cloneTemplate, loadTemplates, money, shell, shortDate } from '../lib.js';
+import { attachAmountInput } from '../components/amount-input.js';
+
+const initialForm = {
+    dateEnabled: false, from: '', to: '', title: '', codes: '', type: 'either',
+    amount: '', comparison: 'equal', memo: '', sort: 'date', direction: 'desc',
+};
+
+function criteriaFromForm(form) {
+    const data = new FormData(form);
+    return {
+        dateEnabled: data.get('dateEnabled') === 'on',
+        from: data.get('from') || '',
+        to: data.get('to') || '',
+        title: data.get('title')?.trim() || '',
+        codes: data.get('codes')?.trim() || '',
+        type: data.get('type') || 'either',
+        amount: data.get('amount')?.replace(/,/g, '') || '',
+        comparison: data.get('comparison') || 'equal',
+        memo: data.get('memo')?.trim() || '',
+        sort: data.get('sort') || 'date',
+        direction: data.get('direction') || 'desc',
+    };
+}
+
+function setForm(form, criteria) {
+    form.elements.namedItem('dateEnabled').checked = criteria.dateEnabled;
+    for (const key of ['from', 'to', 'title', 'codes', 'memo', 'sort', 'direction', 'type', 'comparison']) {
+        form.elements.namedItem(key).value = criteria[key];
+    }
+    form.elements.namedItem('from').disabled = !criteria.dateEnabled;
+    form.elements.namedItem('to').disabled = !criteria.dateEnabled;
+}
+
+async function requestSearch(criteria, page) {
+    const params = new URLSearchParams({
+        title: criteria.title, codes: criteria.codes, type: criteria.type,
+        amount: criteria.amount, comparison: criteria.comparison, memo: criteria.memo,
+        sort: criteria.sort, direction: criteria.direction, page: String(page),
+    });
+    if (criteria.dateEnabled) {
+        params.set('from', criteria.from);
+        params.set('to', criteria.to);
+    }
+    return api('/api/ledger/search?' + params);
+}
+
+export async function search(version) {
+    const [templates, amountTemplates] = await Promise.all([
+        loadTemplates('search'),
+        loadTemplates('components/amount-input'),
+    ]);
+    const page = cloneTemplate(templates);
+    const form = page.querySelector('.search-form');
+    attachAmountInput(page, amountTemplates, {
+        label: '금액',
+        required: false,
+        onChange: () => {},
+    });
+    setForm(form, initialForm);
+    const resultBody = page.querySelector('tbody');
+    const empty = page.querySelector('#empty-result');
+    const status = page.querySelector('#result-status');
+    const pagination = page.querySelector('.search-pagination');
+    const pageNumber = page.querySelector('#page-number');
+    const previous = page.querySelector('#previous-page');
+    const next = page.querySelector('#next-page');
+    const error = page.querySelector('#search-error');
+    let submitted = null;
+    let currentPage = 1;
+    let result = null;
+    let loading = false;
+
+    const render = () => {
+        resultBody.replaceChildren();
+        if (result) {
+            for (const row of result.rows) {
+                const element = cloneTemplate(templates, 'row').firstElementChild;
+                element.querySelector('.id').textContent = row.id;
+                element.querySelector('.date').textContent = shortDate(row.date);
+                element.querySelector('.date').title = row.date;
+                element.querySelector('.title').textContent = row.title || '';
+                element.querySelector('.income').textContent = money(row.income);
+                element.querySelector('.expense').textContent = money(row.expense);
+                element.querySelector('.category').textContent = row.category_code
+                    ? `${row.category_code} ${row.category || ''}` : '';
+                element.querySelector('.memo').textContent = row.memo || '';
+                resultBody.append(element);
+            }
+        }
+        empty.hidden = !result || result.rows.length > 0;
+        empty.textContent = result ? '검색 결과가 없습니다.' : '검색 조건을 입력하고 검색해 주세요.';
+        status.textContent = result ? `${currentPage}페이지 · ${result.rows.length}건${result.hasMore ? ' 이상' : ''}` : '';
+        pagination.hidden = !result;
+        pageNumber.textContent = result ? `${currentPage}페이지` : '';
+        previous.disabled = loading || currentPage === 1;
+        next.disabled = loading || !result?.hasMore;
+        form.querySelector('.go').disabled = loading;
+        form.querySelector('.go').textContent = loading ? '검색 중...' : '검색하기';
+    };
+    const runSearch = async (criteria, pageNumberValue) => {
+        loading = true;
+        error.hidden = true;
+        render();
+        try {
+            result = await requestSearch(criteria, pageNumberValue);
+            submitted = criteria;
+            currentPage = pageNumberValue;
+        } catch (reason) {
+            error.textContent = reason.message;
+            error.hidden = false;
+        } finally {
+            loading = false;
+            render();
+        }
+    };
+
+    form.elements.namedItem('dateEnabled').onchange = (event) => {
+        form.elements.namedItem('from').disabled = !event.target.checked;
+        form.elements.namedItem('to').disabled = !event.target.checked;
+    };
+    form.onsubmit = (event) => {
+        event.preventDefault();
+        runSearch(criteriaFromForm(form), 1);
+    };
+    previous.onclick = () => runSearch(submitted, currentPage - 1);
+    next.onclick = () => runSearch(submitted, currentPage + 1);
+    shell('검색', page, version);
+}

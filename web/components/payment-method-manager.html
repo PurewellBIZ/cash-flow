@@ -1,0 +1,21 @@
+<template id="payment-method-manager">
+    <div>
+        <button type="button" class="payment-method-trigger"></button>
+        <div class="payment-method-content">
+            <h2 id="payment-method-title" class="payment-method-title"></h2>
+            <label>관리 대상
+                <select class="payment-method-select"></select>
+            </label>
+            <div class="payment-method-actions">
+                <button type="button" class="payment-method-new">새로 추가</button>
+                <button type="button" class="payment-method-delete">삭제</button>
+            </div>
+            <form>
+                <b class="payment-method-title"></b>
+                <fieldset class="payment-method-fields"></fieldset>
+                <small class="search-error" role="alert" hidden></small>
+                <button class="go">저장</button>
+            </form>
+        </div>
+    </div>
+</template>

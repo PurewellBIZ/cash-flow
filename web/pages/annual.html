@@ -1,0 +1,26 @@
+<template id="page">
+    <main class="annual-report">
+        <div class="tools annual-report-tools">
+            <h1>연결산 보고서</h1>
+            <form class="tools annual-report-year-form">
+                <button type="button" class="annual-prev">이전 연도</button>
+                <label>연도 <input class="annual-year-input" type="number" min="1000" max="9999" step="1" required></label>
+                <button type="submit">조회</button>
+                <button type="button" class="annual-next">다음 연도</button>
+            </form>
+            <span id="report-chart-slot"></span>
+        </div>
+        <p>설정된 결산일 기준 1월부터 12월까지의 가계부 지출입니다. 가계부에 저장되지 않은 카드 거래는 포함되지 않습니다.</p>
+        <p class="annual-description"></p>
+        <p class="annual-error search-error" role="alert" hidden></p>
+        <div class="grid annual-report-grid">
+            <p class="search-empty annual-loading" hidden>불러오는 중...</p>
+            <table class="annual-report-table" hidden>
+                <colgroup><col><col><col><col><col><col><col><col><col><col><col><col><col><col><col></colgroup>
+                <thead></thead>
+                <tbody></tbody>
+            </table>
+            <p class="search-empty annual-empty" hidden>결산할 내역이 없습니다.</p>
+        </div>
+    </main>
+</template>

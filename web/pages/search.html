@@ -1,0 +1,60 @@
+<template id="page">
+    <div class="search-wrap">
+        <div class="search-layout">
+            <section aria-label="검색 결과">
+                <div class="search-result-header"><strong>검색 결과</strong><span id="result-status"></span></div>
+                <div class="grid search-grid">
+                    <table class="transaction-table">
+                        <thead><tr><th hidden>번호</th><th class="date-column">날짜</th><th>품목</th><th class="money-column">수입</th><th class="money-column">지출</th><th>계정과목</th><th>메모</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                    <p id="empty-result" class="search-empty">검색 조건을 입력하고 검색해 주세요.</p>
+                </div>
+                <div class="search-pagination" hidden>
+                    <button type="button" id="previous-page">이전</button>
+                    <span id="page-number"></span>
+                    <button type="button" id="next-page">다음</button>
+                </div>
+            </section>
+            <form class="box search-form">
+                <fieldset><legend>정렬순서</legend>
+                    <label>항목<select name="sort">
+                        <option value="date">날짜</option><option value="title">품목</option>
+                        <option value="income">수입</option><option value="expense">지출</option>
+                        <option value="category">계정과목</option><option value="memo">메모</option>
+                    </select></label>
+                    <label>순서<select name="direction">
+                        <option value="asc">오름차순</option><option value="desc" selected>내림차순</option>
+                    </select></label>
+                </fieldset>
+                <fieldset><legend>날짜범위로 찾기</legend>
+                    <label><input type="checkbox" name="dateEnabled"> 검색조건에 포함하기</label>
+                    <label>시작일자<input type="date" name="from" disabled></label>
+                    <label>종료일자<input type="date" name="to" disabled></label>
+                </fieldset>
+                <label>품목으로 찾기<input name="title"></label>
+                <label>계정코드로 찾기<input name="codes" placeholder="00, 01, 0*"></label>
+                <small>쉼표로 구분하며, *는 해당 대분류 전체를 뜻합니다.</small>
+                <fieldset><legend>수입지출로 찾기</legend>
+                    <label>구분<select name="type">
+                        <option value="income">수입</option><option value="expense">지출</option><option value="either" selected>수입 또는 지출</option>
+                    </select></label>
+                    <div id="amount-input"></div>
+                    <label>찾기조건<select name="comparison">
+                        <option value="equal">같은 금액</option><option value="greater">보다 큰 금액</option><option value="less">보다 작은 금액</option>
+                    </select></label>
+                    <small>금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 찾습니다.</small>
+                </fieldset>
+                <label>메모로 찾기<input name="memo"></label>
+                <p class="search-error" id="search-error" role="alert" hidden></p>
+                <button class="go">검색하기</button>
+            </form>
+        </div>
+    </div>
+</template>
+<template id="row">
+    <tr>
+        <td class="id" hidden></td><td class="date date-column"></td><td class="title"></td>
+        <td class="income n"></td><td class="expense n red"></td><td class="category"></td><td class="memo"></td>
+    </tr>
+</template>

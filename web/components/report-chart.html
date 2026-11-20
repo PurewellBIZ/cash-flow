@@ -1,0 +1,31 @@
+<template id="report-chart">
+    <div class="report-chart">
+        <button type="button" class="report-chart-trigger">그래프</button>
+        <h2 id="report-chart-title">월결산 그래프</h2>
+        <div class="report-chart-content">
+                <form class="report-chart-date-form">
+                    <button type="button" class="report-chart-date-prev">이전 달</button>
+                    <label><span class="report-chart-date-label">월</span> <input class="report-chart-date-input" type="month" min="1000-01" max="9999-12" required></label>
+                    <button type="submit">조회</button>
+                    <button type="button" class="report-chart-date-next">다음 달</button>
+                </form>
+                <p class="report-chart-description"></p>
+                <div class="report-chart-controls">
+                    <label>그래프 종류 <select class="report-chart-type"><option value="bar">막대</option><option value="line">선</option><option value="pie">원형</option></select></label>
+                    <label>분류 <select class="report-chart-group"><option value="all">대분류 전체</option></select></label>
+                    <label class="report-chart-checkbox"><input type="checkbox" class="report-chart-income"> 수입 합계 표시</label>
+                    <label class="report-chart-pie-period" hidden>기간 <select class="report-chart-period"><option value="0">지난달</option><option value="1">이달</option></select></label>
+                </div>
+                <p class="report-chart-error search-error" role="alert" hidden></p>
+                <div class="report-chart-visual">
+                    <div class="report-chart-canvas"><svg viewBox="0 0 760 360" role="img"></svg></div>
+                    <div class="report-chart-legend" aria-label="그래프 범례"></div>
+                </div>
+                <div class="report-chart-tooltip" role="tooltip" hidden></div>
+                <details>
+                    <summary>그래프 데이터 표로 보기</summary>
+                    <div class="report-chart-table"><table><thead></thead><tbody></tbody></table></div>
+                </details>
+        </div>
+    </div>
+</template>

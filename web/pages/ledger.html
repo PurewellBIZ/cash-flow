@@ -1,0 +1,49 @@
+<template id="page">
+    <div class="wrap transaction-wrap">
+        <section>
+            <div class="tools">
+                <div id="date-picker"></div>
+            </div>
+            <div class="grid">
+                <table class="ledger-table transaction-table fixed-action-table">
+                    <thead>
+                        <tr><th hidden>번호</th><th class="date-column">날짜</th><th>품 목</th><th class="money-column">수입</th><th class="money-column">지출</th><th class="money-column">잔액</th><th>계정과목</th><th>메 모</th><th class="action-column"></th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+        <aside>
+            <form id="ledger-form" class="box">
+                <label id="id-field">번호<input name="id" type="number" readonly></label>
+                <label>입력일자<input name="date" type="date" required></label>
+                <label>계정코드
+                    <input type="hidden" name="category_code">
+                    <button type="button" class="category-picker-trigger" id="category-picker-trigger">분류 선택</button>
+                </label>
+                <div id="amount-input"></div>
+                <small id="amount-warning" hidden>기존 수입·지출 금액이 계정코드와 일치하지 않습니다. 금액이나 계정코드를 바꾸지 않으면 기존 금액이 유지됩니다.</small>
+                <label>품목<div id="item-autocomplete"></div></label>
+                <label>메모<textarea name="memo" rows="3"></textarea></label>
+                <button type="button" class="cancel-edit" id="cancel" hidden>새 거래 입력</button>
+                <button class="go"></button>
+            </form>
+        </aside>
+    </div>
+    <div class="summary-dock">
+        <div class="bar ledger-summary">
+            <span id="summary-period"></span>
+            <span id="summary-income"></span>
+            <span id="summary-expense"></span>
+            <span id="summary-balance"></span>
+        </div>
+    </div>
+</template>
+<template id="row">
+    <tr class="ledger-row">
+        <td class="id" hidden></td><td class="date date-column"></td><td class="title"></td>
+        <td class="income n"></td><td class="expense n red"></td><td class="balance n"></td>
+        <td class="category"></td><td class="memo"></td><td class="action-column"><button type="button" class="del">삭제</button></td>
+    </tr>
+</template>
+<template id="option"><option></option></template>

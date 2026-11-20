@@ -1,0 +1,10 @@
+<template id="page">
+    <div class="items-management">
+        <div class="tools items-heading"><h1>품목 관리</h1></div>
+        <form id="item-add" class="box item-template-add"><label>새 품목 템플릿<input name="title" maxlength="100" placeholder="새 품목 템플릿" required></label><button>추가</button></form>
+        <div class="grid items-table"><table><thead><tr><th>품목명</th><th>관리</th></tr></thead><tbody></tbody></table></div>
+    </div>
+</template>
+<template id="row">
+    <tr><td><input class="item-title" maxlength="100"></td><td><button class="item-save">저장</button><button class="item-delete">삭제</button></td></tr>
+</template>
