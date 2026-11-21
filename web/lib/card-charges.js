@@ -24,3 +24,11 @@ export function daysUntilPayment(payDate, currentDate) {
     if (!validDate(payDate) || !validDate(currentDate)) return null;
     return (Date.parse(`${payDate}T00:00:00Z`) - Date.parse(`${currentDate}T00:00:00Z`)) / 86400000;
 }
+
+export function shiftMonth(value, offset) {
+    const [year, month] = value.split('-').map(Number);
+    const index = (year - 1) * 12 + month - 1 + offset;
+    const nextYear = Math.floor(index / 12) + 1;
+    if (nextYear < 1 || nextYear > 9999) return value;
+    return `${String(nextYear).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
+}

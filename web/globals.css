@@ -823,6 +823,14 @@ button.cancel-edit {
     flex-wrap: wrap
 }
 
+.card-month-tools {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px
+}
+
 .tools input,
 .tools select {
     width: auto

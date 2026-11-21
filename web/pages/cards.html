@@ -11,13 +11,35 @@
                         <option value="">전체</option>
                     </select>
                 </label>
-                <label>결제년월 <input id="pay-month" type="month" min="0001-01" max="9999-12" required> 까지</label>
-                <button type="button" id="pay-all">모두 결제하기</button>
+                <div class="card-month-tools">
+                    <label>결제년월
+                        <button type="button" id="pay-month-previous">&lt;한달전</button>
+                        <input id="pay-month" type="month" min="0001-01" max="9999-12" required>
+                        <button type="button" id="pay-month-next">한달뒤&gt;</button>
+                        까지</label>
+                    <button type="button" id="pay-all">모두 결제하기</button>
+                </div>
             </div>
             <p id="pay-month-note" class="search-error" hidden>카드 결제일이 없어 현재 월을 표시합니다. 카드 관리에서 결제일을 설정해 주세요.</p>
             <div class="grid">
                 <table class="card-charges-table transaction-table fixed-action-table">
-                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>품목</th><th class="money-column">사용금액</th><th class="money-column">수수료</th><th>결제여부</th><th class="date-column">결제일</th><th>할부개월</th><th>회차</th><th class="money-column">결제후남은금액</th><th>계정과목</th><th>메모</th><th class="action-column"></th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th hidden>번호</th>
+                            <th class="date-column">거래일자</th>
+                            <th>품목</th>
+                            <th class="money-column">사용금액</th>
+                            <th class="money-column">수수료</th>
+                            <th>결제여부</th>
+                            <th class="date-column">결제일</th>
+                            <th>할부개월</th>
+                            <th>회차</th>
+                            <th class="money-column">결제후남은금액</th>
+                            <th>계정과목</th>
+                            <th>메모</th>
+                            <th class="action-column"></th>
+                        </tr>
+                    </thead>
                     <tbody></tbody>
                 </table>
                 <p class="search-empty" id="card-empty" hidden>카드 거래 내역이 없습니다.</p>
@@ -69,7 +91,17 @@
             </div>
             <div class="grid">
                 <table class="transaction-table">
-                    <thead><tr><th class="date-column">거래일자</th><th class="date-column">결제일</th><th>품목</th><th class="money-column">사용금액</th><th class="money-column">수수료</th><th>계정과목</th><th>메모</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th class="date-column">거래일자</th>
+                            <th class="date-column">결제일</th>
+                            <th>품목</th>
+                            <th class="money-column">사용금액</th>
+                            <th class="money-column">수수료</th>
+                            <th>계정과목</th>
+                            <th>메모</th>
+                        </tr>
+                    </thead>
                     <tbody></tbody>
                 </table>
                 <p class="search-empty" id="payment-empty" hidden>이 달에 결제할 미결제 내역이 없습니다.</p>
@@ -87,7 +119,8 @@
                 <p id="payment-account"></p>
                 <label><input type="checkbox" name="add_to_ledger" checked> 가계부에도 추가하기</label>
                 <label><input type="checkbox" name="add_to_account" checked> 통장에도 추가하기</label>
-                <small>항목별 결제일과 사용금액 및 수수료 합계로 기록합니다. 기존 가계부·통장 내역과 중복될 수 있으며, 이후 카드 거래를 수정·삭제해도 기록은 자동 변경되지 않습니다.</small>
+                <small>항목별 결제일과 사용금액 및 수수료 합계로 기록합니다. 기존 가계부·통장 내역과 중복될 수 있으며, 이후 카드 거래를 수정·삭제해도 기록은 자동 변경되지
+                    않습니다.</small>
                 <p class="search-error" id="payment-error" role="alert" hidden></p>
                 <button class="go" type="submit">결제하기</button>
             </form>
@@ -96,16 +129,29 @@
 </template>
 <template id="payment-row">
     <tr>
-        <td class="used-date date-column"></td><td class="pay-date date-column"></td><td class="title"></td>
-        <td class="amount n"></td><td class="fee n"></td><td class="category"></td><td class="memo"></td>
+        <td class="used-date date-column"></td>
+        <td class="pay-date date-column"></td>
+        <td class="title"></td>
+        <td class="amount n"></td>
+        <td class="fee n"></td>
+        <td class="category"></td>
+        <td class="memo"></td>
     </tr>
 </template>
 <template id="row">
     <tr class="ledger-row">
-        <td class="id" hidden></td><td class="used-date date-column"></td><td class="title"></td>
-        <td class="amount n"></td><td class="fee n"></td><td class="paid"></td>
-        <td class="pay-date date-column"></td><td class="installments"></td><td class="installment-number"></td>
-        <td class="remaining-amount n"></td><td class="category"></td>
-        <td class="memo"></td><td class="action-column"><button type="button" class="del">삭제</button></td>
+        <td class="id" hidden></td>
+        <td class="used-date date-column"></td>
+        <td class="title"></td>
+        <td class="amount n"></td>
+        <td class="fee n"></td>
+        <td class="paid"></td>
+        <td class="pay-date date-column"></td>
+        <td class="installments"></td>
+        <td class="installment-number"></td>
+        <td class="remaining-amount n"></td>
+        <td class="category"></td>
+        <td class="memo"></td>
+        <td class="action-column"><button type="button" class="del">삭제</button></td>
     </tr>
 </template>

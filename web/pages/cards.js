@@ -3,7 +3,7 @@ import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
-import { daysUntilPayment, nextCardPayDate } from '../lib/card-charges.js';
+import { daysUntilPayment, nextCardPayDate, shiftMonth } from '../lib/card-charges.js';
 
 const today = () => {
     const date = new Date();
@@ -76,6 +76,19 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             currentPage = 1;
             runAction(() => cards(version, cardId, false));
         };
+        const changeMonth = (offset) => {
+            const nextMonth = shiftMonth(payMonth, offset);
+            if (nextMonth === payMonth) return;
+            payMonth = nextMonth;
+            currentPage = 1;
+            runAction(() => cards(version, cardId, false));
+        };
+        const previousMonth = page.querySelector('#pay-month-previous');
+        previousMonth.disabled = payMonth === '0001-01';
+        previousMonth.onclick = () => changeMonth(-1);
+        const nextMonth = page.querySelector('#pay-month-next');
+        nextMonth.disabled = payMonth === '9999-12';
+        nextMonth.onclick = () => changeMonth(1);
         page.querySelector('#pay-month-note').hidden = !selectedCard || Boolean(nextPayment);
         const payAll = page.querySelector('#pay-all');
         payAll.disabled = !selectedCard;
