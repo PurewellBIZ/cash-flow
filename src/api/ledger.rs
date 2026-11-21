@@ -61,7 +61,8 @@ pub(super) async fn ledger(
         "SELECT l.id,l.date,l.title,l.income,l.expense,l.category_code,
          COALESCE(c.name,''),COALESCE(l.memo,''),
          (SELECT COALESCE(SUM(income-expense),0) FROM ledger WHERE date < ?1)
-           + SUM(l.income-l.expense) OVER (ORDER BY l.date,l.id)
+           + SUM(l.income-l.expense) OVER (ORDER BY l.date,l.id),
+         l.transaction_date
          FROM ledger l LEFT JOIN categories c ON c.code=l.category_code
          WHERE l.date >= ?1 ORDER BY l.date DESC,l.id DESC LIMIT 1000",
     ) {
@@ -72,7 +73,8 @@ pub(super) async fn ledger(
         "id": r.get::<_, i64>(0)?.to_string(), "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
         "income": r.get::<_, i64>(3)?, "expense": r.get::<_, i64>(4)?,
         "category_code": r.get::<_, Option<String>>(5)?, "category": r.get::<_, String>(6)?,
-        "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?
+        "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?,
+        "transaction_date": r.get::<_, Option<String>>(9)?
     }))) { Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(), Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
     let settle_day = db
         .query_row(

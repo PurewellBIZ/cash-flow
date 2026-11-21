@@ -1,6 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
-import { attachCategoryPicker } from '../components/category-picker.js';
+import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { daysUntilPayment, nextCardPayDate } from '../lib/card-charges.js';
@@ -12,6 +12,10 @@ const today = () => {
 };
 
 const amountValue = (value) => String(value ?? '').replace(/,/g, '');
+const selectedPaymentPreview = (cardId, ids) => api(`/api/cards/${encodeURIComponent(cardId)}/payment/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+});
 let paidFilter = '0';
 let payMonth = today().slice(0, 7);
 let currentPage = 1;
@@ -75,7 +79,18 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         page.querySelector('#pay-month-note').hidden = !selectedCard || Boolean(nextPayment);
         const payAll = page.querySelector('#pay-all');
         payAll.disabled = !selectedCard;
-        payAll.onclick = () => window.go('card-payment', cardId, payMonth);
+        payAll.onclick = () => runAction(async () => {
+            const month = payMonth;
+            payAll.disabled = true;
+            try {
+                const preview = await api(`/api/cards/${encodeURIComponent(cardId)}/payment?month=${encodeURIComponent(month)}`);
+                if (payAll.isConnected && request === cardsRequest && month === payMonth) {
+                    await window.go('card-payment', cardId, month, preview);
+                }
+            } finally {
+                if (payAll.isConnected) payAll.disabled = false;
+            }
+        });
         const pagination = page.querySelector('#card-pagination');
         pagination.hidden = paidFilter === '0' || (currentPage === 1 && !result.hasMore);
         page.querySelector('#card-page-number').textContent = `${currentPage}페이지`;
@@ -119,12 +134,8 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             required: true,
             onChange: (value) => { fee = value; },
         });
-        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {
-            updateCategoryControls();
-        }, { isSelectable: (category) => !String(category.code).startsWith('0') });
-        const updateCategoryControls = () => {
-            form.querySelector('#clear-category').hidden = !form.elements.namedItem('category_code').value;
-        };
+        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {},
+            { openOnTab: true, isSelectable: (category) => !String(category.code).startsWith('0') });
 
         const setPayDate = () => {
             if (!payDateManual && selectedCard) {
@@ -146,7 +157,6 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             form.querySelector('.go').textContent = '저장하기 (F12)';
             form.elements.namedItem('installments').disabled = false;
             form.querySelector('#pay-date-label').textContent = '첫 결제일';
-            form.querySelector('#clear-category').hidden = true;
             itemInput.setValue('');
             categoryPicker.setValue('');
             amountInput.setValue('');
@@ -213,6 +223,17 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             ownerId: cardId,
             onUpdated: () => cards(version, cardId, false),
             isSelectable: (category) => !String(category.code).startsWith('0'),
+            contextAction: {
+                label: '선택한 것 결제하기',
+                enabled: (ids) => ids.length > 0 && ids.every((id) => rowsById.get(id)?.paid === false),
+                run: async (ids) => {
+                    const month = payMonth;
+                    const preview = await selectedPaymentPreview(cardId, ids);
+                    if (body.isConnected && request === cardsRequest && month === payMonth) {
+                        await window.go('card-payment', cardId, month, preview, ids);
+                    }
+                },
+            },
         });
 
         const payment = result.payment;
@@ -232,11 +253,6 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         page.querySelector('#card-empty').hidden = result.rows.length !== 0;
         form.elements.namedItem('used_date').onchange = () => { payDateManual = false; setPayDate(); };
         form.elements.namedItem('pay_date').onchange = () => { payDateManual = true; };
-        page.querySelector('#clear-category').onclick = () => {
-            form.elements.namedItem('category_code').value = '';
-            categoryPicker.setValue('');
-            form.querySelector('#clear-category').hidden = true;
-        };
         form.onsubmit = (event) => {
             event.preventDefault();
             const submit = form.querySelector('.go');
@@ -254,7 +270,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
                         fee: amountValue(fee),
                         installments: values.get('installments') ?? '0',
                         paid: edit?.paid ?? false,
-                        category_code: values.get('category_code'),
+                        category_code: requireCategory(form),
                         memo: values.get('memo'),
                     };
                     const url = edit ? `/api/cards/${cardId}/charges?entry=${edit.id}` : `/api/cards/${cardId}/charges`;
@@ -275,10 +291,12 @@ export async function cards(version, requestedId = '', resetMonth = true) {
     }
 }
 
-export async function cardPayment(version, cardId, month) {
+export async function cardPayment(version, cardId, month, paymentPreview = null, paymentIds = null) {
     const [templates, preview] = await Promise.all([
         loadTemplates('cards'),
-        api(`/api/cards/${encodeURIComponent(cardId)}/payment?month=${encodeURIComponent(month)}`),
+        paymentPreview ?? (paymentIds
+            ? selectedPaymentPreview(cardId, paymentIds)
+            : api(`/api/cards/${encodeURIComponent(cardId)}/payment?month=${encodeURIComponent(month)}`)),
     ]);
     const page = cloneTemplate(templates, 'payment');
     const form = page.querySelector('#payment-form');
@@ -286,7 +304,7 @@ export async function cardPayment(version, cardId, month) {
     const submit = form.querySelector('.go');
     const body = page.querySelector('tbody');
     let busy = false;
-    page.querySelector('#payment-heading').textContent = `${preview.company || ''} ${preview.name || ''} · ${month} 결제 예정`.trim();
+    page.querySelector('#payment-heading').textContent = `${preview.company || ''} ${preview.name || ''} · ${paymentIds ? '선택 내역' : month} 결제 예정`.trim();
     page.querySelector('#payment-account').textContent = preview.account_exists
         ? `연결 통장: ${[preview.account_bank, preview.account_number, preview.account_owner].filter(Boolean).join(' / ')}`
         : '연결 통장이 없습니다. 통장에 추가하려면 카드 관리에서 연결해 주세요.';
@@ -304,7 +322,7 @@ export async function cardPayment(version, cardId, month) {
         ]) element.querySelector(selector).textContent = value || '';
         element.querySelector('.amount').textContent = money(row.amount);
         element.querySelector('.fee').textContent = money(row.fee);
-        element.querySelector('.category').textContent = [row.category_code, row.category].filter(Boolean).join(' ');
+        element.querySelector('.category').textContent = row.category || '';
         body.append(element);
         amountTotal += BigInt(row.amount);
         feeTotal += BigInt(row.fee);
@@ -318,7 +336,7 @@ export async function cardPayment(version, cardId, month) {
     page.querySelector('#payment-empty').hidden = preview.rows.length !== 0;
     submit.disabled = preview.rows.length === 0;
     page.querySelector('#payment-return').onclick = () => window.go('cards', cardId, month);
-    page.querySelector('#payment-refresh').onclick = () => window.go('card-payment', cardId, month);
+    page.querySelector('#payment-refresh').onclick = () => window.go('card-payment', cardId, month, null, paymentIds);
     form.onsubmit = async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -330,7 +348,7 @@ export async function cardPayment(version, cardId, month) {
             const result = await api(`/api/cards/${encodeURIComponent(cardId)}/payment`, {
                 method: 'POST',
                 body: JSON.stringify({
-                    month, preview,
+                    month, preview, selected_ids: paymentIds,
                     add_to_ledger: form.elements.namedItem('add_to_ledger').checked,
                     add_to_account: form.elements.namedItem('add_to_account').checked,
                 }),

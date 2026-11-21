@@ -16,7 +16,7 @@ async function search(version) {
 
 let unlocked = false;
 
-export async function go(page, selectedId = '', selectedMonth = '') {
+export async function go(page, selectedId = '', selectedMonth = '', paymentPreview = null, paymentIds = null) {
     if (!unlocked) return;
     const version = beginNavigation();
     if (version === null) return;
@@ -25,7 +25,7 @@ export async function go(page, selectedId = '', selectedMonth = '') {
         if (page === 'search') return await search(version);
         if (page === 'accounts') return await accounts(version, selectedId);
         if (page === 'cards') return await cards(version, selectedId, !selectedMonth);
-        if (page === 'card-payment') return await cardPayment(version, selectedId, selectedMonth);
+        if (page === 'card-payment') return await cardPayment(version, selectedId, selectedMonth, paymentPreview, paymentIds);
         if (page === 'accounts-manage') return await paymentMethodManager(version, 'accounts', selectedId);
         if (page === 'cards-manage') return await paymentMethodManager(version, 'cards', selectedId);
         if (page === 'report') return await monthlyReport(version);

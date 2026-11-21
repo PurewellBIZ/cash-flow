@@ -69,9 +69,9 @@ export async function search(version) {
         if (!current.split(',').some((part) => part.trim().toLowerCase() === code.toLowerCase())) {
             codes.value = current ? `${current}${current.endsWith(',') ? ' ' : ', '}${code}` : code;
         }
-        categoryTrigger.textContent = '계정코드 추가';
+        categoryTrigger.textContent = '계정과목 추가';
     });
-    categoryTrigger.textContent = '계정코드 추가';
+    categoryTrigger.textContent = '계정과목 추가';
     const resultBody = page.querySelector('tbody');
     const empty = page.querySelector('#empty-result');
     const status = page.querySelector('#result-status');
@@ -96,8 +96,9 @@ export async function search(version) {
                 element.querySelector('.title').textContent = row.title || '';
                 element.querySelector('.income').textContent = money(row.income);
                 element.querySelector('.expense').textContent = money(row.expense);
-                element.querySelector('.category').textContent = row.category_code
-                    ? `${row.category_code} ${row.category || ''}` : '';
+                element.querySelector('.category').textContent = row.category || '';
+                element.querySelector('.transaction-date').textContent = shortDate(row.transaction_date);
+                element.querySelector('.transaction-date').title = row.transaction_date || '';
                 element.querySelector('.memo').textContent = row.memo || '';
                 resultBody.append(element);
             }

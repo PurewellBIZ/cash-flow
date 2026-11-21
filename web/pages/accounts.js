@@ -1,6 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
-import { attachCategoryPicker } from '../components/category-picker.js';
+import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { attachDatePicker } from '../components/date-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
@@ -78,10 +78,7 @@ export async function accounts(version, requestedId = '') {
                 amounts.changed = true;
             },
         });
-        const clearCategory = form.querySelector('#clear-account-category');
-        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {
-            clearCategory.hidden = !form.elements.namedItem('category_code').value;
-        });
+        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {}, { openOnTab: true });
 
         const reset = () => {
             edit = null;
@@ -126,6 +123,8 @@ export async function accounts(version, requestedId = '') {
                 element.querySelector('.withdrawal').textContent = money(row.withdrawal);
                 element.querySelector('.balance').textContent = money(row.balance);
                 element.querySelector('.category').textContent = row.category || '';
+                element.querySelector('.transaction-date').textContent = shortDate(row.transaction_date);
+                element.querySelector('.transaction-date').title = row.transaction_date || '';
                 element.querySelector('.memo').textContent = row.memo || '';
                 element.querySelector('.del').onclick = (event) => {
                     event.stopPropagation();
@@ -144,7 +143,6 @@ export async function accounts(version, requestedId = '') {
                 amountInput.setLabel(input.value === 'deposit' ? '입금액' : '출금액');
             };
         });
-        clearCategory.onclick = () => categoryPicker.setValue('');
         form.onsubmit = (event) => {
             event.preventDefault();
             if (!selectedId) return;
@@ -157,7 +155,7 @@ export async function accounts(version, requestedId = '') {
                     title: values.get('title'),
                     deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : direction === 'deposit' ? amount : '0',
                     withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : direction === 'withdrawal' ? amount : '0',
-                    category_code: values.get('category_code') || null,
+                    category_code: requireCategory(form),
                     memo: values.get('memo'),
                 };
                 await api(edit ? `/api/accounts/${selectedId}/entries/${edit.id}` : `/api/accounts/${selectedId}`, {

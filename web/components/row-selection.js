@@ -89,6 +89,7 @@ export function attachRowSelection(body, {
     ownerId = null,
     onUpdated,
     isSelectable,
+    contextAction = null,
 }) {
     const rows = [...body.querySelectorAll('tr.ledger-row')];
     const rowIndexes = new Map(rows.map((row, index) => [row, index]));
@@ -114,8 +115,16 @@ export function attachRowSelection(body, {
         menu.append(button);
         return [field, button];
     });
+    const actionItem = contextAction && document.createElement('button');
+    if (actionItem) {
+        actionItem.type = 'button';
+        actionItem.setAttribute('role', 'menuitem');
+        actionItem.textContent = contextAction.label;
+        menu.append(actionItem);
+    }
     body.closest('.transaction-wrap').append(menu);
 
+    const selectedIds = () => [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
     const paint = () => {
         rows.forEach((row, index) => {
             const isSelected = selected.has(index);
@@ -161,14 +170,14 @@ export function attachRowSelection(body, {
     });
 
     menuItem.onclick = () => {
-        const ids = [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
+        const ids = selectedIds();
         const trigger = menuTarget;
         closeMenu();
         if (ids.length) updateCategory(ids, trigger);
     };
     for (const [field, button] of textItems) {
         button.onclick = () => {
-            const ids = [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
+            const ids = selectedIds();
             const trigger = menuTarget;
             closeMenu();
             if (!ids.length) return;
@@ -189,6 +198,13 @@ export function attachRowSelection(body, {
                 });
                 await onUpdated();
             });
+        };
+    }
+    if (actionItem) {
+        actionItem.onclick = () => {
+            const ids = selectedIds();
+            closeMenu();
+            if (ids.length && contextAction.enabled(ids)) runAction(() => contextAction.run(ids));
         };
     }
     body.addEventListener('click', (event) => {
@@ -258,6 +274,7 @@ export function attachRowSelection(body, {
         }
         row.tabIndex = -1;
         menuTarget = row;
+        if (actionItem) actionItem.hidden = !contextAction.enabled(selectedIds());
         menu.hidden = false;
         const bounds = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(0, Math.min(event.clientX, window.innerWidth - bounds.width))}px`;

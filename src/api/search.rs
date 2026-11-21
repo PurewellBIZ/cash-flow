@@ -168,7 +168,7 @@ pub(super) async fn search(
     };
     let sql = format!(
         "SELECT l.id,l.date,l.title,l.income,l.expense,l.category_code,
-                COALESCE(c.name,''),COALESCE(l.memo,'')
+                COALESCE(c.name,''),COALESCE(l.memo,''),l.transaction_date
          FROM ledger l LEFT JOIN categories c ON c.code=l.category_code
          {where_clause}
          ORDER BY {sort} {direction}, l.id {direction}
@@ -196,6 +196,10 @@ pub(super) async fn search(
             Ok(None) => break,
             Err(err) => return error(err.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         };
+        let transaction_date: Option<String> = match row.get(8) {
+            Ok(value) => value,
+            Err(err) => return error(err.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        };
         result.push(json!({
             "id": row.get::<_, i64>(0).unwrap_or_default(),
             "date": row.get::<_, String>(1).unwrap_or_default(),
@@ -205,6 +209,7 @@ pub(super) async fn search(
             "category_code": row.get::<_, Option<String>>(5).unwrap_or(None),
             "category": row.get::<_, String>(6).unwrap_or_default(),
             "memo": row.get::<_, String>(7).unwrap_or_default(),
+            "transaction_date": transaction_date,
         }));
     }
     let has_more = result.len() > PAGE_SIZE as usize;

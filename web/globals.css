@@ -37,6 +37,7 @@ button, input, select, textarea {
 }
 
 .page-shortcuts button {
+    font-size: calc(14px * var(--font-scale, 1));
     font-weight: normal
 }
 
@@ -477,10 +478,15 @@ body.selecting-rows {
 }
 
 .bulk-context-menu button {
+    display: block;
     width: 100%;
     border: 0;
     background: transparent;
     text-align: left
+}
+
+.bulk-context-menu button[hidden] {
+    display: none
 }
 
 .bulk-context-menu button:hover,

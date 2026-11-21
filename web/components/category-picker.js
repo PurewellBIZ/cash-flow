@@ -1,6 +1,15 @@
 import { cloneTemplate } from '../lib.js';
 import { createModal } from './modal.js';
 
+export function requireCategory(form) {
+    const code = form.elements.namedItem('category_code').value.trim();
+    if (!code) {
+        form.querySelector('#category-picker-trigger').focus();
+        throw Error('계정과목을 선택해 주세요.');
+    }
+    return code;
+}
+
 function shortcutKey(event) {
     if (event.ctrlKey || event.metaKey || event.altKey) return '';
     if (/^[a-z0-9]$/i.test(event.key)) return event.key.toUpperCase();
@@ -13,6 +22,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     trigger: pickerTrigger = page.querySelector('#category-picker-trigger'),
     input: pickerInput = page.querySelector('input[name="category_code"]'),
     manual = false,
+    openOnTab = false,
     onClose,
 } = {}) {
     const trigger = pickerTrigger;
@@ -100,6 +110,19 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
 
     input.value = selectedCode || '';
     if (!manual) {
+        if (openOnTab) {
+            let tabbing = false;
+            trigger.form.addEventListener('keydown', (event) => {
+                if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+                tabbing = true;
+                setTimeout(() => { tabbing = false; }, 0);
+            });
+            trigger.addEventListener('focus', () => {
+                if (!tabbing) return;
+                tabbing = false;
+                open();
+            });
+        }
         trigger.textContent = selectedCode
             ? `${selected()?.code || selectedCode} ${selected()?.name || ''}`.trim()
             : '분류 선택';

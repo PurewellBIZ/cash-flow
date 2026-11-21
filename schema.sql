@@ -32,6 +32,7 @@ CREATE TABLE
     IF NOT EXISTS ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL,
+        transaction_date TEXT,
         title TEXT NOT NULL,
         income INTEGER NOT NULL DEFAULT 0,
         expense INTEGER NOT NULL DEFAULT 0,
@@ -66,6 +67,7 @@ CREATE TABLE
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         account_id INTEGER NOT NULL,
         date TEXT NOT NULL,
+        transaction_date TEXT,
         title TEXT,
         deposit INTEGER NOT NULL DEFAULT 0,
         withdrawal INTEGER NOT NULL DEFAULT 0,

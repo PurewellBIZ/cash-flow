@@ -5,7 +5,7 @@
                 <div class="search-result-header"><strong>검색 결과</strong><span id="result-status"></span></div>
                 <div class="grid search-grid">
                     <table class="transaction-table">
-                        <thead><tr><th hidden>번호</th><th class="date-column">날짜</th><th>품목</th><th class="money-column">수입</th><th class="money-column">지출</th><th>계정과목</th><th>메모</th></tr></thead>
+                        <thead><tr><th hidden>번호</th><th class="date-column">날짜</th><th>품목</th><th class="money-column">수입</th><th class="money-column">지출</th><th>계정과목</th><th class="date-column">실제 거래일</th><th>메모</th></tr></thead>
                         <tbody></tbody>
                     </table>
                     <p id="empty-result" class="search-empty">검색 조건을 입력하고 검색해 주세요.</p>
@@ -18,9 +18,9 @@
             </section>
             <form class="box search-form">
                 <label>품목으로 찾기<input name="title"></label>
-                <label>계정코드로 찾기<input name="codes" placeholder="00, 01, 0*"></label>
+                <label>계정과목 코드로 찾기<input name="codes" placeholder="00, 01, 0*"></label>
                 <input type="hidden" name="category_code">
-                <button type="button" class="category-picker-trigger" id="category-picker-trigger">계정코드 추가</button>
+                <button type="button" class="category-picker-trigger" id="category-picker-trigger">계정과목 추가</button>
                 <small>쉼표로 구분하며, *는 해당 대분류 전체를 뜻합니다.</small>
                 <label>메모로 찾기<input name="memo"></label>
                 <fieldset><legend>날짜범위로 찾기</legend>
@@ -57,6 +57,6 @@
 <template id="row">
     <tr>
         <td class="id" hidden></td><td class="date date-column"></td><td class="title"></td>
-        <td class="income n"></td><td class="expense n red"></td><td class="category"></td><td class="memo"></td>
+        <td class="income n"></td><td class="expense n red"></td><td class="category"></td><td class="transaction-date date-column"></td><td class="memo"></td>
     </tr>
 </template>

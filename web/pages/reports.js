@@ -157,7 +157,7 @@ export async function annualReport(version) {
                 body.append(subtotal);
                 for (const row of group.rows) {
                     const element = document.createElement('tr');
-                    appendAnnualCells(element, ['', row.name, row.total, ...row.months]);
+                    appendAnnualCells(element, ['', group.code === null ? '미등록 계정과목' : row.name, row.total, ...row.months]);
                     body.append(element);
                 }
             }

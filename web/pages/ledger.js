@@ -1,5 +1,5 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
-import { attachCategoryPicker } from '../components/category-picker.js';
+import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
@@ -89,7 +89,7 @@ export async function ledger(version, previousGrid = null) {
         attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, edit?.category_code || '', (code) => {
             if (edit) state.amountChanged = state.amountChanged || edit.category_code !== code;
             updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && state.amountChanged));
-        });
+        }, { openOnTab: true });
         updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && amountChanged));
 
         const body = page.querySelector('tbody');
@@ -103,6 +103,8 @@ export async function ledger(version, previousGrid = null) {
             element.querySelector('.date').title = row.date;
             element.querySelector('.title').textContent = row.title || '';
             element.querySelector('.category').textContent = row.category || '';
+            element.querySelector('.transaction-date').textContent = shortDate(row.transaction_date);
+            element.querySelector('.transaction-date').title = row.transaction_date || '';
             element.querySelector('.memo').textContent = row.memo || '';
             element.querySelector('.income').textContent = money(row.income);
             element.querySelector('.expense').textContent = money(row.expense);
@@ -173,7 +175,7 @@ function resetEdit() {
 async function saveLedger(form, version, originalAmounts) {
     const edit = state.edit;
     const data = new FormData(form);
-    const code = data.get('category_code') || null;
+    const code = requireCategory(form);
     const amount = amountValue(data.get('amount'));
     const amounts = originalAmounts && !state.amountChanged
         ? originalAmounts

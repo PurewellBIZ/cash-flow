@@ -15,7 +15,7 @@ use axum::{
     http::StatusCode,
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{get, post, put},
     Extension, Json, Router,
 };
 use rusqlite::Connection;
@@ -167,6 +167,10 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route(
             "/api/cards/:id/payment",
             get(cards::preview_payment).post(cards::pay),
+        )
+        .route(
+            "/api/cards/:id/payment/preview",
+            post(cards::preview_selected_payment),
         )
         .route(
             "/api/cards/:id/charges",
@@ -812,6 +816,13 @@ mod tests {
         tokio::task::spawn_blocking(move || {
             let preview = request(address, "GET", "/api/cards/1/payment?month=2026-03", "");
             assert_eq!(preview["rows"][0]["id"], "9007199254740993");
+            let selected = request(
+                address,
+                "POST",
+                "/api/cards/1/payment/preview",
+                r#"{"ids":["9007199254740993"]}"#,
+            );
+            assert_eq!(selected, preview);
             let body = json!({
                 "month": "2026-03", "preview": preview,
                 "add_to_ledger": true, "add_to_account": true,
@@ -825,25 +836,71 @@ mod tests {
                 request_with_status(address, "POST", "/api/cards/1/payment", &body).0,
                 409
             );
-            let db = db.lock().unwrap();
             assert_eq!(
-                db.query_row("SELECT expense FROM ledger", [], |row| row.get::<_, i64>(0))
+                request_with_status(
+                    address,
+                    "POST",
+                    "/api/cards/1/payment/preview",
+                    r#"{"ids":["9007199254740993"]}"#
+                )
+                .0,
+                409
+            );
+            let db_guard = db.lock().unwrap();
+            assert_eq!(
+                db_guard.query_row("SELECT expense FROM ledger", [], |row| row.get::<_, i64>(0))
                     .unwrap(),
                 106
             );
             assert_eq!(
-                db.query_row("SELECT withdrawal FROM account_entries", [], |row| row
+                db_guard.query_row("SELECT withdrawal FROM account_entries", [], |row| row
                     .get::<_, i64>(0))
                     .unwrap(),
                 106
             );
             assert_eq!(
-                db.query_row("SELECT category_code FROM account_entries", [], |row| {
+                db_guard.query_row("SELECT category_code FROM account_entries", [], |row| {
                     row.get::<_, String>(0)
                 })
                 .unwrap(),
                 "11"
             );
+            db_guard.execute_batch(
+                "INSERT INTO ledger(date,title,expense) VALUES('2026-03-11','Manual',1);
+                 INSERT INTO account_entries(account_id,date,title,withdrawal) VALUES(7,'2026-03-11','Manual',1);",
+            )
+            .unwrap();
+            drop(db_guard);
+            for path in [
+                "/api/ledger?from=2026-01-01",
+                "/api/accounts/7?from=2026-01-01",
+                "/api/ledger/search",
+            ] {
+                let result = request(address, "GET", path, "");
+                let rows = result["rows"].as_array().unwrap();
+                let paid = rows.iter().find(|row| row["title"] == "First").unwrap();
+                let manual = rows.iter().find(|row| row["title"] == "Manual").unwrap();
+                assert_eq!(paid["date"], "2026-03-10");
+                assert_eq!(paid["transaction_date"], "2026-02-01");
+                assert!(manual.get("transaction_date").unwrap().is_null());
+            }
+            db.lock().unwrap().execute(
+                "INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid,category_code) VALUES(9007199254740994,1,'2026-01-01','2026-02-10','Selected',8,0,0,'11')",
+                [],
+            ).unwrap();
+            let selected = request(
+                address,
+                "POST",
+                "/api/cards/1/payment/preview",
+                r#"{"ids":["9007199254740994"]}"#,
+            );
+            let selected_body = json!({
+                "month": "2026-03", "preview": selected,
+                "selected_ids": ["9007199254740994"],
+                "add_to_ledger": false, "add_to_account": false,
+            }).to_string();
+            assert_eq!(request(address, "POST", "/api/cards/1/payment", &selected_body)["count"], 1);
+            assert_eq!(request_with_status(address, "POST", "/api/cards/1/payment", &selected_body).0, 409);
         })
         .await
         .unwrap();

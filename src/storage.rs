@@ -275,6 +275,16 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
     }
     for (table, column, sql) in [
         (
+            "ledger",
+            "transaction_date",
+            "ALTER TABLE ledger ADD COLUMN transaction_date TEXT",
+        ),
+        (
+            "account_entries",
+            "transaction_date",
+            "ALTER TABLE account_entries ADD COLUMN transaction_date TEXT",
+        ),
+        (
             "accounts",
             "sort_order",
             "ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
@@ -309,12 +319,34 @@ mod tests {
         db.execute_batch(
             "CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT);
              CREATE TABLE cards(id INTEGER PRIMARY KEY, name TEXT, account_id INTEGER);
+            CREATE TABLE ledger(id INTEGER PRIMARY KEY, date TEXT NOT NULL, title TEXT NOT NULL, income INTEGER NOT NULL DEFAULT 0, expense INTEGER NOT NULL DEFAULT 0, category_code TEXT, memo TEXT);
             CREATE TABLE account_entries(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT, deposit INTEGER NOT NULL DEFAULT 0, withdrawal INTEGER NOT NULL DEFAULT 0, memo TEXT);
              INSERT INTO accounts VALUES(1, 'account');
             INSERT INTO cards VALUES(2, 'card', 1);
+            INSERT INTO ledger(id,date,title,expense) VALUES(9,'2026-01-02','ledger entry',20);
             INSERT INTO account_entries(id,account_id,date,title,deposit) VALUES(3,1,'2026-01-01','entry',10);",
         )?;
         initialize_schema(&mut db)?;
+        for (table, id) in [("ledger", 9), ("account_entries", 3)] {
+            let (title, actual): (String, Option<String>) = db.query_row(
+                &format!("SELECT title, transaction_date FROM {table} WHERE id=?"),
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(
+                title,
+                if table == "ledger" {
+                    "ledger entry"
+                } else {
+                    "entry"
+                }
+            );
+            assert_eq!(actual, None);
+            db.execute(
+                &format!("UPDATE {table} SET transaction_date='2025-12-31' WHERE id=?"),
+                [id],
+            )?;
+        }
         for (table, expected_name) in [("accounts", "account"), ("cards", "card")] {
             let (name, order): (String, i64) = db.query_row(
                 &format!("SELECT name, sort_order FROM {table}"),
@@ -337,6 +369,16 @@ mod tests {
             [],
         )?;
         initialize_schema(&mut db)?;
+        for (table, id) in [("ledger", 9), ("account_entries", 3)] {
+            assert_eq!(
+                db.query_row(
+                    &format!("SELECT transaction_date FROM {table} WHERE id=?"),
+                    [id],
+                    |row| row.get::<_, String>(0)
+                )?,
+                "2025-12-31"
+            );
+        }
         assert_eq!(
             db.query_row(
                 "SELECT title FROM card_company_templates WHERE title='카드사'",

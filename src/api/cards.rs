@@ -9,7 +9,7 @@ use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const PAGE_SIZE: i64 = 93;
 
@@ -55,18 +55,66 @@ struct PaymentPreview {
     rows: Vec<PaymentRow>,
 }
 
+fn validate_payment_categories(preview: &PaymentPreview) -> Result<(), Response> {
+    if preview.rows.iter().any(|row| {
+        row.category_code
+            .as_deref()
+            .is_none_or(|code| code.trim().is_empty())
+            || row.category.is_none()
+    }) {
+        return Err(error(
+            "계정과목이 없는 카드 내역이 있습니다. 계정과목을 지정한 후 결제해 주세요.",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct PaymentInput {
     month: String,
     preview: PaymentPreview,
+    #[serde(default)]
+    selected_ids: Option<Vec<String>>,
     add_to_ledger: bool,
     add_to_account: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SelectedPaymentInput {
+    ids: Vec<String>,
+}
+
+fn validate_selected_ids(ids: &[String]) -> Result<Vec<i64>, Response> {
+    let mut unique = HashSet::new();
+    let parsed = ids
+        .iter()
+        .map(|id| id.parse::<i64>().ok().filter(|id| *id > 0))
+        .collect::<Option<Vec<_>>>();
+    let Some(parsed) =
+        parsed.filter(|parsed| !parsed.is_empty() && parsed.iter().all(|id| unique.insert(*id)))
+    else {
+        return Err(error(
+            "선택한 거래 번호가 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        ));
+    };
+    Ok(parsed)
 }
 
 fn payment_preview(
     db: &Connection,
     card_id: i64,
     month: &str,
+) -> rusqlite::Result<Option<PaymentPreview>> {
+    payment_preview_for(db, card_id, month, None)
+}
+
+fn payment_preview_for(
+    db: &Connection,
+    card_id: i64,
+    month: &str,
+    selected_ids: Option<&[i64]>,
 ) -> rusqlite::Result<Option<PaymentPreview>> {
     let card = db
         .query_row(
@@ -94,11 +142,15 @@ fn payment_preview(
         "SELECT ch.id,ch.used_date,ch.pay_date,ch.title,ch.amount,ch.fee,
                 ch.category_code,c.name,ch.memo
          FROM card_charges ch LEFT JOIN categories c ON c.code=ch.category_code
-         WHERE ch.card_id=?1 AND ch.paid=0 AND substr(ch.pay_date,1,7)=?2
+         WHERE ch.card_id=?1 AND ch.paid=0 AND ch.pay_date IS NOT NULL
+           AND ((?3 IS NULL AND substr(ch.pay_date,1,7)=?2)
+                OR (?3 IS NOT NULL AND ch.id IN (SELECT value FROM json_each(?3))))
          ORDER BY ch.pay_date,ch.used_date,ch.id",
     )?;
+    let selected_json =
+        selected_ids.map(|ids| serde_json::to_string(ids).expect("integer IDs serialize"));
     preview.rows = statement
-        .query_map(params![card_id, month], |row| {
+        .query_map(params![card_id, month, selected_json], |row| {
             Ok(PaymentRow {
                 id: row.get::<_, i64>(0)?.to_string(),
                 used_date: row.get(1)?,
@@ -113,6 +165,33 @@ fn payment_preview(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Some(preview))
+}
+
+pub(super) async fn preview_selected_payment(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<SelectedPaymentInput>,
+) -> Response {
+    let ids = match validate_selected_ids(&input.ids) {
+        Ok(ids) => ids,
+        Err(response) => return response,
+    };
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    match payment_preview_for(&db, id, "", Some(&ids)) {
+        Ok(Some(preview)) if preview.rows.len() != ids.len() => error(
+            "선택한 거래가 변경됐거나 미결제가 아닙니다. 목록을 새로고침해 주세요.",
+            StatusCode::CONFLICT,
+        ),
+        Ok(Some(preview)) => match validate_payment_categories(&preview) {
+            Ok(()) => Json(preview).into_response(),
+            Err(response) => response,
+        },
+        Ok(None) => error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 pub(super) async fn preview_payment(
@@ -131,7 +210,10 @@ pub(super) async fn preview_payment(
         Err(e) => return e,
     };
     match payment_preview(&db, id, month) {
-        Ok(Some(preview)) => Json(preview).into_response(),
+        Ok(Some(preview)) => match validate_payment_categories(&preview) {
+            Ok(()) => Json(preview).into_response(),
+            Err(response) => response,
+        },
         Ok(None) => error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -145,6 +227,15 @@ pub(super) async fn pay(
     if !valid_date(&format!("{}-01", input.month)) {
         return error("month=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
     }
+    let selected_ids = match input
+        .selected_ids
+        .as_deref()
+        .map(validate_selected_ids)
+        .transpose()
+    {
+        Ok(ids) => ids,
+        Err(response) => return response,
+    };
     let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
@@ -153,12 +244,16 @@ pub(super) async fn pay(
         Ok(tx) => tx,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let preview = match payment_preview(&tx, id, &input.month) {
+    let preview = match payment_preview_for(&tx, id, &input.month, selected_ids.as_deref()) {
         Ok(Some(preview)) => preview,
         Ok(None) => return error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    if preview != input.preview {
+    if selected_ids
+        .as_ref()
+        .is_some_and(|ids| ids.len() != preview.rows.len())
+        || preview != input.preview
+    {
         return error(
             "결제 내역이나 카드 설정이 변경됐습니다. 새로고침 후 다시 확인해 주세요.",
             StatusCode::CONFLICT,
@@ -166,6 +261,9 @@ pub(super) async fn pay(
     }
     if preview.rows.is_empty() {
         return error("결제할 미결제 내역이 없습니다.", StatusCode::BAD_REQUEST);
+    }
+    if let Err(response) = validate_payment_categories(&preview) {
+        return response;
     }
     if input.add_to_account && !preview.account_exists {
         return error(
@@ -214,18 +312,22 @@ pub(super) async fn pay(
                 StatusCode::BAD_REQUEST,
             );
         }
+        let transaction_date = row
+            .used_date
+            .as_deref()
+            .filter(|date| !date.trim().is_empty());
         if input.add_to_ledger {
             if let Err(e) = tx.execute(
-                "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,0,?,?,?)",
-                params![row.pay_date, row.title.as_deref().unwrap_or(""), total, row.category_code, row.memo],
+                "INSERT INTO ledger(date,transaction_date,title,income,expense,category_code,memo) VALUES(?,?,?,0,?,?,?)",
+                params![row.pay_date, transaction_date, row.title.as_deref().unwrap_or(""), total, row.category_code, row.memo],
             ) {
                 return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
             }
         }
         if input.add_to_account {
             if let Err(e) = tx.execute(
-                "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,0,?,?,?)",
-                params![preview.account_id, row.pay_date, row.title, total, row.category_code, row.memo],
+                "INSERT INTO account_entries(account_id,date,transaction_date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,0,?,?,?)",
+                params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, row.memo],
             ) {
                 return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
             }
@@ -479,7 +581,7 @@ pub(super) async fn charges(
         let row_id = row.get::<_, i64>(0)?;
         let installments = row.get::<_, i64>(5)?;
         Ok(json!({
-            "id": row_id,
+            "id": row_id.to_string(),
             "used_date": row.get::<_, Option<String>>(1)?.unwrap_or_default(),
             "title": row.get::<_, String>(2)?,
             "amount": row.get::<_, i64>(3)?.to_string(),
@@ -739,7 +841,7 @@ mod tests {
                  INSERT INTO cards(id,name,account_id) VALUES(2,'Other',7);
                  INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid,category_code,memo)
                  VALUES (1,1,'2026-02-01','2026-03-10','First',101,5,0,'11','Memo'),
-                        (2,1,'2026-02-02','2026-03-20','Second',20,2,0,NULL,NULL),
+                        (2,1,'2026-02-02','2026-03-20','Second',20,2,0,'11',NULL),
                         (3,1,'2026-01-01','2026-02-10','Earlier',10,0,0,NULL,NULL),
                         (4,1,'2026-01-01','2026-03-10','Already paid',10,0,1,NULL,NULL),
                         (5,2,'2026-01-01','2026-03-10','Other card',10,0,0,NULL,NULL);",
@@ -754,8 +856,223 @@ mod tests {
         PaymentInput {
             month: "2026-03".into(),
             preview: payment_preview(&db, 1, "2026-03").unwrap().unwrap(),
+            selected_ids: None,
             add_to_ledger,
             add_to_account,
+        }
+    }
+
+    #[tokio::test]
+    async fn selected_payment_only_pays_selected_rows_across_months() {
+        let state = payment_state();
+        {
+            let db = state.db.lock().unwrap();
+            db.execute("UPDATE card_charges SET category_code='11' WHERE id=3", [])
+                .unwrap();
+            db.execute("UPDATE card_charges SET id=9007199254740993 WHERE id=1", [])
+                .unwrap();
+        }
+        let ids = vec!["3".to_string(), "9007199254740993".to_string()];
+        let response = charges(State(state.clone()), Path(1), Query(HashMap::new())).await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == ids[1]));
+        let response = preview_selected_payment(
+            State(state.clone()),
+            Path(1),
+            Json(SelectedPaymentInput { ids: ids.clone() }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let preview: PaymentPreview = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            preview
+                .rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["3", "9007199254740993"]
+        );
+        let input = || PaymentInput {
+            month: "2026-03".into(),
+            preview: preview.clone(),
+            selected_ids: Some(ids.clone()),
+            add_to_ledger: true,
+            add_to_account: true,
+        };
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input()))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input()))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let db = state.db.lock().unwrap();
+        let paid: i64 = db
+            .query_row("SELECT paid FROM card_charges WHERE id=2", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(paid, 0);
+        for table in ["ledger", "account_entries"] {
+            let count: i64 = db
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn selected_payment_rejects_invalid_changed_or_unpayable_rows() {
+        let state = payment_state();
+        for (ids, expected) in [
+            (vec![], StatusCode::BAD_REQUEST),
+            (vec!["1", "1"], StatusCode::BAD_REQUEST),
+            (vec!["invalid"], StatusCode::BAD_REQUEST),
+            (vec!["1", "4"], StatusCode::CONFLICT),
+            (vec!["1", "5"], StatusCode::CONFLICT),
+            (vec!["1", "999"], StatusCode::CONFLICT),
+            (vec!["1", "3"], StatusCode::BAD_REQUEST),
+        ] {
+            let response = preview_selected_payment(
+                State(state.clone()),
+                Path(1),
+                Json(SelectedPaymentInput {
+                    ids: ids.into_iter().map(String::from).collect(),
+                }),
+            )
+            .await;
+            assert_eq!(response.status(), expected);
+        }
+        let response = preview_selected_payment(
+            State(state.clone()),
+            Path(1),
+            Json(SelectedPaymentInput {
+                ids: vec!["1".into(), "2".into()],
+            }),
+        )
+        .await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let preview: PaymentPreview = serde_json::from_slice(&body).unwrap();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute("UPDATE card_charges SET amount=999 WHERE id=2", [])
+            .unwrap();
+        let input = PaymentInput {
+            month: "2026-03".into(),
+            preview,
+            selected_ids: Some(vec!["1".into(), "2".into()]),
+            add_to_ledger: true,
+            add_to_account: true,
+        };
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let db = state.db.lock().unwrap();
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM ledger", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM card_charges WHERE id IN (1,2) AND paid=0",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn payment_blocks_missing_or_unregistered_categories_without_changes() {
+        for missing in [None, Some(""), Some("  "), Some("99")] {
+            let state = payment_state();
+            state
+                .db
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE card_charges SET category_code=? WHERE id=2",
+                    [missing],
+                )
+                .unwrap();
+            let response = preview_payment(
+                State(state.clone()),
+                Path(1),
+                Query(HashMap::from([("month".into(), "2026-03".into())])),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                body["error"],
+                "계정과목이 없는 카드 내역이 있습니다. 계정과목을 지정한 후 결제해 주세요."
+            );
+            for (ledger, account) in [(true, true), (true, false), (false, true), (false, false)] {
+                let input = payment_input(&state, ledger, account);
+                assert_eq!(
+                    pay(State(state.clone()), Path(1), Json(input))
+                        .await
+                        .status(),
+                    StatusCode::BAD_REQUEST
+                );
+            }
+            {
+                let db = state.db.lock().unwrap();
+                for table in ["ledger", "account_entries"] {
+                    assert_eq!(
+                        db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row
+                            .get::<_, i64>(0))
+                            .unwrap(),
+                        0
+                    );
+                }
+                assert_eq!(
+                    db.query_row(
+                        "SELECT COUNT(*) FROM card_charges WHERE id IN (1,2) AND paid=0",
+                        [],
+                        |row| row.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                    2
+                );
+                db.execute("UPDATE card_charges SET category_code='11' WHERE id=2", [])
+                    .unwrap();
+            }
+            let input = payment_input(&state, true, true);
+            assert_eq!(
+                pay(State(state), Path(1), Json(input)).await.status(),
+                StatusCode::OK
+            );
         }
     }
 
@@ -779,6 +1096,7 @@ mod tests {
             let input = PaymentInput {
                 month: "2026-03".into(),
                 preview: preview.clone(),
+                selected_ids: None,
                 add_to_ledger: ledger,
                 add_to_account: account,
             };
@@ -825,6 +1143,20 @@ mod tests {
                     )
                 );
                 assert_eq!(ledger_rows[1].2, 22);
+                let dates: Vec<(String, Option<String>)> = db
+                    .prepare("SELECT date,transaction_date FROM ledger ORDER BY date")
+                    .unwrap()
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .unwrap()
+                    .collect::<rusqlite::Result<_>>()
+                    .unwrap();
+                assert_eq!(
+                    dates,
+                    vec![
+                        ("2026-03-10".into(), Some("2026-02-01".into())),
+                        ("2026-03-20".into(), Some("2026-02-02".into())),
+                    ]
+                );
             }
             let account_rows: Vec<(i64, String, String, i64)> = db
                 .prepare(
@@ -844,11 +1176,26 @@ mod tests {
                     (7, "2026-03-10".into(), "First".into(), 106)
                 );
                 assert_eq!(account_rows[1].3, 22);
+                let dates: Vec<(String, Option<String>)> = db
+                    .prepare("SELECT date,transaction_date FROM account_entries ORDER BY date")
+                    .unwrap()
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .unwrap()
+                    .collect::<rusqlite::Result<_>>()
+                    .unwrap();
+                assert_eq!(
+                    dates,
+                    vec![
+                        ("2026-03-10".into(), Some("2026-02-01".into())),
+                        ("2026-03-20".into(), Some("2026-02-02".into())),
+                    ]
+                );
             }
             drop(db);
             let repeat = PaymentInput {
                 month: "2026-03".into(),
                 preview,
+                selected_ids: None,
                 add_to_ledger: ledger,
                 add_to_account: account,
             };
@@ -856,6 +1203,88 @@ mod tests {
                 pay(State(state), Path(1), Json(repeat)).await.status(),
                 StatusCode::CONFLICT
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn payment_preserves_unknown_and_known_use_dates_when_entries_are_edited() {
+        let state = payment_state();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute("UPDATE card_charges SET used_date=NULL WHERE id=2", [])
+            .unwrap();
+        let input = payment_input(&state, true, true);
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            super::super::ledger::update_ledger(
+                State(state.clone()),
+                Path(1),
+                Json(serde_json::from_value(json!({"date":"2026-03-11","title":"Edited","expense":106,"category_code":"11"})).unwrap()),
+            ).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            super::super::accounts::update_account_entry(
+                State(state.clone()),
+                Path((7, 1)),
+                Json(serde_json::from_value(json!({"date":"2026-03-11","title":"Edited","withdrawal":106,"category_code":"11"})).unwrap()),
+            ).await.status(),
+            StatusCode::OK
+        );
+        let db = state.db.lock().unwrap();
+        for table in ["ledger", "account_entries"] {
+            let dates: Vec<(String, Option<String>)> = db
+                .prepare(&format!(
+                    "SELECT date,transaction_date FROM {table} ORDER BY date"
+                ))
+                .unwrap()
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert_eq!(
+                dates,
+                vec![
+                    ("2026-03-11".into(), Some("2026-02-01".into())),
+                    ("2026-03-20".into(), None),
+                ]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn payment_stores_blank_legacy_use_date_as_unknown() {
+        let state = payment_state();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute("UPDATE card_charges SET used_date='' WHERE id=2", [])
+            .unwrap();
+        let input = payment_input(&state, true, true);
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let db = state.db.lock().unwrap();
+        for table in ["ledger", "account_entries"] {
+            let actual: Option<String> = db
+                .query_row(
+                    &format!("SELECT transaction_date FROM {table} WHERE title='Second'"),
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(actual, None);
         }
     }
 
@@ -945,6 +1374,7 @@ mod tests {
             preview: payment_preview(&state.db.lock().unwrap(), 1, "2027-01")
                 .unwrap()
                 .unwrap(),
+            selected_ids: None,
             add_to_ledger: true,
             add_to_account: true,
         };
@@ -1028,8 +1458,8 @@ mod tests {
         let rows = result["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 102);
         assert_eq!(rows[0]["title"], "After");
-        assert_eq!(rows[1]["id"], 101);
-        assert_eq!(rows[101]["id"], 1);
+        assert_eq!(rows[1]["id"], "101");
+        assert_eq!(rows[101]["id"], "1");
         assert_eq!(result["payment"]["pay_date"], "2026-04-01");
         assert_eq!(result["payment"]["amount"], "10");
         assert_eq!(result["undatedCount"], 1);
@@ -1144,8 +1574,8 @@ mod tests {
             assert_eq!(rows.len(), count);
             assert_eq!(result["hasMore"], has_more);
             if count > 0 {
-                assert_eq!(rows[0]["id"], first);
-                assert_eq!(rows[count - 1]["id"], last);
+                assert_eq!(rows[0]["id"], first.to_string());
+                assert_eq!(rows[count - 1]["id"], last.to_string());
             }
         }
         {
@@ -1216,7 +1646,7 @@ mod tests {
             .unwrap();
         let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let rows = result["rows"].as_array().unwrap();
-        let row = |id| rows.iter().find(|row| row["id"] == id).unwrap();
+        let row = |id: i64| rows.iter().find(|row| row["id"] == id.to_string()).unwrap();
         assert_eq!(row(1)["remaining_amount"], "18446744073709551614");
         assert_eq!(row(4)["remaining_amount"], "0");
         assert_eq!(row(5)["remaining_amount"], "0");
@@ -1229,7 +1659,7 @@ mod tests {
             .unwrap();
         let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let rows = result["rows"].as_array().unwrap();
-        let row = |id| rows.iter().find(|row| row["id"] == id).unwrap();
+        let row = |id: i64| rows.iter().find(|row| row["id"] == id.to_string()).unwrap();
         assert_eq!(row(2)["remaining_amount"], "9223372036854775807");
         assert_eq!(row(3)["remaining_amount"], "0");
 
@@ -1249,7 +1679,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|row| row["id"] == 1)
+            .find(|row| row["id"] == "1")
             .unwrap();
         assert_eq!(first["remaining_amount"], "42");
     }

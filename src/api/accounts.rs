@@ -604,12 +604,12 @@ pub(super) async fn account_entries(
     let mut statement = match db.prepare(
         "WITH balances AS (
              SELECT id,date,COALESCE(title,'') AS title,deposit,withdrawal,COALESCE(memo,'') AS memo,
-                    category_code,
+                    category_code,transaction_date,
                     (SELECT init_balance FROM accounts WHERE id=?1) +
                     SUM(deposit-withdrawal) OVER (ORDER BY date,id) AS balance
              FROM account_entries WHERE account_id=?1
          )
-         SELECT b.id,b.date,b.title,b.deposit,b.withdrawal,b.memo,b.category_code,COALESCE(c.name,''),b.balance
+         SELECT b.id,b.date,b.title,b.deposit,b.withdrawal,b.memo,b.category_code,COALESCE(c.name,''),b.balance,b.transaction_date
          FROM balances b LEFT JOIN categories c ON c.code=b.category_code
          WHERE b.date >= COALESCE(?2,'')
          ORDER BY b.date DESC,b.id DESC",
@@ -628,6 +628,7 @@ pub(super) async fn account_entries(
             "category_code": row.get::<_, Option<String>>(6)?,
             "category": row.get::<_, String>(7)?,
             "balance": row.get::<_, i64>(8)?,
+            "transaction_date": row.get::<_, Option<String>>(9)?,
         }))
     }) {
         Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),

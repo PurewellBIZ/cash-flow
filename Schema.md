@@ -55,6 +55,7 @@
 |---|---|---|---|
 | `id` | INTEGER | 기본 키, AUTOINCREMENT | 거래 식별자 |
 | `date` | TEXT | NOT NULL | 거래 날짜 (`YYYY-MM-DD`) |
+| `transaction_date` | TEXT | NULL 허용 | 실제 거래 날짜 (`YYYY-MM-DD`); 카드 결제로 생성 시 카드 사용일 |
 | `title` | TEXT | NOT NULL | 거래 항목 |
 | `income` | INTEGER | NOT NULL, 기본값 `0` | 수입 금액 |
 | `expense` | INTEGER | NOT NULL, 기본값 `0` | 지출 금액 |
@@ -93,6 +94,7 @@
 | `id` | INTEGER | 기본 키, AUTOINCREMENT | 내역 식별자 |
 | `account_id` | INTEGER | NOT NULL | 대상 계좌 식별자 |
 | `date` | TEXT | NOT NULL | 거래 날짜 (`YYYY-MM-DD`) |
+| `transaction_date` | TEXT | NULL 허용 | 실제 거래 날짜 (`YYYY-MM-DD`); 카드 결제로 생성 시 카드 사용일 |
 | `title` | TEXT | NULL 허용 | 거래 항목 |
 | `deposit` | INTEGER | NOT NULL, 기본값 `0` | 입금액 |
 | `withdrawal` | INTEGER | NOT NULL, 기본값 `0` | 출금액 |
@@ -186,4 +188,4 @@
 
 ## 스키마 버전
 
-`schema.sql`은 `PRAGMA user_version`을 `1`로 설정한다. 기존 데이터베이스 초기화 시 `src/storage.rs`가 `accounts`와 `cards`에 `sort_order`가 없으면 해당 컬럼을 추가한다.
+`schema.sql`은 `PRAGMA user_version`을 `1`로 설정한다. 기존 데이터베이스 초기화 시 `src/storage.rs`가 `accounts`와 `cards`에 `sort_order`, `ledger`와 `account_entries`에 `transaction_date`가 없으면 해당 컬럼을 추가한다. 기존 거래의 실제 거래일은 추정하지 않고 NULL로 둔다.
