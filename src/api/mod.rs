@@ -363,6 +363,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn window_settings_are_saved_and_enforce_minimum_size() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let settings = request(address, "GET", "/api/settings", "");
+            assert_eq!(settings["window_width"], "1280");
+            assert_eq!(settings["window_height"], "800");
+            assert_eq!(settings["window_mode"], "normal");
+
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"window_mode","value":"fullscreen"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["window_mode"],
+                "fullscreen"
+            );
+
+            for body in [
+                r#"{"key":"window_mode","value":"maximized"}"#,
+                r#"{"key":"window_width","value":"1279"}"#,
+                r#"{"key":"window_height","value":"799"}"#,
+            ] {
+                assert_eq!(
+                    request_with_status(address, "PUT", "/api/settings", body).0,
+                    400
+                );
+            }
+            let settings = request(address, "GET", "/api/settings", "");
+            assert_eq!(settings["window_width"], "1280");
+            assert_eq!(settings["window_height"], "800");
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn font_family_can_be_saved_and_validated() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();

@@ -26,6 +26,9 @@ use windows::{
     },
 };
 
+pub(crate) const MIN_WINDOW_WIDTH: u32 = 1280;
+pub(crate) const MIN_WINDOW_HEIGHT: u32 = 800;
+
 fn main() {
     let result = match single_instance::acquire() {
         Ok(Some(_instance)) => run(),

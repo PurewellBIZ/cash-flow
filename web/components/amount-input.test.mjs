@@ -10,9 +10,15 @@ test('optional amounts can be cleared and invalid values block submission', asyn
         setSelectionRange() {},
     };
     const error = {};
+    const actions = {};
     const component = {
         querySelector(selector) {
-            return { '.amount-input-label': {}, '.amount-input-field': input, '.search-error': error }[selector];
+            return {
+                '.amount-input-label': {},
+                '.amount-input-field': input,
+                '.amount-input-actions': actions,
+                '.search-error': error,
+            }[selector];
         },
         querySelectorAll() { return []; },
     };
@@ -34,6 +40,7 @@ test('optional amounts can be cleared and invalid values block submission', asyn
     input.oninput({ target: input });
     assert.deepEqual(changes, ['']);
     assert.equal(input.validationMessage, '');
+    assert.equal(actions.hidden, true);
 
     input.value = '9223372036854775808';
     input.oninput({ target: input });
@@ -43,4 +50,12 @@ test('optional amounts can be cleared and invalid values block submission', asyn
     amount.setValue('200');
     assert.equal(input.validationMessage, '');
     assert.equal(input.value, '200');
+
+    module.namespace.attachAmountInput({}, {}, {
+        container: { replaceChildren() {} },
+        label: '한도',
+        onChange() {},
+        showActions: true,
+    });
+    assert.equal(actions.hidden, false);
 });

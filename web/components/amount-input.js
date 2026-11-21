@@ -23,11 +23,13 @@ export function attachAmountInput(page, templates, {
     disabled = false,
     required = false,
     allowNegative = false,
+    showActions = false,
     container = page.querySelector('#amount-input'),
 }) {
     const component = cloneTemplate(templates, 'amount-input').firstElementChild;
     const labelElement = component.querySelector('.amount-input-label');
     const input = component.querySelector('.amount-input-field');
+    component.querySelector('.amount-input-actions').hidden = !showActions;
     const error = component.querySelector('.search-error');
     let current = String(value ?? '');
     let cursor = null;

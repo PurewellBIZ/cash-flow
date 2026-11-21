@@ -6,9 +6,10 @@ use crate::{
     },
     single_instance,
     storage::{backup_before_import, backup_db, Db},
+    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rfd::FileDialog;
-use rusqlite::OptionalExtension;
+use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -25,7 +26,7 @@ use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
-    window::{Icon, WindowBuilder},
+    window::{Fullscreen, Icon, Window, WindowBuilder},
 };
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR,
@@ -41,7 +42,7 @@ use windows::{
     core::{PCWSTR, PWSTR},
     Win32::{
         Foundation::HWND,
-        UI::Input::KeyboardAndMouse::VK_F5,
+        UI::Input::KeyboardAndMouse::{VK_F11, VK_F5},
         UI::WindowsAndMessaging::{
             MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING,
             MB_OK, MB_YESNO,
@@ -52,6 +53,110 @@ use wry::{WebContext, WebViewBuilder, WebViewExtWindows};
 
 const OPEN_CALCULATOR: usize = 2000;
 const OPEN_SCRIPT_DIALOG: usize = 2001;
+const SET_WINDOW_NORMAL: usize = 2002;
+const SET_WINDOW_FULLSCREEN: usize = 2003;
+const TOGGLE_WINDOW_MODE: usize = 2004;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowMode {
+    Normal,
+    Fullscreen,
+}
+
+struct WindowSettings {
+    width: u32,
+    height: u32,
+    mode: WindowMode,
+}
+
+fn load_window_settings(db: &Db) -> Result<WindowSettings, Box<dyn std::error::Error>> {
+    let db = db
+        .lock()
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+    let (width, height, mode): (String, String, String) = db.query_row(
+        "SELECT
+            (SELECT setting_value FROM settings WHERE setting_key='window_width'),
+            (SELECT setting_value FROM settings WHERE setting_key='window_height'),
+            (SELECT setting_value FROM settings WHERE setting_key='window_mode')",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let width = width
+        .parse::<u32>()
+        .map_err(|_| std::io::Error::other("저장된 창 너비 설정이 올바르지 않습니다."))?
+        .max(MIN_WINDOW_WIDTH);
+    let height = height
+        .parse::<u32>()
+        .map_err(|_| std::io::Error::other("저장된 창 높이 설정이 올바르지 않습니다."))?
+        .max(MIN_WINDOW_HEIGHT);
+    let mode = match mode.as_str() {
+        "normal" => WindowMode::Normal,
+        "fullscreen" => WindowMode::Fullscreen,
+        _ => return Err(std::io::Error::other("저장된 창 모드 설정이 올바르지 않습니다.").into()),
+    };
+    Ok(WindowSettings {
+        width,
+        height,
+        mode,
+    })
+}
+
+fn save_window_size(
+    db: &Db,
+    size: PhysicalSize<u32>,
+    scale_factor: f64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let size = size.to_logical::<f64>(scale_factor);
+    let width = (size.width.round() as u32).max(MIN_WINDOW_WIDTH);
+    let height = (size.height.round() as u32).max(MIN_WINDOW_HEIGHT);
+    let db = db
+        .lock()
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+    db.execute(
+        "INSERT INTO settings(setting_key,setting_value) VALUES
+            ('window_width',?),('window_height',?)
+         ON CONFLICT(setting_key) DO UPDATE SET
+            setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP",
+        params![width.to_string(), height.to_string()],
+    )?;
+    Ok(())
+}
+
+fn save_window_size_if_normal(db: &Db, window: &Window) -> Result<(), Box<dyn std::error::Error>> {
+    if window.fullscreen().is_none() && !window.is_maximized() && !window.is_minimized() {
+        save_window_size(db, window.inner_size(), window.scale_factor())?;
+    }
+    Ok(())
+}
+
+fn set_window_mode(
+    db: &Db,
+    window: &Window,
+    mode: WindowMode,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if mode == WindowMode::Fullscreen {
+        save_window_size_if_normal(db, window)?;
+    }
+    let value = match mode {
+        WindowMode::Normal => "normal",
+        WindowMode::Fullscreen => "fullscreen",
+    };
+    let db = db
+        .lock()
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+    db.execute(
+        "INSERT INTO settings(setting_key,setting_value) VALUES('window_mode',?)
+         ON CONFLICT(setting_key) DO UPDATE SET
+            setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP",
+        [value],
+    )?;
+    drop(db);
+    window.set_fullscreen(match mode {
+        WindowMode::Normal => None,
+        WindowMode::Fullscreen => Some(Fullscreen::Borderless(None)),
+    });
+    Ok(())
+}
 
 fn show_script_dialog(
     args: &ICoreWebView2ScriptDialogOpeningEventArgs,
@@ -250,15 +355,26 @@ pub(crate) fn run(
     unlocked: Arc<AtomicBool>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoopBuilder::<usize>::with_user_event().build();
+    let window_settings = load_window_settings(&db)?;
     // winresource::set_icon embeds the application icon as resource 1.
     let window_icon = Icon::from_resource(1, None)?;
     let taskbar_icon = Icon::from_resource(1, Some(PhysicalSize::new(256, 256)))?;
-    let window = WindowBuilder::new()
+    let mut window_builder = WindowBuilder::new()
         .with_title("Cash Flow")
-        .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 820.0))
+        .with_inner_size(tao::dpi::LogicalSize::new(
+            f64::from(window_settings.width),
+            f64::from(window_settings.height),
+        ))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(
+            f64::from(MIN_WINDOW_WIDTH),
+            f64::from(MIN_WINDOW_HEIGHT),
+        ))
         .with_window_icon(Some(window_icon))
-        .with_taskbar_icon(Some(taskbar_icon))
-        .build(&event_loop)?;
+        .with_taskbar_icon(Some(taskbar_icon));
+    if window_settings.mode == WindowMode::Fullscreen {
+        window_builder = window_builder.with_fullscreen(Some(Fullscreen::Borderless(None)));
+    }
+    let window = window_builder.build(&event_loop)?;
     install_application_menu(&window)?;
     install_menu_handler(&window, event_loop.create_proxy())?;
     let hwnd = HWND(window.hwnd() as *mut _);
@@ -270,20 +386,35 @@ pub(crate) fn run(
         .join("WebView2");
     let mut web_context = WebContext::new(Some(data_directory));
     let proxy = event_loop.create_proxy();
+    let window_mode_proxy = event_loop.create_proxy();
     let ipc_authority = addr.to_string();
     let webview = WebViewBuilder::new(&window)
         .with_web_context(&mut web_context)
         .with_url(&url)
         .with_clipboard(true)
         .with_ipc_handler(move |request| {
-            if request.uri().scheme_str() == Some("http")
+            let authorized = request.uri().scheme_str() == Some("http")
                 && request.uri().authority().map(|value| value.as_str())
-                    == Some(ipc_authority.as_str())
-                && request.body() == "open-calculator"
-            {
-                if let Err(err) = proxy.send_event(OPEN_CALCULATOR) {
-                    let text = menu_text(&format!("계산기 실행 요청에 실패했습니다: {err}"));
-                    let title = menu_text("계산기 오류");
+                    == Some(ipc_authority.as_str());
+            let command = if authorized {
+                match request.body().as_str() {
+                    "open-calculator" => Some(OPEN_CALCULATOR),
+                    "window-mode:normal" => Some(SET_WINDOW_NORMAL),
+                    "window-mode:fullscreen" => Some(SET_WINDOW_FULLSCREEN),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(command) = command {
+                if let Err(err) = proxy.send_event(command) {
+                    let (message, title) = if command == OPEN_CALCULATOR {
+                        ("계산기 실행 요청에 실패했습니다", "계산기 오류")
+                    } else {
+                        ("창 모드 변경 요청에 실패했습니다", "창 모드 오류")
+                    };
+                    let text = menu_text(&format!("{message}: {err}"));
+                    let title = menu_text(title);
                     unsafe {
                         MessageBoxW(
                             hwnd,
@@ -296,27 +427,35 @@ pub(crate) fn run(
             }
         })
         .build()?;
-    let f5_handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
-        if let Some(args) = args {
-            let mut virtual_key = 0;
-            let mut key_event_kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
-            unsafe {
-                args.VirtualKey(&mut virtual_key)?;
-                args.KeyEventKind(&mut key_event_kind)?;
-                if virtual_key == u32::from(VK_F5.0)
-                    && key_event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
-                {
-                    args.SetHandled(true)?;
+    let accelerator_handler =
+        AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                let mut virtual_key = 0;
+                let mut key_event_kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
+                unsafe {
+                    args.VirtualKey(&mut virtual_key)?;
+                    args.KeyEventKind(&mut key_event_kind)?;
+                    if virtual_key == u32::from(VK_F5.0)
+                        && key_event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    {
+                        args.SetHandled(true)?;
+                    } else if virtual_key == u32::from(VK_F11.0)
+                        && key_event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    {
+                        args.SetHandled(true)?;
+                        if let Err(err) = window_mode_proxy.send_event(TOGGLE_WINDOW_MODE) {
+                            eprintln!("창 모드 전환 요청 실패: {err}");
+                        }
+                    }
                 }
             }
-        }
-        Ok(())
-    }));
-    let mut _f5_handler_token = Default::default();
+            Ok(())
+        }));
+    let mut _accelerator_handler_token = Default::default();
     unsafe {
         webview
             .controller()
-            .add_AcceleratorKeyPressed(&f5_handler, &mut _f5_handler_token)?;
+            .add_AcceleratorKeyPressed(&accelerator_handler, &mut _accelerator_handler_token)?;
     }
     let script_dialogs = Rc::new(RefCell::new(VecDeque::new()));
     let queued_dialogs = Rc::clone(&script_dialogs);
@@ -347,6 +486,9 @@ pub(crate) fn run(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if let Err(err) = save_window_size_if_normal(&db, &window) {
+                    eprintln!("창 크기 저장 실패: {err}");
+                }
                 *control_flow =
                     if confirm_exit(&db, hwnd) && backup_on_exit(&db, &backup_directory, hwnd) {
                         ControlFlow::Exit
@@ -355,7 +497,42 @@ pub(crate) fn run(
                     };
             }
             Event::UserEvent(command) => {
-                if command == MENU_EXIT {
+                let mode = match command {
+                    SET_WINDOW_NORMAL => Some(WindowMode::Normal),
+                    SET_WINDOW_FULLSCREEN => Some(WindowMode::Fullscreen),
+                    TOGGLE_WINDOW_MODE => Some(if window.fullscreen().is_some() {
+                        WindowMode::Normal
+                    } else {
+                        WindowMode::Fullscreen
+                    }),
+                    _ => None,
+                };
+                if let Some(mode) = mode {
+                    if let Err(err) = set_window_mode(&db, &window, mode) {
+                        let text = menu_text(&format!("창 모드를 저장하지 못했습니다: {err}"));
+                        let title = menu_text("창 모드 오류");
+                        unsafe {
+                            MessageBoxW(
+                                hwnd,
+                                PCWSTR(text.as_ptr()),
+                                PCWSTR(title.as_ptr()),
+                                MB_ICONERROR | MB_OK,
+                            );
+                        }
+                    } else if command == TOGGLE_WINDOW_MODE {
+                        let script = match mode {
+                            WindowMode::Normal => "(function(){const select=document.querySelector('#window-mode');if(select)select.value='normal';})()",
+                            WindowMode::Fullscreen => "(function(){const select=document.querySelector('#window-mode');if(select)select.value='fullscreen';})()",
+                        };
+                        if let Err(err) = webview.evaluate_script(script) {
+                            eprintln!("창 모드 설정 화면 갱신 실패: {err}");
+                        }
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == MENU_EXIT {
+                    if let Err(err) = save_window_size_if_normal(&db, &window) {
+                        eprintln!("창 크기 저장 실패: {err}");
+                    }
                     *control_flow = if confirm_exit(&db, hwnd)
                         && backup_on_exit(&db, &backup_directory, hwnd)
                     {
@@ -436,6 +613,25 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn window_settings_enforce_minimum_dimensions() -> Result<(), Box<dyn std::error::Error>> {
+        let connection = rusqlite::Connection::open_in_memory()?;
+        connection.execute_batch(include_str!("../schema.sql"))?;
+        connection.execute_batch(
+            "UPDATE settings SET setting_value='1000' WHERE setting_key='window_width';
+             UPDATE settings SET setting_value='700' WHERE setting_key='window_height';
+             UPDATE settings SET setting_value='fullscreen' WHERE setting_key='window_mode';",
+        )?;
+        let db = Arc::new(Mutex::new(connection));
+
+        let settings = load_window_settings(&db)?;
+
+        assert_eq!(settings.width, MIN_WINDOW_WIDTH);
+        assert_eq!(settings.height, MIN_WINDOW_HEIGHT);
+        assert_eq!(settings.mode, WindowMode::Fullscreen);
+        Ok(())
+    }
 
     #[test]
     fn exit_confirmation_respects_setting_and_missing_default() {

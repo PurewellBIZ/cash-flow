@@ -154,6 +154,9 @@ VALUES
     ('calculator_mode', 'windows'),
     ('font_family', 'Malgun Gothic'),
     ('font_size', '14'),
-    ('confirm_exit', 'yes');
+    ('confirm_exit', 'yes'),
+    ('window_width', '1280'),
+    ('window_height', '800'),
+    ('window_mode', 'normal');
 
 PRAGMA user_version = 1;

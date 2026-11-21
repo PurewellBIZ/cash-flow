@@ -490,12 +490,10 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         "categories",
         "category_groups",
         "item_templates",
-        "settings",
     ] {
         tx.execute(&format!("DELETE FROM {table}"), [])?;
     }
     tx.execute("DELETE FROM sqlite_sequence WHERE name IN ('ledger','account_entries','card_charges','item_templates')", [])?;
-    tx.execute("INSERT INTO settings(setting_key,setting_value) VALUES ('settle_day','25'),('app_password',''),('font_family','Malgun Gothic'),('font_size','14')", [])?;
     for (code, name) in groups {
         tx.execute(
             "INSERT INTO category_groups(code,name) VALUES (?,?)",
@@ -653,6 +651,9 @@ mod tests {
         connection.execute_batch(
             "INSERT INTO bank_templates(title) VALUES('preserved template'),('KB국민은행');
              INSERT INTO card_company_templates(title) VALUES('preserved card template'),('신한카드');
+             UPDATE settings SET setting_value='10' WHERE setting_key='settle_day';
+             UPDATE settings SET setting_value='18' WHERE setting_key='font_size';
+             INSERT INTO settings(setting_key,setting_value) VALUES('custom_setting','preserved');
              INSERT INTO ledger(date,title) VALUES('2000-01-01','existing ledger');
              CREATE TRIGGER reject_import BEFORE INSERT ON ledger
              BEGIN SELECT RAISE(FAIL,'test import failure'); END;",
@@ -710,6 +711,30 @@ mod tests {
             1
         );
         assert_eq!(connection.query_row("SELECT COUNT(*) FROM card_company_templates WHERE title IN ('preserved card template', '신한카드')", [], |row| row.get::<_, i64>(0))?, 2);
+        assert_eq!(
+            connection.query_row(
+                "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "10"
+        );
+        assert_eq!(
+            connection.query_row(
+                "SELECT setting_value FROM settings WHERE setting_key='font_size'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "18"
+        );
+        assert_eq!(
+            connection.query_row(
+                "SELECT setting_value FROM settings WHERE setting_key='custom_setting'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "preserved"
+        );
         assert_eq!(
             connection.query_row("SELECT COUNT(*) FROM bank_templates", [], |row| row
                 .get::<_, i64>(0))?,

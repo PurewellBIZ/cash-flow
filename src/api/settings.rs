@@ -123,6 +123,35 @@ pub(super) async fn update_setting(
             StatusCode::BAD_REQUEST,
         );
     }
+    if input.key == "window_mode" && !matches!(input.value.as_str(), "normal" | "fullscreen") {
+        return error("창 모드 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+    }
+    if input.key == "window_width"
+        && input
+            .value
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value >= crate::MIN_WINDOW_WIDTH)
+            .is_none()
+    {
+        return error(
+            "창 너비는 1280px 이상이어야 합니다.",
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    if input.key == "window_height"
+        && input
+            .value
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value >= crate::MIN_WINDOW_HEIGHT)
+            .is_none()
+    {
+        return error(
+            "창 높이는 800px 이상이어야 합니다.",
+            StatusCode::BAD_REQUEST,
+        );
+    }
     let db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
