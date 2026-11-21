@@ -5,6 +5,7 @@ mod api;
 mod desktop;
 mod legacy;
 mod menu;
+mod single_instance;
 mod storage;
 
 use crate::{
@@ -26,7 +27,12 @@ use windows::{
 };
 
 fn main() {
-    if let Err(err) = run() {
+    let result = match single_instance::acquire() {
+        Ok(Some(_instance)) => run(),
+        Ok(None) => return,
+        Err(err) => Err(err),
+    };
+    if let Err(err) = result {
         let text = menu_text(&format!("프로그램을 시작할 수 없습니다: {err}"));
         let title = menu_text("Cash Flow 오류");
         unsafe {

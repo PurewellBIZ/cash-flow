@@ -35,6 +35,7 @@ export function attachAmountInput(page, templates, {
     const setError = (message) => {
         error.textContent = message;
         error.hidden = !message;
+        input.setCustomValidity(message);
     };
     const setLabel = (nextLabel) => {
         labelElement.textContent = nextLabel;
@@ -42,6 +43,7 @@ export function attachAmountInput(page, templates, {
     const setValue = (nextValue) => {
         current = String(nextValue ?? '');
         input.value = format(current);
+        setError('');
     };
     const increment = (amount) => {
         if (current === '-') {
@@ -67,6 +69,12 @@ export function attachAmountInput(page, templates, {
     input.pattern = allowNegative ? '-?[0-9][0-9,]*' : '[0-9][0-9,]*';
     input.oninput = (event) => {
         const text = event.target.value;
+        if (!text && !required) {
+            current = '';
+            setError('');
+            onChange(current);
+            return;
+        }
         const next = parse(text, allowNegative);
         if (next === null) {
             setError(allowNegative ? '정수 금액을 입력해 주세요.' : '0 이상의 정수 금액을 입력해 주세요.');

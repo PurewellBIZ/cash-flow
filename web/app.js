@@ -1,13 +1,14 @@
-import { api, beginNavigation, showError } from './lib.js';
+import { api, beginNavigation, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
-import { simple } from './pages/simple.js';
 import { accounts } from './pages/accounts.js';
-import { cards } from './pages/cards.js';
+import { cardPayment, cards } from './pages/cards.js';
+import { paymentMethodManager } from './components/payment-method-manager.js';
 import { monthlyReport, annualReport } from './pages/reports.js';
 import { settings } from './pages/settings.js';
 import { categories } from './pages/categories.js';
 import { items } from './pages/items.js';
 import { search as searchPage } from './pages/search.js';
+import { openCalculator } from './components/calculator.js';
 
 async function search(version) {
     return await searchPage(version);
@@ -15,14 +16,18 @@ async function search(version) {
 
 let unlocked = false;
 
-export async function go(page) {
+export async function go(page, selectedId = '', selectedMonth = '') {
     if (!unlocked) return;
     const version = beginNavigation();
+    if (version === null) return;
     try {
         if (page === 'ledger') return await ledger(version);
         if (page === 'search') return await search(version);
-        if (page === 'accounts') return await accounts(version);
-        if (page === 'cards') return await cards(version);
+        if (page === 'accounts') return await accounts(version, selectedId);
+        if (page === 'cards') return await cards(version, selectedId, !selectedMonth);
+        if (page === 'card-payment') return await cardPayment(version, selectedId, selectedMonth);
+        if (page === 'accounts-manage') return await paymentMethodManager(version, 'accounts', selectedId);
+        if (page === 'cards-manage') return await paymentMethodManager(version, 'cards', selectedId);
         if (page === 'report') return await monthlyReport(version);
         if (page === 'year') return await annualReport(version);
         if (page === 'settings') return await settings(version);
@@ -34,6 +39,101 @@ export async function go(page) {
 }
 
 window.go = go;
+
+export function saveActiveInput() {
+    const active = document.activeElement;
+
+    const rowButton = active.closest('tr')?.querySelector('.template-save, .item-save, .cat-save');
+    if (rowButton && !rowButton.disabled && rowButton.getClientRects().length) {
+        rowButton.click();
+        return;
+    }
+
+    if (active instanceof HTMLButtonElement &&
+        /저장/.test(active.textContent) &&
+        !active.disabled &&
+        active.getClientRects().length) {
+        active.click();
+        return;
+    }
+
+    const label = active.closest('label');
+    const labelButton = label?.nextElementSibling;
+    if (labelButton instanceof HTMLButtonElement && labelButton.textContent.trim() === '저장') {
+        labelButton.click();
+        return;
+    }
+
+    const form = active.form;
+    if (form) {
+        const saveButton = form.querySelector('.go, .group-submit');
+        if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
+            form.requestSubmit(saveButton);
+            return;
+        }
+        if (form.id === 'item-add' || form.id === 'cat-add') {
+            form.requestSubmit();
+            return;
+        }
+    }
+
+    const paymentMethodForm = active.closest('.payment-method-page')?.querySelector('form');
+    if (paymentMethodForm) {
+        const saveButton = paymentMethodForm.querySelector('.go');
+        if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
+            paymentMethodForm.requestSubmit(saveButton);
+        }
+        return;
+    }
+
+    if (active.closest('.ledger-row')) {
+        const entryForm = document.querySelector('#ledger-form, #account-entry-form, #card-charge-form');
+        const saveButton = entryForm?.querySelector('.go');
+        if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
+            entryForm.requestSubmit(saveButton);
+        }
+        return;
+    }
+
+    if (active === document.body) {
+        const entryForm = document.querySelector('#ledger-form, #account-entry-form, #card-charge-form');
+        const saveButton = entryForm?.querySelector('.go');
+        if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
+            entryForm.requestSubmit(saveButton);
+        }
+    }
+}
+
+window.saveActiveInput = saveActiveInput;
+
+document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.('#app-alert')) {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            document.querySelector('#app-alert').close();
+        }
+        return;
+    }
+    if (event.target.closest?.('.modal-backdrop')) return;
+    if (event.key === 'F1') {
+        event.preventDefault();
+        go('ledger');
+    } else if (event.key === 'F2') {
+        event.preventDefault();
+        go('accounts');
+    } else if (event.key === 'F3') {
+        event.preventDefault();
+        go('cards');
+    } else if (event.key === 'F9') {
+        event.preventDefault();
+        const trigger = document.querySelector('.page-shortcuts button:last-child') || document.activeElement;
+        runAction(() => openCalculator(trigger));
+    } else if (event.key === 'F12') {
+        event.preventDefault();
+        saveActiveInput();
+    }
+});
 
 async function start() {
     const app = document.querySelector('#app');

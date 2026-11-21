@@ -13,7 +13,7 @@ const today = () => {
 const monthStart = (date) => `${date.slice(0, 7)}-01`;
 const isIncome = (code) => String(code || '').startsWith('0');
 const amountValue = (value) => {
-    const text = String(value ?? '').trim();
+    const text = String(value ?? '').replace(/,/g, '').trim();
     if (!/^\d+$/.test(text)) throw Error('금액은 0 이상의 정수로 입력해 주세요.');
     const amount = BigInt(text);
     if (amount > 9223372036854775807n) throw Error('금액이 저장 가능한 범위를 벗어났습니다.');
@@ -73,7 +73,7 @@ export async function ledger(version, previousGrid = null) {
         form.elements.namedItem('id').value = edit?.id || '';
         form.elements.namedItem('date').value = edit?.date || today();
         form.elements.namedItem('memo').value = edit?.memo || '';
-        form.querySelector('.go').textContent = edit ? '수정하기' : '저장하기';
+        form.querySelector('.go').textContent = edit ? '수정하기 (F12)' : '저장하기 (F12)';
         form.querySelector('#cancel').hidden = !edit;
 
         const amountInput = attachAmountInput(page, amountTemplates, {
@@ -141,7 +141,7 @@ export async function ledger(version, previousGrid = null) {
             windowX: window.scrollX,
             windowY: window.scrollY,
         };
-        if (shell('가계부', page, version) && scroll) {
+        if (shell('가계부', page, version, true) && scroll) {
             grid.scrollTop = scroll.top;
             grid.scrollLeft = scroll.left;
             window.scrollTo(scroll.windowX, scroll.windowY);

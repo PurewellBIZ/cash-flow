@@ -1,0 +1,118 @@
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
+use windows::{
+    core::w,
+    Win32::{
+        Foundation::{
+            CloseHandle, BOOL, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0,
+            WAIT_TIMEOUT,
+        },
+        System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
+        UI::WindowsAndMessaging::{
+            EnumWindows, FlashWindowEx, GetLastActivePopup, GetPropW, IsIconic, IsWindowVisible,
+            RemovePropW, SetForegroundWindow, SetPropW, ShowWindowAsync, FLASHWINFO,
+            FLASHW_TIMERNOFG, FLASHW_TRAY, SW_RESTORE,
+        },
+    },
+};
+
+const WINDOW_MARKER: windows::core::PCWSTR = w!("CashFlowRust.SingleInstance.Window");
+
+pub(crate) struct Instance {
+    handle: HANDLE,
+    owned: bool,
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        unsafe {
+            if self.owned {
+                if let Err(err) = ReleaseMutex(self.handle) {
+                    eprintln!("인스턴스 잠금 해제 실패: {err}");
+                }
+            }
+            if let Err(err) = CloseHandle(self.handle) {
+                eprintln!("인스턴스 잠금 핸들 닫기 실패: {err}");
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn find_window(hwnd: HWND, param: LPARAM) -> BOOL {
+    if !GetPropW(hwnd, WINDOW_MARKER).is_invalid() {
+        *(param.0 as *mut HWND) = hwnd;
+    }
+    BOOL(1)
+}
+
+pub(crate) fn mark_window(hwnd: HWND) -> Result<(), Box<dyn Error>> {
+    unsafe { SetPropW(hwnd, WINDOW_MARKER, HANDLE(hwnd.0))? };
+    Ok(())
+}
+
+pub(crate) fn unmark_window(hwnd: HWND) {
+    unsafe {
+        if !GetPropW(hwnd, WINDOW_MARKER).is_invalid() {
+            if let Err(err) = RemovePropW(hwnd, WINDOW_MARKER) {
+                eprintln!("인스턴스 창 표시 제거 실패: {err}");
+            }
+        }
+    }
+}
+
+pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
+    let handle = unsafe { CreateMutexW(None, false, w!("Local\\CashFlowRust.SingleInstance"))? };
+    let mut instance = Instance {
+        handle,
+        owned: false,
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match unsafe { WaitForSingleObject(handle, 0) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => {
+                instance.owned = true;
+                return Ok(Some(instance));
+            }
+            WAIT_TIMEOUT => {}
+            WAIT_FAILED => return Err(std::io::Error::last_os_error().into()),
+            result => return Err(format!("인스턴스 잠금 대기 실패: {result:?}").into()),
+        }
+
+        let mut hwnd = HWND::default();
+        unsafe { EnumWindows(Some(find_window), LPARAM(&mut hwnd as *mut HWND as isize))? };
+        if !hwnd.is_invalid() {
+            unsafe {
+                if IsIconic(hwnd).as_bool() && !ShowWindowAsync(hwnd, SW_RESTORE).as_bool() {
+                    return Err("실행 중인 창을 복원하지 못했습니다.".into());
+                }
+                let popup = GetLastActivePopup(hwnd);
+                let target = if IsWindowVisible(popup).as_bool() {
+                    popup
+                } else {
+                    hwnd
+                };
+                if !SetForegroundWindow(target).as_bool() {
+                    eprintln!("Windows에서 포커스 전환을 막아 작업 표시줄로 알립니다.");
+                    let flash = FLASHWINFO {
+                        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                        hwnd,
+                        dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                        uCount: 0,
+                        dwTimeout: 0,
+                    };
+                    // The return value reports the previous active state, not success.
+                    let _ = FlashWindowEx(&flash);
+                }
+            }
+            return Ok(None);
+        }
+        if Instant::now() >= deadline {
+            return Err(
+                "실행 중인 창을 찾지 못했습니다. 기존 프로그램의 시작 상태를 확인해 주세요.".into(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

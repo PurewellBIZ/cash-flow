@@ -79,7 +79,9 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
   controls inside the existing responsive layout. The group list is on the
   left; the shared group form on the right adds a group when none is selected
   and edits the selected group otherwise. `새 대분류` returns to add mode.
-- `web\pages\items.js`: item-template management.
+- `web\pages\items.js`: item and financial-institution template management.
+- The template-management page manages item and bank-name templates together;
+  bank templates are suggested when editing an account's financial institution.
 - `web\pages\*.html`: embedded native HTML templates used by the page modules.
 - `web\components\category-picker.js` and
   `web\components\category-picker.html`: reusable account-code picker.
@@ -89,12 +91,14 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
   `web\components\item-autocomplete.html`: reusable item-name autocomplete.
 - `web\components\payment-method-manager.js` and
   `web\components\payment-method-manager.html`: reusable account/card
-  management dialog.
+  management page. Account management displays all accounts in a left-hand
+  table, with a sticky action column; its reorder controls persist the order
+  used by the account selector. The edit form remains on the right.
 - `web\components\report-chart.js` and
   `web\components\report-chart.html`: shared monthly and annual settlement
   graph modal.
 - `web\components\modal.js` and `web\components\modal.html`: shared modal
-  shell used by the category picker, payment-method manager, and report chart. Its
+  shell used by the category picker and report chart. Its
   `beforeClose(reason)` callback can block closing, including on Escape;
   reasons are `button`, `escape`, and `action`.
 - `src\legacy.rs`의 MDB importer: `mdb.sh` 규칙에 맞춘 `jetdb` 기반 MDB 테이블 변환과
@@ -102,6 +106,7 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
 - `web\globals.css`: shared UI styling, kept aligned with the original
   application's global CSS identifiers.
 - `schema.sql`: canonical SQLite schema and default settings.
+- `Schema.md`: Korean documentation of the SQLite tables, columns, and their purposes.
 - `build.rs`: Windows resource compilation, including the application icon.
 - `assets\icon.ico`: copied application icon used for the Windows executable.
 - `build-windows.ps1`: Windows x64 release build wrapper.
@@ -122,8 +127,15 @@ database are not encrypted; this is a simple screen lock, not data encryption.
 
 The canonical schema is in `schema.sql`. `open_db()` creates the parent
 directory, enables foreign keys and a busy timeout, then applies the schema
-to a new database. Do not execute the schema destructively against a populated
-database.
+to a new database. The application is not officially released: change the
+SQLite schema freely without adding migrations for existing databases.
+Keep `Schema.md` in sync whenever `schema.sql` or the effective SQLite schema
+initialization in `src\storage.rs` changes. Update its table/column details,
+constraints, indexes, defaults, and Korean purpose descriptions in the same
+change.
+SQLite databases inside the project directory may be reset and reimported
+as needed. Example MDB import data is in the project's `example` directory.
+Do not reset databases outside the project directory without explicit approval.
 
 The default database path is:
 
@@ -142,7 +154,7 @@ files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
 application's main tables:
 
 - `category_groups` and `categories`
-- `item_templates`
+- `item_templates` and `bank_templates`
 - `ledger`
 - `accounts` and `account_entries`
 - `cards` and `card_charges`
@@ -151,11 +163,14 @@ application's main tables:
 Amounts are signed 64-bit integer values. Category codes beginning with `0`
 represent income; other category codes represent expenses in the current UI.
 Keep date values in ISO `YYYY-MM-DD` form and month values in `YYYY-MM` form.
+When calculating assets, take each account's usage status into account.
+Legacy MDB account usage uses 0 for active and 1 for inactive; SQLite
+`accounts.is_active` uses 1 for active, 0 for inactive, and NULL for unknown.
 
 The current executable exposes API routes for:
 
 - Ledger listing, insert, update, and delete
-- Category and item-template listing, plus item-template insert
+- Category listing and management, plus item and bank-template CRUD
 - Account and card summaries
 - Monthly income/expense report and chart (`/api/report`, `/api/report/chart`)
 - Account and card management (`/api/accounts/manage`, `/api/cards/manage`)
@@ -166,7 +181,7 @@ charges whose transaction date is on or after that date, without pagination;
 the upcoming payment summary remains independent of the list filter.
 
 The native `파일 > 예전 가계부 가져오기` command opens a folder picker,
-requires `mdb.sh` plus MDB files, creates a backup, then imports the legacy
+requires MDB files, creates a backup, then imports the legacy
 `homemaster.mdb` and `asset.mdb` tables in one transaction. The importer uses
 the pure-Rust `jetdb` reader embedded in the executable; no mdbtools command or
 other external MDB process is required. Import errors are shown in a native
@@ -239,6 +254,9 @@ interpolate request values into SQL.
   compiled into the executable with `include_str!`.
 - Preserve the application icon pipeline: update `assets\icon.ico` and let
   `build.rs` embed it with `winresource`.
+- Cancel WebView2's F5 browser accelerator through
+  `ICoreWebView2Controller::AcceleratorKeyPressed` without disabling other
+  browser accelerator keys.
 
 ## UI and User-Facing Text
 

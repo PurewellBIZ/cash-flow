@@ -1,5 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, shell, shortDate } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
+import { attachCategoryPicker } from '../components/category-picker.js';
 
 const initialForm = {
     dateEnabled: false, from: '', to: '', title: '', codes: '', type: 'either',
@@ -46,9 +47,12 @@ async function requestSearch(criteria, page) {
 }
 
 export async function search(version) {
-    const [templates, amountTemplates] = await Promise.all([
+    const [templates, amountTemplates, categoryTemplates, modalTemplates, categories] = await Promise.all([
         loadTemplates('search'),
         loadTemplates('components/amount-input'),
+        loadTemplates('components/category-picker'),
+        loadTemplates('components/modal'),
+        api('/api/categories'),
     ]);
     const page = cloneTemplate(templates);
     const form = page.querySelector('.search-form');
@@ -58,6 +62,16 @@ export async function search(version) {
         onChange: () => {},
     });
     setForm(form, initialForm);
+    const codes = form.elements.namedItem('codes');
+    const categoryTrigger = form.querySelector('#category-picker-trigger');
+    attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', (code) => {
+        const current = codes.value.trim();
+        if (!current.split(',').some((part) => part.trim().toLowerCase() === code.toLowerCase())) {
+            codes.value = current ? `${current}${current.endsWith(',') ? ' ' : ', '}${code}` : code;
+        }
+        categoryTrigger.textContent = '계정코드 추가';
+    });
+    categoryTrigger.textContent = '계정코드 추가';
     const resultBody = page.querySelector('tbody');
     const empty = page.querySelector('#empty-result');
     const status = page.querySelector('#result-status');

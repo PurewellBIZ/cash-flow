@@ -1,5 +1,6 @@
 mod accounts;
 mod assets;
+mod bank_templates;
 mod cards;
 mod categories;
 mod items;
@@ -97,10 +98,18 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
                 .delete(items::delete_item),
         )
         .route(
+            "/api/bank-templates",
+            get(bank_templates::list)
+                .post(bank_templates::create)
+                .put(bank_templates::update)
+                .delete(bank_templates::delete),
+        )
+        .route(
             "/api/settings",
             get(settings::settings).put(settings::update_setting),
         )
         .route("/api/accounts", get(accounts::accounts))
+        .route("/api/accounts/order", put(accounts::move_account))
         .route(
             "/api/accounts/manage",
             get(accounts::account_management_get)
@@ -117,6 +126,11 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             put(accounts::update_account_entry).delete(accounts::delete_account_entry),
         )
         .route("/api/cards", get(accounts::cards))
+        .route("/api/cards/order", put(accounts::move_card))
+        .route(
+            "/api/cards/:id/payment",
+            get(cards::preview_payment).post(cards::pay),
+        )
         .route(
             "/api/cards/:id/charges",
             get(cards::charges)
@@ -150,6 +164,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::{
         io::{Read, Write},
         net::{SocketAddr, TcpStream},
@@ -260,6 +275,417 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn calculator_mode_can_be_saved_and_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["calculator_mode"],
+                "windows"
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"calculator_mode","value":"component"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["calculator_mode"],
+                "component"
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/settings",
+                    r#"{"key":"calculator_mode","value":"invalid"}"#
+                )
+                .0,
+                400
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["calculator_mode"],
+                "component"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn exit_confirmation_can_be_saved_and_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["confirm_exit"],
+                "yes"
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"confirm_exit","value":"no"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["confirm_exit"],
+                "no"
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/settings",
+                    r#"{"key":"confirm_exit","value":"invalid"}"#
+                )
+                .0,
+                400
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["confirm_exit"],
+                "no"
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"confirm_exit","value":"yes"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["confirm_exit"],
+                "yes"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn card_payment_routes_round_trip_preview_and_prevent_replay() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id,bank,account_number,owner) VALUES(7,'Bank','123','Owner');
+             INSERT INTO cards(id,name,account_id) VALUES(1,'Card',7);
+             INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid)
+             VALUES(9007199254740993,1,'2026-02-01','2026-03-10','First',101,5,0);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let preview = request(address, "GET", "/api/cards/1/payment?month=2026-03", "");
+            assert_eq!(preview["rows"][0]["id"], "9007199254740993");
+            let body = json!({
+                "month": "2026-03", "preview": preview,
+                "add_to_ledger": true, "add_to_account": true,
+            })
+            .to_string();
+            assert_eq!(
+                request(address, "POST", "/api/cards/1/payment", &body)["count"],
+                1
+            );
+            assert_eq!(
+                request_with_status(address, "POST", "/api/cards/1/payment", &body).0,
+                409
+            );
+            let db = db.lock().unwrap();
+            assert_eq!(
+                db.query_row("SELECT expense FROM ledger", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                106
+            );
+            assert_eq!(
+                db.query_row("SELECT withdrawal FROM account_entries", [], |row| row
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                106
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn cards_list_includes_management_fields() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO cards(id,company,name,pay_day,card_number,account_id,memo)
+             VALUES (1,'Company','Card','20','1234',7,'Memo'),
+                    (2,'Other','Unlinked',NULL,NULL,NULL,NULL);
+             INSERT INTO card_charges(card_id,amount,fee,paid,pay_date) VALUES
+                 (1,9007199254740993,10,0,'2026-03-20'),
+                 (1,20,3,0,'2026-03-20'),
+                 (1,500,0,1,'2026-03-01'),
+                 (1,600,0,0,'2026-04-20'),
+                 (1,700,0,0,NULL);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let response = accounts::cards(State(AppState {
+            db: Arc::new(Mutex::new(db)),
+            unlocked,
+        }))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let rows: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(rows[0]["id"], 1);
+        assert_eq!(rows[0]["pay_day"], "20");
+        assert_eq!(rows[0]["card_number"], "1234");
+        assert_eq!(rows[0]["account_id"], 7);
+        assert_eq!(rows[0]["memo"], "Memo");
+        assert_eq!(rows[0]["payment"]["pay_date"], "2026-03-20");
+        assert_eq!(rows[0]["payment"]["amount"], "9007199254741026");
+        assert!(rows[1]["payment"].is_null());
+        assert_eq!(rows[1]["pay_day"], "");
+        assert!(rows[1]["card_number"].is_null());
+        assert!(rows[1]["account_id"].is_null());
+        assert!(rows[1]["memo"].is_null());
+    }
+
+    #[tokio::test]
+    async fn card_order_controls_and_form_position_persist() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id) VALUES(1);
+             INSERT INTO cards(id,company,name,card_number,account_id) VALUES
+                 (1,'Company','First','1',1),(2,'Company','Second','2',1),(3,'Company','Third','3',1);",
+        ).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let test_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            request(address, "PUT", "/api/cards/order", r#"{"id":3,"direction":"up"}"#);
+            assert_eq!(request(address, "GET", "/api/cards", "")[1]["id"], 3);
+            assert_eq!(request(address, "GET", "/api/cards/manage?id=3", "")["sort_position"], "2");
+            assert_eq!(request_with_status(address, "PUT", "/api/cards/order", r#"{"id":1,"direction":"up"}"#).0, 409);
+            assert_eq!(request_with_status(address, "PUT", "/api/cards/order", r#"{"id":9,"direction":"up"}"#).0, 404);
+            assert_eq!(request_with_status(address, "PUT", "/api/cards/order", r#"{"id":1,"direction":"bad"}"#).0, 400);
+            let body = r#"{"company":"Company","name":"Changed","card_number":"3","account_id":"1","sort_position":"1"}"#;
+            request(address, "PUT", "/api/cards/manage?id=3", body);
+            assert_eq!(request(address, "GET", "/api/cards", "")[0]["id"], 3);
+            assert_eq!(request_with_status(address, "PUT", "/api/cards/manage?id=3",
+                r#"{"company":"Company","name":"Invalid","card_number":"3","account_id":"1","sort_position":"4"}"#).0, 400);
+            assert_eq!(request(address, "GET", "/api/cards/manage?id=3", "")["name"], "Changed");
+            let created = request(address, "POST", "/api/cards/manage",
+                r#"{"company":"Company","name":"New","card_number":"4","account_id":"1","sort_position":"2"}"#);
+            assert_eq!(request(address, "GET", "/api/cards", "")[1]["id"], created["id"]);
+            test_db.lock().unwrap().execute_batch(
+                "CREATE TRIGGER reject_card_order BEFORE UPDATE OF sort_order ON cards
+                 WHEN NEW.sort_order=2 BEGIN SELECT RAISE(FAIL, 'order failed'); END;"
+            ).unwrap();
+            assert_eq!(request_with_status(address, "PUT", "/api/cards/manage?id=3",
+                r#"{"company":"Company","name":"Should roll back","card_number":"3","account_id":"1","sort_position":"3"}"#).0, 500);
+            let unchanged = request(address, "GET", "/api/cards/manage?id=3", "");
+            assert_eq!(unchanged["name"], "Changed");
+            assert_eq!(unchanged["sort_position"], "1");
+        }).await.unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn card_management_validates_and_round_trips_fields() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute(
+            "INSERT INTO accounts(id,bank,name) VALUES(1,'Bank','Account')",
+            [],
+        )
+        .unwrap();
+        let state = AppState {
+            unlocked: unlocked_on_start(&db).unwrap(),
+            db: Arc::new(Mutex::new(db)),
+        };
+        let mut input = json!({
+            "company": "Company", "name": "Card", "card_number": "test-card",
+            "account_id": "1", "card_password": "test-password", "cvc": "123",
+            "expiry": "2030-02", "pay_day": "20",
+            "billing_start_month": "-2", "billing_start_day": "31",
+            "billing_end_month": "-1", "billing_end_day": "1",
+            "credit_limit": "9223372036854775807", "cash_service_limit": "",
+            "loan_limit": "0", "issued_at": "2026-02-28", "memo": "Note"
+        });
+        for (field, invalid, expected) in [
+            ("company", "", StatusCode::BAD_REQUEST),
+            ("name", "", StatusCode::BAD_REQUEST),
+            ("card_number", "", StatusCode::BAD_REQUEST),
+            ("account_id", "", StatusCode::BAD_REQUEST),
+            ("account_id", "999", StatusCode::CONFLICT),
+            ("cvc", "12", StatusCode::BAD_REQUEST),
+            ("expiry", "2030-13", StatusCode::BAD_REQUEST),
+            ("pay_day", "32", StatusCode::BAD_REQUEST),
+            ("billing_start_day", "", StatusCode::BAD_REQUEST),
+            ("billing_end_day", "32", StatusCode::BAD_REQUEST),
+            ("billing_start_month", "1", StatusCode::BAD_REQUEST),
+            ("billing_start_month", "0", StatusCode::BAD_REQUEST),
+            ("credit_limit", "-1", StatusCode::BAD_REQUEST),
+            (
+                "credit_limit",
+                "9223372036854775808",
+                StatusCode::BAD_REQUEST,
+            ),
+            ("issued_at", "2026-02-30", StatusCode::BAD_REQUEST),
+        ] {
+            let old = input[field].clone();
+            input[field] = json!(invalid);
+            let response = accounts::payment_method_create(
+                State(state.clone()),
+                axum::extract::Path("cards".to_string()),
+                Json(serde_json::from_value(input.clone()).unwrap()),
+            )
+            .await;
+            assert_eq!(response.status(), expected, "field {field}");
+            input[field] = old;
+        }
+        let response = accounts::payment_method_create(
+            State(state.clone()),
+            axum::extract::Path("cards".to_string()),
+            Json(serde_json::from_value(input.clone()).unwrap()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = accounts::payment_method_get(
+            State(state.clone()),
+            axum::extract::Path("cards".to_string()),
+            axum::extract::Query(std::collections::HashMap::from([("id".into(), "1".into())])),
+        )
+        .await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        for field in [
+            "company",
+            "name",
+            "card_number",
+            "account_id",
+            "card_password",
+            "cvc",
+            "expiry",
+            "pay_day",
+            "billing_start_month",
+            "billing_start_day",
+            "billing_end_month",
+            "billing_end_day",
+            "credit_limit",
+            "cash_service_limit",
+            "loan_limit",
+            "issued_at",
+            "memo",
+        ] {
+            assert_eq!(saved[field], input[field], "field {field}");
+        }
+        let response = accounts::cards(State(state.clone())).await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(list[0].get("card_password").is_none());
+        assert!(list[0].get("cvc").is_none());
+        {
+            let db = state.db.lock().unwrap();
+            let limits: (Option<i64>, Option<i64>, Option<i64>) = db
+                .query_row(
+                    "SELECT credit_limit,cash_service_limit,loan_limit FROM cards WHERE id=1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(limits, (Some(i64::MAX), None, Some(0)));
+            db.execute(
+                "UPDATE cards SET expiry_year=2030,expiry_month=13 WHERE id=1",
+                [],
+            )
+            .unwrap();
+        }
+        input["expiry"] = json!("2030-13");
+        let response = accounts::payment_method_update(
+            State(state.clone()),
+            axum::extract::Path("cards".to_string()),
+            axum::extract::Query(std::collections::HashMap::from([("id".into(), "1".into())])),
+            Json(serde_json::from_value(input.clone()).unwrap()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        {
+            let db = state.db.lock().unwrap();
+            let month: i64 = db
+                .query_row("SELECT expiry_month FROM cards WHERE id=1", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(month, 13);
+        }
+        input["expiry"] = json!("");
+        input["credit_limit"] = json!("");
+        for field in [
+            "billing_start_month",
+            "billing_start_day",
+            "billing_end_month",
+            "billing_end_day",
+        ] {
+            input[field] = json!("");
+        }
+        let response = accounts::payment_method_update(
+            State(state.clone()),
+            axum::extract::Path("cards".to_string()),
+            axum::extract::Query(std::collections::HashMap::from([("id".into(), "1".into())])),
+            Json(serde_json::from_value(input).unwrap()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let db = state.db.lock().unwrap();
+        let cleared: (Option<i64>, Option<i64>) = db
+            .query_row(
+                "SELECT credit_limit,billing_start_month FROM cards WHERE id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(cleared, (None, None));
+    }
+
+    #[tokio::test]
     async fn account_management_routes_do_not_collide_with_entries() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
@@ -282,7 +708,7 @@ mod tests {
                 address,
                 "POST",
                 "/api/accounts/manage",
-                r#"{"bank":"Bank","name":"Account","init_balance":"10"}"#,
+                r#"{"bank":"Bank","name":"Account","owner":"Owner","account_number":"123","init_balance":"10"}"#,
             );
             let id = created["id"].as_i64().unwrap();
             let manage = format!("/api/accounts/manage?id={id}");
@@ -295,7 +721,7 @@ mod tests {
                 address,
                 "PUT",
                 &manage,
-                r#"{"bank":"Bank","name":"Updated","init_balance":"20"}"#,
+                r#"{"bank":"Bank","name":"Updated","owner":"Owner","account_number":"123","init_balance":"20"}"#,
             );
             assert_eq!(request(address, "GET", &manage, "")["name"], "Updated");
             assert_eq!(
@@ -306,6 +732,273 @@ mod tests {
         })
         .await
         .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn bank_templates_can_be_managed_and_are_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+
+        tokio::task::spawn_blocking(move || {
+            assert!(
+                request(address, "GET", "/api/bank-templates", "")["templates"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+            for title in ["".to_string(), "  ".to_string(), "가".repeat(101)] {
+                let body = format!(r#"{{"title":{}}}"#, serde_json::json!(title));
+                assert_eq!(
+                    request_with_status(address, "POST", "/api/bank-templates", &body).0,
+                    400
+                );
+            }
+            let created = request(
+                address,
+                "POST",
+                "/api/bank-templates",
+                r#"{"title":"  우리은행  "}"#,
+            );
+            let id = created["id"].as_i64().unwrap();
+            assert_eq!(
+                request(address, "GET", "/api/bank-templates", "")["templates"][0]["title"],
+                "우리은행"
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "POST",
+                    "/api/bank-templates",
+                    r#"{"title":"우리은행"}"#
+                )
+                .0,
+                409
+            );
+            let path = format!("/api/bank-templates?id={id}");
+            request(address, "PUT", &path, r#"{"title":"국민은행"}"#);
+            assert_eq!(
+                request(address, "GET", "/api/bank-templates", "")["templates"][0]["title"],
+                "국민은행"
+            );
+            request(address, "DELETE", &path, "");
+            assert!(
+                request(address, "GET", "/api/bank-templates", "")["templates"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(request_with_status(address, "DELETE", &path, "").0, 404);
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn account_list_and_order_are_persistent() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id,bank,name,owner,account_number,init_balance,is_active,memo)
+             VALUES(1,'Bank','First','Owner','123',9007199254740993,-1,'Memo'),
+                   (2,'Bank','Second',NULL,NULL,0,0,NULL),
+                   (3,'Bank','Third',NULL,NULL,0,NULL,NULL);
+             INSERT INTO account_entries(account_id,date,deposit,withdrawal)
+             VALUES(1,'2026-01-01',10,3);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let list = request(address, "GET", "/api/accounts", "");
+            assert_eq!(list[0]["owner"], "Owner");
+            assert_eq!(list[0]["account_number"], "123");
+            assert_eq!(list[0]["balance_exact"], "9007199254741000");
+            assert_eq!(list[0]["is_active"], -1);
+            assert_eq!(list[0]["memo"], "Memo");
+            assert_eq!(list[1]["is_active"], 0);
+            assert!(list[2]["is_active"].is_null());
+
+            request(
+                address,
+                "PUT",
+                "/api/accounts/order",
+                r#"{"id":3,"direction":"up"}"#,
+            );
+            request(
+                address,
+                "PUT",
+                "/api/accounts/order",
+                r#"{"id":3,"direction":"up"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/accounts", "")
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["id"].as_i64().unwrap())
+                    .collect::<Vec<_>>(),
+                vec![3, 1, 2]
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/accounts/order",
+                    r#"{"id":3,"direction":"up"}"#
+                )
+                .0,
+                409
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/accounts/order",
+                    r#"{"id":9,"direction":"down"}"#
+                )
+                .0,
+                404
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/accounts/order",
+                    r#"{"id":1,"direction":"invalid"}"#
+                )
+                .0,
+                400
+            );
+            request(
+                address,
+                "PUT",
+                "/api/accounts/order",
+                r#"{"id":3,"direction":"down"}"#,
+            );
+            let created = request(
+                address,
+                "POST",
+                "/api/accounts/manage",
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"123"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/accounts", "")
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["id"].as_i64().unwrap())
+                    .collect::<Vec<_>>(),
+                vec![1, 3, 2, created["id"].as_i64().unwrap()]
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn account_form_validates_fields_and_saves_position_and_usage() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id,bank,name,owner,account_number,issued_date,is_active)
+             VALUES(1,'Bank','First','Owner','123','legacy date',NULL),
+                   (2,'Bank','Second','Owner','456',NULL,-1);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let test_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            for body in [
+                r#"{"bank":"","name":"New","owner":"Owner","account_number":"123"}"#,
+                r#"{"bank":"Bank","name":"","owner":"Owner","account_number":"123"}"#,
+                r#"{"bank":"Bank","name":"New","owner":"","account_number":"123"}"#,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":""}"#,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"123","sort_position":"0"}"#,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"123","sort_position":"4"}"#,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"123","is_active":"2"}"#,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"123","issued_date":"2026-02-30"}"#,
+            ] {
+                assert_eq!(request_with_status(address, "POST", "/api/accounts/manage", body).0, 400, "{body}");
+            }
+            assert_eq!(request(address, "GET", "/api/accounts", "").as_array().unwrap().len(), 2);
+            let created = request(address, "POST", "/api/accounts/manage",
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"789","sort_position":"1","is_active":"0","issued_date":"2026-02-28","maturity_date":""}"#);
+            let id = created["id"].as_i64().unwrap();
+            let path = format!("/api/accounts/manage?id={id}");
+            let account = request(address, "GET", &path, "");
+            assert_eq!(account["sort_position"], "1");
+            assert_eq!(account["is_active"], "0");
+            assert_eq!(account["issued_date"], "2026-02-28");
+            assert_eq!(account["maturity_date"], "");
+            assert_eq!(request(address, "GET", "/api/accounts", "")[0]["id"], id);
+            assert_eq!(
+                request_with_status(address, "PUT", &path,
+                    r#"{"bank":"Changed","name":"New","owner":"Owner","account_number":"789","sort_position":"4"}"#).0,
+                400
+            );
+            assert_eq!(request(address, "GET", &path, "")["bank"], "Bank");
+            request(address, "PUT", &path,
+                r#"{"bank":"Bank","name":"New","owner":"Owner","account_number":"789","sort_position":"3","is_active":"1","issued_date":"","maturity_date":"2027-01-01"}"#);
+            let account = request(address, "GET", &path, "");
+            assert_eq!(account["sort_position"], "3");
+            assert_eq!(account["is_active"], "1");
+            assert_eq!(account["issued_date"], "");
+            assert_eq!(account["maturity_date"], "2027-01-01");
+            request(address, "PUT", "/api/accounts/manage?id=1",
+                r#"{"bank":"Bank","name":"First","owner":"Owner","account_number":"123","issued_date":"legacy date","is_active":""}"#);
+            let legacy = request(address, "GET", "/api/accounts/manage?id=1", "");
+            assert_eq!(legacy["issued_date"], "legacy date");
+            assert_eq!(legacy["is_active"], "");
+            assert_eq!(request(address, "GET", "/api/accounts/manage?id=2", "")["is_active"], "1");
+            test_db.lock().unwrap().execute_batch(
+                "CREATE TRIGGER reject_order BEFORE UPDATE OF sort_order ON accounts
+                 WHEN NEW.sort_order=2 BEGIN SELECT RAISE(FAIL, 'order failed'); END;"
+            ).unwrap();
+            assert_eq!(
+                request_with_status(address, "PUT", &path,
+                    r#"{"bank":"Changed","name":"New","owner":"Owner","account_number":"789","sort_position":"1","is_active":"0"}"#).0,
+                500
+            );
+            let unchanged = request(address, "GET", &path, "");
+            assert_eq!(unchanged["sort_position"], "3");
+            assert_eq!(unchanged["bank"], "Bank");
+            assert_eq!(unchanged["is_active"], "1");
+        }).await.unwrap();
+        let db = db.lock().unwrap();
+        let orders: Vec<i64> = db
+            .prepare("SELECT sort_order FROM accounts ORDER BY sort_order,id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(orders, vec![1, 2, 3]);
         server.abort();
     }
 }

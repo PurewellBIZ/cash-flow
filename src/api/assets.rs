@@ -71,6 +71,14 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/modal.js"),
         ),
+        "components/calculator.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/components/calculator.js"),
+        ),
+        "components/calculator-math.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/components/calculator-math.mjs"),
+        ),
         "components/date-picker.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/date-picker.js"),
@@ -138,6 +146,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "components/modal.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/components/modal.html"),
+        ),
+        "components/calculator.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/components/calculator.html"),
         ),
         "components/date-picker.html" => (
             "text/html; charset=utf-8",

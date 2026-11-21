@@ -13,6 +13,99 @@ body {
     color: #111
 }
 
+#app-alert {
+    width: min(400px, calc(100% - 32px));
+    border: 1px solid #9aa7b8;
+    padding: 16px
+}
+
+#app-alert::backdrop {
+    background: rgb(18 30 48 / 45%)
+}
+
+#app-alert h2 {
+    margin: 0;
+    font-size: 18px
+}
+
+#app-alert p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere
+}
+
+#app-alert form {
+    text-align: right
+}
+
+#app > h2 {
+    padding-left: 10px
+}
+
+.page-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-right: 10px
+}
+
+.page-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto
+}
+
+.page-shortcuts button {
+    font-weight: normal
+}
+
+.calculator-dialog {
+    width: min(320px, 100%)
+}
+
+.calculator-display {
+    display: block;
+    min-height: 2em;
+    margin: 12px 0 4px;
+    padding: 4px 6px;
+    border: 1px solid #8a97a8;
+    background: #fff;
+    overflow-wrap: anywhere;
+    text-align: right;
+    font-size: 28px
+}
+
+.calculator-message {
+    min-height: 1.5em;
+    color: #b00020
+}
+
+.calculator-buttons {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px
+}
+
+.calculator-buttons button {
+    min-height: 53.2px;
+    font-size: 20px;
+    font-weight: 700
+}
+
+.calculator-buttons [data-key="clear"] {
+    color: #b00020
+}
+
+.calculator-buttons button:hover {
+    background: #e4eefc
+}
+
+.calculator-buttons .calculator-clipboard {
+    padding: 4px 2px;
+    font-size: 14px
+}
+
 .unlock-screen {
     min-height: 100vh;
     display: flex;
@@ -634,6 +727,15 @@ button.cancel-edit {
     font-weight: 600
 }
 
+#payment-summary {
+    flex-wrap: nowrap;
+    overflow-x: auto
+}
+
+#payment-summary span {
+    white-space: nowrap
+}
+
 .summary-dock {
     position: sticky;
     bottom: 0;
@@ -713,6 +815,10 @@ button.cancel-edit {
     margin-bottom: 6px
 }
 
+.card-tools {
+    flex-wrap: wrap
+}
+
 .tools input,
 .tools select {
     width: auto
@@ -785,6 +891,50 @@ button.cancel-edit {
     margin-bottom: 10px
 }
 
+.payment-method-page {
+    margin: 10px
+}
+
+.payment-method-layout {
+    margin-top: 10px
+}
+
+.payment-method-content {
+    width: min(100% - 20px, 480px);
+}
+
+.payment-method-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 10px
+}
+
+.payment-method-layout .payment-method-content {
+    width: 100%
+}
+
+.account-management-table,
+.card-management-table {
+    min-width: 900px
+}
+
+.account-management-table .action-column,
+.card-management-table .action-column {
+    white-space: nowrap;
+    width: 1%
+}
+
+.account-management-table .action-column button + button,
+.card-management-table .action-column button + button {
+    margin-left: 4px
+}
+
+@media(max-width:900px) {
+    .payment-method-layout {
+        grid-template-columns: minmax(0, 1fr)
+    }
+}
+
 .payment-method-content label {
     display: block;
     margin: 6px 0 2px
@@ -794,6 +944,42 @@ button.cancel-edit {
     border: 0;
     margin: 0;
     padding: 0
+}
+
+.payment-method-billing {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 6px 0;
+    padding: 4px;
+    border: 1px solid #c8d0da
+}
+
+.payment-method-billing .billing-legacy-warning {
+    grid-column: 1 / -1
+}
+
+.payment-method-active {
+    display: flex;
+    gap: 12px;
+    margin: 6px 0;
+    padding: 0;
+    border: 0
+}
+
+.payment-method-content .payment-method-active label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0
+}
+
+.payment-method-active input {
+    width: auto
+}
+
+.payment-method-legacy-date {
+    display: block
 }
 
 .report-chart-dialog {
@@ -1110,6 +1296,25 @@ button.cancel-edit {
     padding: 10px
 }
 
+.template-management-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    height: calc(100vh - 180px)
+}
+
+.template-management-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0
+}
+
+.template-management-section h2 {
+    margin: 0;
+    font-size: 16px
+}
+
 .items-heading h1 {
     margin: 0;
     font-size: 20px
@@ -1131,6 +1336,12 @@ button.cancel-edit {
 
 .items-table {
     height: 75vh
+}
+
+.template-management-section .items-table {
+    height: auto;
+    min-height: 0;
+    flex: 1
 }
 
 .items-table td:first-child {
@@ -1167,6 +1378,20 @@ button.cancel-edit {
     .item-template-add {
         align-items: stretch;
         flex-direction: column
+    }
+
+    .template-management-grid {
+        grid-template-columns: 1fr;
+        height: auto
+    }
+
+    .template-management-section {
+        min-height: 55vh
+    }
+
+    .template-management-section .items-table {
+        height: 42vh;
+        flex: none
     }
 
     .items-table td:first-child {

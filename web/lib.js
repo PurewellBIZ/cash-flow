@@ -1,3 +1,5 @@
+import { openCalculator } from './components/calculator.js';
+
 export const state = {
     from: new Date().toISOString().slice(0, 7) + '-01',
     edit: null,
@@ -15,15 +17,31 @@ export const shortDate = (value) => {
 };
 export async function api(url, options) {
     const response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
-    const data = await response.json();
+    const text = await response.text();
+    let data;
+    try {
+        data = text ? JSON.parse(text) : {};
+    } catch {
+        throw Error(text.trim() ? `서버 응답이 올바르지 않습니다: ${text.trim()}` : '서버 응답이 올바르지 않습니다.');
+    }
     if (!response.ok) throw Error(data.error || '요청에 실패했습니다.');
     return data;
 }
 const templates = new Map();
 let navigation = 0;
+let navigationGuard = null;
+let alertCount = 0;
+let alertQueue = Promise.resolve();
 
 export function beginNavigation() {
+    if (alertCount > 0) return null;
+    if (navigationGuard && !navigationGuard()) return null;
+    navigationGuard = null;
     return ++navigation;
+}
+
+export function setNavigationGuard(guard) {
+    navigationGuard = guard;
 }
 
 export function isCurrent(version) {
@@ -53,10 +71,36 @@ export function cloneTemplate(document, id = 'page') {
     return template.content.cloneNode(true);
 }
 
-export function shell(title, body, version) {
+export function shell(title, body, version, shortcuts = false) {
     if (!isCurrent(version)) return false;
     const heading = document.createElement('h2');
     heading.textContent = title;
+    if (shortcuts) {
+        heading.classList.add('page-heading');
+        heading.setAttribute('aria-label', title);
+        const actions = document.createElement('span');
+        actions.className = 'page-shortcuts';
+        for (const [label, page] of [['가계부', 'ledger'], ['통장', 'accounts'], ['카드', 'cards']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.onclick = () => window.go(page);
+            actions.append(button);
+        }
+        const calculator = document.createElement('button');
+        calculator.type = 'button';
+        calculator.textContent = '계산기';
+        calculator.onclick = () => runAction(async () => {
+            calculator.disabled = true;
+            try {
+                await openCalculator(calculator);
+            } finally {
+                calculator.disabled = false;
+            }
+        });
+        actions.append(calculator);
+        heading.append(actions);
+    }
     document.querySelector('#app').replaceChildren(heading, body);
     return true;
 }
@@ -68,9 +112,37 @@ export function showError(error, version, title = '오류') {
     shell(title, message, version);
 }
 
+export function showAlert(message) {
+    alertCount += 1;
+    const open = () => new Promise((resolve, reject) => {
+        const dialog = document.querySelector('#app-alert');
+        const onClose = () => resolve();
+        dialog.querySelector('#app-alert-message').textContent = String(message);
+        dialog.addEventListener('close', onClose, { once: true });
+        try {
+            dialog.showModal();
+        } catch (error) {
+            dialog.removeEventListener('close', onClose);
+            reject(error);
+        }
+    });
+    const current = alertQueue.then(open, open);
+    const completed = current.finally(() => { alertCount -= 1; });
+    alertQueue = completed;
+    return completed.then(async () => {
+        while (alertCount > 0) {
+            try {
+                await alertQueue;
+            } catch (error) {
+                console.error(error);
+            }
+        }
+    });
+}
+
 export function runAction(action) {
-    return action().catch((error) => {
+    return action().catch(async (error) => {
         console.error(error);
-        alert(error.message);
+        await showAlert(error.message);
     });
 }

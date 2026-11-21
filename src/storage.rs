@@ -190,16 +190,84 @@ pub(crate) fn open_db(path: &FsPath) -> Result<Connection, Box<dyn std::error::E
             std::fs::create_dir_all(parent)?;
         }
     }
-    let db = Connection::open(path)?;
+    let mut db = Connection::open(path)?;
     db.pragma_update(None, "foreign_keys", "ON")?;
     db.pragma_update(None, "busy_timeout", 5000)?;
-    db.execute_batch(include_str!("../schema.sql"))?;
+    initialize_schema(&mut db)?;
     Ok(db)
+}
+
+fn initialize_schema(db: &mut Connection) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch(include_str!("../schema.sql"))?;
+    for (table, sql) in [
+        (
+            "accounts",
+            "ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "cards",
+            "ALTER TABLE cards ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+        ),
+    ] {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = 'sort_order')",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            tx.execute(sql, [])?;
+        }
+    }
+    tx.commit()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_order_migration_preserves_data_and_existing_order() -> rusqlite::Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT);
+             CREATE TABLE cards(id INTEGER PRIMARY KEY, name TEXT, account_id INTEGER);
+             INSERT INTO accounts VALUES(1, 'account');
+             INSERT INTO cards VALUES(2, 'card', 1);",
+        )?;
+        initialize_schema(&mut db)?;
+        for (table, expected_name) in [("accounts", "account"), ("cards", "card")] {
+            let (name, order): (String, i64) = db.query_row(
+                &format!("SELECT name, sort_order FROM {table}"),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(name, expected_name);
+            assert_eq!(order, 0);
+            db.execute(&format!("UPDATE {table} SET sort_order = 7"), [])?;
+        }
+        initialize_schema(&mut db)?;
+        for table in ["accounts", "cards"] {
+            let order: i64 =
+                db.query_row(&format!("SELECT sort_order FROM {table}"), [], |row| {
+                    row.get(0)
+                })?;
+            assert_eq!(order, 7);
+        }
+
+        let mut fresh = Connection::open_in_memory()?;
+        initialize_schema(&mut fresh)?;
+        fresh.execute("INSERT INTO accounts(id) VALUES(1)", [])?;
+        fresh.execute("INSERT INTO cards(id) VALUES(1)", [])?;
+        for table in ["accounts", "cards"] {
+            let order: i64 =
+                fresh.query_row(&format!("SELECT sort_order FROM {table}"), [], |row| {
+                    row.get(0)
+                })?;
+            assert_eq!(order, 0);
+        }
+        Ok(())
+    }
 
     #[test]
     fn migration_and_backups_preserve_live_data() -> Result<(), Box<dyn std::error::Error>> {

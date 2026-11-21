@@ -7,7 +7,7 @@ use axum::{
 };
 use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::params;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
 #[derive(Debug, Deserialize)]
@@ -15,13 +15,30 @@ pub(super) struct LedgerQuery {
     from: String,
 }
 
+fn deserialize_i64_or_string<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum I64OrString {
+        I64(i64),
+        String(String),
+    }
+
+    match I64OrString::deserialize(deserializer)? {
+        I64OrString::I64(value) => Ok(value),
+        I64OrString::String(value) => value.parse().map_err(serde::de::Error::custom),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct LedgerInput {
     date: String,
     title: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_i64_or_string")]
     income: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_i64_or_string")]
     expense: i64,
     #[serde(default)]
     category_code: Option<String>,
@@ -178,5 +195,23 @@ pub(super) async fn delete_ledger(State(state): State<AppState>, Path(id): Path<
         Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ledger_input_accepts_numeric_and_string_amounts() {
+        let input: LedgerInput = serde_json::from_value(json!({
+            "date": "2026-11-21",
+            "title": "테스트",
+            "income": "123",
+            "expense": 456
+        }))
+        .unwrap();
+        assert_eq!(input.income, 123);
+        assert_eq!(input.expense, 456);
     }
 }

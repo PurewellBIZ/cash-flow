@@ -6,12 +6,12 @@ use axum::{
     Json,
 };
 use chrono::NaiveDate;
-use rusqlite::params;
+use rusqlite::{params, Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub(super) struct PaymentMethodInput {
     bank: Option<String>,
     name: Option<String>,
@@ -24,7 +24,20 @@ pub(super) struct PaymentMethodInput {
     company: Option<String>,
     pay_day: Option<String>,
     card_number: Option<String>,
+    card_password: Option<String>,
+    cvc: Option<String>,
+    expiry: Option<String>,
+    billing_start_month: Option<String>,
+    billing_start_day: Option<String>,
+    billing_end_month: Option<String>,
+    billing_end_day: Option<String>,
+    credit_limit: Option<String>,
+    cash_service_limit: Option<String>,
+    loan_limit: Option<String>,
+    issued_at: Option<String>,
     account_id: Option<String>,
+    sort_position: Option<String>,
+    is_active: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,6 +55,12 @@ pub(super) struct AccountEntryInput {
 #[derive(Debug, Deserialize)]
 pub(super) struct AccountEntriesQuery {
     from: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct AccountOrderInput {
+    id: i64,
+    direction: String,
 }
 
 fn text(value: Option<String>, label: &str, required: bool) -> Result<Option<String>, String> {
@@ -81,14 +100,450 @@ fn kind_config(kind: &str) -> Option<(&'static str, &'static str, &'static str)>
     }
 }
 
+fn method_ids(db: &Connection, kind: &str) -> rusqlite::Result<Vec<i64>> {
+    let sql = if kind == "accounts" {
+        "SELECT id FROM accounts ORDER BY sort_order,id"
+    } else {
+        "SELECT id FROM cards ORDER BY sort_order,id"
+    };
+    let mut stmt = db.prepare(sql)?;
+    let rows = stmt.query_map([], |row| row.get(0))?.collect();
+    rows
+}
+
+fn write_method_order(tx: &Transaction<'_>, kind: &str, ids: &[i64]) -> rusqlite::Result<()> {
+    let sql = if kind == "accounts" {
+        "UPDATE accounts SET sort_order=? WHERE id=?"
+    } else {
+        "UPDATE cards SET sort_order=? WHERE id=?"
+    };
+    for (index, id) in ids.iter().enumerate() {
+        tx.execute(sql, params![(index + 1) as i64, id])?;
+    }
+    Ok(())
+}
+
+fn sort_position(value: Option<String>) -> Result<Option<usize>, String> {
+    value
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            value
+                .parse::<usize>()
+                .ok()
+                .filter(|position| *position > 0)
+                .ok_or_else(|| "순번은 1 이상의 정수로 입력해 주세요.".to_string())
+        })
+        .transpose()
+}
+
+fn account_date(
+    value: Option<String>,
+    label: &str,
+    old: Option<&str>,
+) -> Result<Option<String>, String> {
+    let value = text(value, label, false)?;
+    if let Some(date) = value.as_deref() {
+        if Some(date) != old.map(str::trim)
+            && !NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                .is_ok_and(|parsed| parsed.format("%Y-%m-%d").to_string() == date)
+        {
+            return Err(format!("{label}을 올바른 날짜로 입력해 주세요."));
+        }
+    }
+    Ok(value)
+}
+
+fn save_account(
+    db: &mut Connection,
+    input: PaymentMethodInput,
+    id: Option<i64>,
+    next: i64,
+) -> Response {
+    let old_dates: (Option<String>, Option<String>) = if let Some(id) = id {
+        match db.query_row(
+            "SELECT issued_date,maturity_date FROM accounts WHERE id=?",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ) {
+            Ok(dates) => dates,
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                return error("통장을 찾을 수 없습니다.", StatusCode::NOT_FOUND)
+            }
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    } else {
+        (None, None)
+    };
+    let validated = (|| -> Result<_, String> {
+        let position = sort_position(input.sort_position)?;
+        let active = match input.is_active.as_deref() {
+            None | Some("") => None,
+            Some("1") => Some(1),
+            Some("0") => Some(0),
+            _ => return Err("사용여부를 확인해 주세요.".to_string()),
+        };
+        Ok((
+            text(input.bank, "금융기관", true)?,
+            text(input.name, "통장이름", true)?,
+            text(input.owner, "예금주", true)?,
+            text(input.account_number, "계좌번호", true)?,
+            integer(input.init_balance, "초기 잔액", 0)?,
+            account_date(input.issued_date, "발행일", old_dates.0.as_deref())?,
+            account_date(input.maturity_date, "만기일", old_dates.1.as_deref())?,
+            text(input.memo, "메모", false)?,
+            position,
+            active,
+        ))
+    })();
+    let (bank, name, owner, number, balance, issued, maturity, memo, position, active) =
+        match validated {
+            Ok(values) => values,
+            Err(e) => return error(e, StatusCode::BAD_REQUEST),
+        };
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let mut ids = match method_ids(&tx, "accounts") {
+        Ok(ids) => ids,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let limit = ids.len() + usize::from(id.is_none());
+    if position.is_some_and(|position| position > limit) {
+        return error(
+            format!("순번은 1부터 {limit}까지 입력해 주세요."),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let result = if let Some(id) = id {
+        tx.execute("UPDATE accounts SET bank=?,name=?,owner=?,account_number=?,init_balance=?,issued_date=?,maturity_date=?,memo=?,is_active=COALESCE(?,is_active) WHERE id=?",
+            params![bank, name, owner, number, balance, issued, maturity, memo, active, id])
+    } else {
+        tx.execute("INSERT INTO accounts(id,bank,name,owner,account_number,init_balance,issued_date,maturity_date,memo,is_active,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT MAX(sort_order) FROM accounts),0))",
+            params![next, bank, name, owner, number, balance, issued, maturity, memo, active])
+    };
+    if let Err(e) = result {
+        return error(e.to_string(), StatusCode::CONFLICT);
+    }
+    if let Some(position) = position {
+        ids.retain(|account_id| *account_id != next);
+        ids.insert(position - 1, next);
+        if let Err(e) = write_method_order(&tx, "accounts", &ids) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
+    match tx.commit() {
+        Ok(()) if id.is_some() => Json(json!({"ok": true})).into_response(),
+        Ok(()) => Json(json!({"id": next})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+fn optional_limit(value: Option<String>, label: &str) -> Result<Option<i64>, String> {
+    let value = value.unwrap_or_default();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if !value.chars().all(|character| character.is_ascii_digit()) {
+        return Err(format!("{label}은 0 이상의 정수로 입력해 주세요."));
+    }
+    value
+        .parse::<i64>()
+        .map(Some)
+        .map_err(|_| format!("{label}이 저장 가능한 범위를 벗어났습니다."))
+}
+
+fn expiry_text(year: Option<i64>, month: Option<i64>) -> String {
+    if year.is_none() && month.is_none() {
+        return String::new();
+    }
+    format!(
+        "{}-{}",
+        year.map(|value| format!("{value:04}")).unwrap_or_default(),
+        month.map(|value| format!("{value:02}")).unwrap_or_default()
+    )
+}
+
+fn save_card(
+    db: &mut Connection,
+    input: PaymentMethodInput,
+    id: Option<i64>,
+    next: i64,
+) -> Response {
+    let old_expiry: (Option<i64>, Option<i64>) = if let Some(id) = id {
+        match db.query_row(
+            "SELECT expiry_year,expiry_month FROM cards WHERE id=?",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ) {
+            Ok(value) => value,
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                return error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND)
+            }
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    } else {
+        (None, None)
+    };
+    let validated = (|| -> Result<_, String> {
+        let company = text(input.company, "카드사", true)?;
+        let name = text(input.name, "카드이름", true)?;
+        let number = text(input.card_number, "카드번호", true)?;
+        let account_id = input
+            .account_id
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|value| *value > 0)
+            .ok_or("연결 통장을 선택해 주세요.")?;
+        let password = text(input.card_password, "카드비밀번호", false)?;
+        let cvc = text(input.cvc, "CVC", false)?;
+        if cvc.as_ref().is_some_and(|value| {
+            !(3..=4).contains(&value.len()) || !value.chars().all(|c| c.is_ascii_digit())
+        }) {
+            return Err("CVC는 3~4자리 숫자로 입력해 주세요.".to_string());
+        }
+        let expiry = text(input.expiry, "유효기간", false)?;
+        let (expiry_year, expiry_month) = match expiry {
+            Some(value) if value == expiry_text(old_expiry.0, old_expiry.1) => old_expiry,
+            Some(value) => {
+                let date = NaiveDate::parse_from_str(&format!("{value}-01"), "%Y-%m-%d")
+                    .map_err(|_| "유효기간을 확인해 주세요.".to_string())?;
+                if date.format("%Y-%m").to_string() != value {
+                    return Err("유효기간을 확인해 주세요.".to_string());
+                }
+                use chrono::Datelike;
+                (Some(i64::from(date.year())), Some(i64::from(date.month())))
+            }
+            None => (None, None),
+        };
+        let pay_day = text(input.pay_day, "결제일", false)?
+            .map(|value| {
+                let day = value.trim_end_matches('일').trim();
+                if day.is_empty() || !day.chars().all(|c| c.is_ascii_digit()) {
+                    return Err("결제일은 1~31일로 입력해 주세요.".to_string());
+                }
+                day.parse::<u8>()
+                    .ok()
+                    .filter(|day| (1..=31).contains(day))
+                    .map(|day| day.to_string())
+                    .ok_or_else(|| "결제일은 1~31일로 입력해 주세요.".to_string())
+            })
+            .transpose()?;
+        let parts = [
+            input.billing_start_month,
+            input.billing_start_day,
+            input.billing_end_month,
+            input.billing_end_day,
+        ];
+        let period = if parts
+            .iter()
+            .all(|part| part.as_deref().unwrap_or("").is_empty())
+        {
+            None
+        } else {
+            let parse = |index: usize| {
+                parts[index]
+                    .as_deref()
+                    .and_then(|value| value.parse::<i64>().ok())
+                    .ok_or_else(|| "청구기간을 모두 입력해 주세요.".to_string())
+            };
+            let (start_month, start_day, end_month, end_day) =
+                (parse(0)?, parse(1)?, parse(2)?, parse(3)?);
+            if !(-2..=0).contains(&start_month)
+                || !(-2..=0).contains(&end_month)
+                || !(1..=31).contains(&start_day)
+                || !(1..=31).contains(&end_day)
+                || (start_month, start_day) > (end_month, end_day)
+            {
+                return Err("올바른 청구기간을 입력해 주세요.".to_string());
+            }
+            Some((start_month, start_day, end_month, end_day))
+        };
+        Ok((
+            company,
+            name,
+            number,
+            account_id,
+            password,
+            cvc,
+            expiry_year,
+            expiry_month,
+            pay_day,
+            period,
+            optional_limit(input.credit_limit, "카드사용한도")?,
+            optional_limit(input.cash_service_limit, "현금서비스")?,
+            optional_limit(input.loan_limit, "대출한도")?,
+            account_date(input.issued_at, "발행일", None)?,
+            text(input.memo, "메모", false)?,
+            sort_position(input.sort_position)?,
+        ))
+    })();
+    let (
+        company,
+        name,
+        number,
+        account_id,
+        password,
+        cvc,
+        expiry_year,
+        expiry_month,
+        pay_day,
+        period,
+        credit_limit,
+        cash_limit,
+        loan_limit,
+        issued,
+        memo,
+        position,
+    ) = match validated {
+        Ok(values) => values,
+        Err(message) => return error(message, StatusCode::BAD_REQUEST),
+    };
+    match db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)",
+        [account_id],
+        |row| row.get::<_, bool>(0),
+    ) {
+        Ok(true) => {}
+        Ok(false) => return error("연결할 통장을 찾을 수 없습니다.", StatusCode::CONFLICT),
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+    let (start_month, start_day, end_month, end_day) = period
+        .map(|(a, b, c, d)| (Some(a), Some(b), Some(c), Some(d)))
+        .unwrap_or((None, None, None, None));
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let mut ids = match method_ids(&tx, "cards") {
+        Ok(ids) => ids,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let limit = ids.len() + usize::from(id.is_none());
+    if position.is_some_and(|position| position > limit) {
+        return error(
+            format!("순번은 1부터 {limit}까지 입력해 주세요."),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let result = if let Some(id) = id {
+        tx.execute(
+            "UPDATE cards SET company=?,name=?,card_number=?,account_id=?,card_password=?,cvc=?,expiry_year=?,expiry_month=?,pay_day=?,billing_start_month=?,billing_start_day=?,billing_end_month=?,billing_end_day=?,credit_limit=?,cash_service_limit=?,loan_limit=?,issued_at=?,memo=? WHERE id=?",
+            params![company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo, id],
+        )
+    } else {
+        tx.execute(
+            "INSERT INTO cards(id,company,name,card_number,account_id,card_password,cvc,expiry_year,expiry_month,pay_day,billing_start_month,billing_start_day,billing_end_month,billing_end_day,credit_limit,cash_service_limit,loan_limit,issued_at,memo,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT MAX(sort_order) FROM cards),0))",
+            params![next, company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo],
+        )
+    };
+    match result {
+        Ok(0) => return error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(_) => {}
+        Err(e) => return error(e.to_string(), StatusCode::CONFLICT),
+    }
+    if let Some(position) = position {
+        ids.retain(|card_id| *card_id != next);
+        ids.insert(position - 1, next);
+        if let Err(e) = write_method_order(&tx, "cards", &ids) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
+    match tx.commit() {
+        Ok(()) if id.is_some() => Json(json!({"ok": true})).into_response(),
+        Ok(()) => Json(json!({"id": next})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
 pub(super) async fn accounts(State(state): State<AppState>) -> Response {
     let db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let mut stmt = match db.prepare("SELECT a.id,COALESCE(a.bank,''),COALESCE(a.name,''),a.init_balance+COALESCE(SUM(e.deposit-e.withdrawal),0) FROM accounts a LEFT JOIN account_entries e ON e.account_id=a.id GROUP BY a.id ORDER BY a.id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
-    let rows: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?,"bank":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,"balance":r.get::<_,i64>(3)?}))).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default();
-    Json(rows).into_response()
+    let mut stmt = match db.prepare("SELECT a.id,COALESCE(a.bank,''),COALESCE(a.name,''),a.init_balance+COALESCE(SUM(e.deposit-e.withdrawal),0),a.owner,a.account_number,a.is_active,a.memo FROM accounts a LEFT JOIN account_entries e ON e.account_id=a.id GROUP BY a.id ORDER BY a.sort_order,a.id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let rows = stmt
+        .query_map([], |r| {
+            let balance: i64 = r.get(3)?;
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "bank": r.get::<_, String>(1)?,
+                "name": r.get::<_, String>(2)?,
+                "balance": balance,
+                "balance_exact": balance.to_string(),
+                "owner": r.get::<_, Option<String>>(4)?,
+                "account_number": r.get::<_, Option<String>>(5)?,
+                "is_active": r.get::<_, Option<i64>>(6)?,
+                "memo": r.get::<_, Option<String>>(7)?,
+            }))
+        })
+        .and_then(|rows| rows.collect::<rusqlite::Result<Vec<Value>>>());
+    match rows {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+pub(super) async fn move_account(
+    State(state): State<AppState>,
+    Json(input): Json<AccountOrderInput>,
+) -> Response {
+    move_method(state, input, "accounts")
+}
+
+pub(super) async fn move_card(
+    State(state): State<AppState>,
+    Json(input): Json<AccountOrderInput>,
+) -> Response {
+    move_method(state, input, "cards")
+}
+
+fn move_method(state: AppState, input: AccountOrderInput, kind: &str) -> Response {
+    let label = if kind == "accounts" {
+        "통장"
+    } else {
+        "카드"
+    };
+    if input.id <= 0 || !matches!(input.direction.as_str(), "up" | "down") {
+        return error(
+            format!("{label}과 이동 방향을 확인해 주세요."),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let mut db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let ids = method_ids(&tx, kind);
+    let mut ids = match ids {
+        Ok(ids) => ids,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let Some(index) = ids.iter().position(|id| *id == input.id) else {
+        return error(
+            format!("{label}을 찾을 수 없습니다."),
+            StatusCode::NOT_FOUND,
+        );
+    };
+    let neighbor = if input.direction == "up" {
+        index.checked_sub(1)
+    } else {
+        index.checked_add(1).filter(|next| *next < ids.len())
+    };
+    let Some(neighbor) = neighbor else {
+        return error("더 이상 이동할 수 없습니다.", StatusCode::CONFLICT);
+    };
+    ids.swap(index, neighbor);
+    if let Err(e) = write_method_order(&tx, kind, &ids) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    match tx.commit() {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 pub(super) async fn cards(State(state): State<AppState>) -> Response {
@@ -96,9 +551,27 @@ pub(super) async fn cards(State(state): State<AppState>) -> Response {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,'') FROM cards ORDER BY id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
-    let rows: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?,"company":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,"pay_day":r.get::<_,String>(3)?}))).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default();
-    Json(rows).into_response()
+    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,''),card_number,account_id,memo FROM cards ORDER BY sort_order,id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let rows = stmt
+        .query_map([], |r| {
+            let id = r.get::<_, i64>(0)?;
+            let payment = super::cards::next_payment(&db, id)?;
+            Ok(json!({
+                "id": id,
+                "company": r.get::<_, String>(1)?,
+                "name": r.get::<_, String>(2)?,
+                "pay_day": r.get::<_, String>(3)?,
+                "card_number": r.get::<_, Option<String>>(4)?,
+                "account_id": r.get::<_, Option<i64>>(5)?,
+                "memo": r.get::<_, Option<String>>(6)?,
+                "payment": payment,
+            }))
+        })
+        .and_then(|rows| rows.collect::<rusqlite::Result<Vec<Value>>>());
+    match rows {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 pub(super) async fn account_entries(
@@ -281,9 +754,9 @@ pub(super) async fn payment_method_get(
         Err(e) => return e,
     };
     let sql = if kind == "accounts" {
-        "SELECT id,bank,name,owner,account_number,init_balance,issued_date,maturity_date,memo FROM accounts WHERE id=?"
+        "SELECT a.id,a.bank,a.name,a.owner,a.account_number,a.init_balance,a.issued_date,a.maturity_date,a.memo,a.is_active,1+(SELECT COUNT(*) FROM accounts b WHERE b.sort_order<a.sort_order OR (b.sort_order=a.sort_order AND b.id<a.id)) FROM accounts a WHERE a.id=?"
     } else {
-        "SELECT id,company AS company,name,pay_day,card_number,account_id,memo,account_number AS legacy_account_number FROM cards WHERE id=?"
+        "SELECT a.id,a.company,a.name,a.pay_day,a.card_number,a.account_id,a.memo,a.account_number,a.card_password,a.cvc,a.expiry_year,a.expiry_month,a.billing_start_month,a.billing_start_day,a.billing_end_month,a.billing_end_day,a.credit_limit,a.cash_service_limit,a.loan_limit,a.issued_at,a.payment_period_1,a.payment_period_2,a.payment_period_3,a.payment_period_4,1+(SELECT COUNT(*) FROM cards b WHERE b.sort_order<a.sort_order OR (b.sort_order=a.sort_order AND b.id<a.id)) FROM cards a WHERE a.id=?"
     };
     let mut statement = match db.prepare(sql) {
         Ok(statement) => statement,
@@ -301,8 +774,14 @@ pub(super) async fn payment_method_get(
                 "issued_date": row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 "maturity_date": row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                 "memo": row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                "is_active": row.get::<_, Option<i64>>(9)?.map(|value| if value == 0 { "0" } else { "1" }).unwrap_or(""),
+                "sort_position": row.get::<_, i64>(10)?.to_string(),
             }))
         } else {
+            let expiry_year: Option<i64> = row.get(10)?;
+            let expiry_month: Option<i64> = row.get(11)?;
+            let start_month: Option<i64> = row.get(12)?;
+            let legacy_period = (20..24).map(|index| row.get::<_, Option<i64>>(index)).collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(json!({
                 "id": row.get::<_, i64>(0)?,
                 "company": row.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -312,6 +791,19 @@ pub(super) async fn payment_method_get(
                 "account_id": row.get::<_, Option<i64>>(5)?.map(|value| value.to_string()).unwrap_or_default(),
                 "memo": row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 "legacy_account_number": row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                "card_password": row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                "cvc": row.get::<_, Option<String>>(9)?.unwrap_or_default(),
+                "expiry": expiry_text(expiry_year, expiry_month),
+                "billing_start_month": start_month.map(|value| value.to_string()).unwrap_or_default(),
+                "billing_start_day": row.get::<_, Option<i64>>(13)?.map(|value| value.to_string()).unwrap_or_default(),
+                "billing_end_month": row.get::<_, Option<i64>>(14)?.map(|value| value.to_string()).unwrap_or_default(),
+                "billing_end_day": row.get::<_, Option<i64>>(15)?.map(|value| value.to_string()).unwrap_or_default(),
+                "credit_limit": row.get::<_, Option<i64>>(16)?.map(|value| value.to_string()).unwrap_or_default(),
+                "cash_service_limit": row.get::<_, Option<i64>>(17)?.map(|value| value.to_string()).unwrap_or_default(),
+                "loan_limit": row.get::<_, Option<i64>>(18)?.map(|value| value.to_string()).unwrap_or_default(),
+                "issued_at": row.get::<_, Option<String>>(19)?.map(|value| value.chars().take(10).collect::<String>()).unwrap_or_default(),
+                "billing_legacy_unconverted": start_month.is_none() && legacy_period.iter().any(Option::is_some),
+                "sort_position": row.get::<_, i64>(24)?.to_string(),
             }))
         }
     });
@@ -332,7 +824,7 @@ pub(super) async fn payment_method_create(
     let Some((table, entries, entry_key)) = kind_config(&kind) else {
         return error("지원하지 않는 결제수단입니다.", StatusCode::NOT_FOUND);
     };
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
@@ -345,91 +837,10 @@ pub(super) async fn payment_method_create(
         Ok(_) => return error("번호를 더 이상 생성할 수 없습니다.", StatusCode::CONFLICT),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let result = if kind == "accounts" {
-        let bank = match text(input.bank, "금융기관", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let name = match text(input.name, "통장이름", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let owner = match text(input.owner, "예금주", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let number = match text(input.account_number, "계좌번호", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let issued = match text(input.issued_date, "발행일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let maturity = match text(input.maturity_date, "만기일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let memo = match text(input.memo, "메모", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let balance = match integer(input.init_balance, "초기 잔액", 0) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        db.execute("INSERT INTO accounts(id,bank,name,owner,account_number,init_balance,issued_date,maturity_date,memo) VALUES(?,?,?,?,?,?,?,?,?)",
-            params![next, bank, name, owner, number, balance, issued, maturity, memo])
-    } else {
-        let company = match text(input.company, "카드사", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let name = match text(input.name, "카드명", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let pay_day = match text(input.pay_day, "결제일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let number = match text(input.card_number, "카드번호", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let memo = match text(input.memo, "메모", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let account_id = match input
-            .account_id
-            .as_deref()
-            .filter(|v| !v.is_empty())
-            .map(|v| v.parse::<i64>())
-        {
-            Some(Ok(value)) => Some(value),
-            Some(Err(_)) => return error("연결 통장을 확인해 주세요.", StatusCode::BAD_REQUEST),
-            None => None,
-        };
-        if let Some(account_id) = account_id {
-            let exists = db
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)",
-                    [account_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap_or(0);
-            if exists == 0 {
-                return error("연결할 통장을 찾을 수 없습니다.", StatusCode::CONFLICT);
-            }
-        }
-        db.execute("INSERT INTO cards(id,company,name,pay_day,card_number,account_id,memo) VALUES(?,?,?,?,?,?,?)",
-            params![next, company, name, pay_day, number, account_id, memo])
-    };
-    match result {
-        Ok(_) => Json(json!({"id": next})).into_response(),
-        Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+    if kind == "accounts" {
+        return save_account(&mut db, input, None, next);
     }
+    save_card(&mut db, input, None, next)
 }
 
 pub(super) async fn payment_method_update(
@@ -445,96 +856,14 @@ pub(super) async fn payment_method_update(
         Ok(id) => id,
         Err(response) => return response,
     };
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let result = if kind == "accounts" {
-        let bank = match text(input.bank, "금융기관", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let name = match text(input.name, "통장이름", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let owner = match text(input.owner, "예금주", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let number = match text(input.account_number, "계좌번호", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let issued = match text(input.issued_date, "발행일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let maturity = match text(input.maturity_date, "만기일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let memo = match text(input.memo, "메모", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let balance = match integer(input.init_balance, "초기 잔액", 0) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        db.execute("UPDATE accounts SET bank=?,name=?,owner=?,account_number=?,init_balance=?,issued_date=?,maturity_date=?,memo=? WHERE id=?",
-            params![bank, name, owner, number, balance, issued, maturity, memo, id])
-    } else {
-        let company = match text(input.company, "카드사", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let name = match text(input.name, "카드명", true) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let pay_day = match text(input.pay_day, "결제일", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let number = match text(input.card_number, "카드번호", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let memo = match text(input.memo, "메모", false) {
-            Ok(v) => v,
-            Err(e) => return error(e, StatusCode::BAD_REQUEST),
-        };
-        let account_id = match input
-            .account_id
-            .as_deref()
-            .filter(|v| !v.is_empty())
-            .map(|v| v.parse::<i64>())
-        {
-            Some(Ok(value)) => Some(value),
-            Some(Err(_)) => return error("연결 통장을 확인해 주세요.", StatusCode::BAD_REQUEST),
-            None => None,
-        };
-        if let Some(account_id) = account_id {
-            let exists = db
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)",
-                    [account_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap_or(0);
-            if exists == 0 {
-                return error("연결할 통장을 찾을 수 없습니다.", StatusCode::CONFLICT);
-            }
-        }
-        db.execute("UPDATE cards SET company=?,name=?,pay_day=?,card_number=?,account_id=?,memo=? WHERE id=?",
-            params![company, name, pay_day, number, account_id, memo, id])
-    };
-    match result {
-        Ok(0) => error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
-        Ok(_) => Json(json!({"ok": true})).into_response(),
-        Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+    if kind == "accounts" {
+        return save_account(&mut db, input, Some(id), id);
     }
+    save_card(&mut db, input, Some(id), id)
 }
 
 pub(super) async fn payment_method_delete(
@@ -558,13 +887,14 @@ pub(super) async fn payment_method_delete(
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     if kind == "accounts" {
-        let linked = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM cards WHERE account_id=?)",
-                [id],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap_or(0);
+        let linked = match transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM cards WHERE account_id=?)",
+            [id],
+            |row| row.get::<_, i64>(0),
+        ) {
+            Ok(linked) => linked,
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        };
         if linked != 0 {
             return error(
                 "연결된 카드가 있어 통장을 삭제할 수 없습니다.",

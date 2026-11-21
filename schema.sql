@@ -17,6 +17,12 @@ CREATE TABLE
     );
 
 CREATE TABLE
+    IF NOT EXISTS bank_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL UNIQUE
+    );
+
+CREATE TABLE
     IF NOT EXISTS ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL,
@@ -45,7 +51,8 @@ CREATE TABLE
         legacy_number INTEGER,
         s1 TEXT,
         s2 TEXT,
-        is_active INTEGER
+        is_active INTEGER,
+        sort_order INTEGER NOT NULL DEFAULT 0
     );
 
 CREATE TABLE
@@ -68,16 +75,22 @@ CREATE TABLE
         name TEXT,
         pay_day TEXT,
         card_number TEXT,
+        card_password TEXT,
+        cvc TEXT,
         expiry_year INTEGER,
         expiry_month INTEGER,
         cycle_number TEXT,
         account_number TEXT,
         account_id INTEGER,
-        credit_limit TEXT,
-        cash_service_limit TEXT,
-        loan_limit TEXT,
+        credit_limit INTEGER,
+        cash_service_limit INTEGER,
+        loan_limit INTEGER,
         issued_at TEXT,
         memo TEXT,
+        billing_start_month INTEGER,
+        billing_start_day INTEGER,
+        billing_end_month INTEGER,
+        billing_end_day INTEGER,
         legacy_number INTEGER,
         payment_period_1 INTEGER,
         payment_period_2 INTEGER,
@@ -88,7 +101,8 @@ CREATE TABLE
         cash_period_3 INTEGER,
         cash_period_4 INTEGER,
         s1 TEXT,
-        s2 TEXT
+        s2 TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0
     );
 
 CREATE INDEX IF NOT EXISTS cards_account ON cards (account_id);
@@ -125,6 +139,8 @@ INSERT
 OR IGNORE INTO settings (setting_key, setting_value)
 VALUES
     ('settle_day', '25'),
-    ('app_password', '');
+    ('app_password', ''),
+    ('calculator_mode', 'windows'),
+    ('confirm_exit', 'yes');
 
 PRAGMA user_version = 1;

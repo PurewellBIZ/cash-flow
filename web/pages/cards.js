@@ -1,9 +1,7 @@
-import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
+import { api, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker } from '../components/category-picker.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
-import { attachPaymentMethodManager } from '../components/payment-method-manager.js';
-import { attachDatePicker } from '../components/date-picker.js';
 import { daysUntilPayment, nextCardPayDate } from '../lib/card-charges.js';
 
 const today = () => {
@@ -13,53 +11,91 @@ const today = () => {
 };
 
 const amountValue = (value) => String(value ?? '').replace(/,/g, '');
+let paidFilter = '0';
+let payMonth = today().slice(0, 7);
+let currentPage = 1;
+let cardsRequest = 0;
 
-export async function cards(version, requestedId = '') {
+export async function cards(version, requestedId = '', resetMonth = true) {
+    const request = ++cardsRequest;
     try {
-        const [templates, managerTemplates, modalTemplates, amountTemplates, itemTemplates, categoryTemplates, datePickerTemplates, cardsData, categories, items, accounts] = await Promise.all([
+        const [templates, modalTemplates, amountTemplates, itemTemplates, categoryTemplates, cardsData, categories, items] = await Promise.all([
             loadTemplates('cards'),
-            loadTemplates('components/payment-method-manager'),
             loadTemplates('components/modal'),
             loadTemplates('components/amount-input'),
             loadTemplates('components/item-autocomplete'),
             loadTemplates('components/category-picker'),
-            loadTemplates('components/date-picker'),
             api('/api/cards'),
             api('/api/categories'),
             api('/api/items'),
-            api('/api/accounts'),
         ]);
+        if (request !== cardsRequest) return;
         const page = cloneTemplate(templates);
         const cardId = String(requestedId || cardsData[0]?.id || '');
-        const result = cardId ? await api(`/api/cards/${cardId}/charges?from=${encodeURIComponent(state.from)}`) : { rows: [], payment: null, undatedCount: 0 };
         const selectedCard = cardsData.find((card) => String(card.id) === cardId);
+        const nextPayment = selectedCard ? nextCardPayDate(today(), selectedCard.pay_day) : '';
+        if (resetMonth) {
+            payMonth = (nextPayment || today()).slice(0, 7);
+            currentPage = 1;
+        }
+        const query = new URLSearchParams({ pay_through: payMonth });
+        if (paidFilter) query.set('paid', paidFilter);
+        if (paidFilter !== '0') query.set('page', String(currentPage));
+        const result = cardId ? await api(`/api/cards/${cardId}/charges?${query}`) : { rows: [], payment: null, undatedCount: 0 };
+        if (request !== cardsRequest) return;
+        if (paidFilter !== '0' && currentPage > 1 && result.rows.length === 0) {
+            currentPage -= 1;
+            return await cards(version, cardId, false);
+        }
         const select = page.querySelector('#card-select');
         const form = page.querySelector('#card-charge-form');
         const body = page.querySelector('tbody');
         for (const card of cardsData) select.append(new Option(`${card.company} - ${card.name}`, card.id));
         select.value = cardId;
         select.onchange = () => runAction(() => cards(version, select.value));
-        attachDatePicker(page, datePickerTemplates, {
-            value: state.from,
-            onChange: (value) => {
-                state.from = value;
-                runAction(() => cards(version, cardId));
-            },
-        });
+        const paidSelect = page.querySelector('#paid-filter');
+        paidSelect.value = paidFilter;
+        paidSelect.onchange = () => {
+            paidFilter = paidSelect.value;
+            currentPage = 1;
+            runAction(() => cards(version, cardId, false));
+        };
+        const monthInput = page.querySelector('#pay-month');
+        monthInput.value = payMonth;
+        monthInput.onchange = () => {
+            if (!monthInput.value || !monthInput.checkValidity()) {
+                monthInput.value = payMonth;
+                return;
+            }
+            payMonth = monthInput.value;
+            currentPage = 1;
+            runAction(() => cards(version, cardId, false));
+        };
+        page.querySelector('#pay-month-note').hidden = !selectedCard || Boolean(nextPayment);
+        const payAll = page.querySelector('#pay-all');
+        payAll.disabled = !selectedCard;
+        payAll.onclick = () => window.go('card-payment', cardId, payMonth);
+        const pagination = page.querySelector('#card-pagination');
+        pagination.hidden = paidFilter === '0' || (currentPage === 1 && !result.hasMore);
+        page.querySelector('#card-page-number').textContent = `${currentPage}페이지`;
+        const previous = page.querySelector('#card-previous-page');
+        const next = page.querySelector('#card-next-page');
+        previous.disabled = currentPage === 1;
+        next.disabled = !result.hasMore;
+        previous.onclick = () => {
+            previous.disabled = true;
+            next.disabled = true;
+            currentPage -= 1;
+            runAction(() => cards(version, cardId, false));
+        };
+        next.onclick = () => {
+            previous.disabled = true;
+            next.disabled = true;
+            currentPage += 1;
+            runAction(() => cards(version, cardId, false));
+        };
 
-        const options = cardsData.map((card) => ({ id: String(card.id), label: `${card.company} - ${card.name}` }));
-        Object.assign(options, { accounts });
-        attachPaymentMethodManager(page, managerTemplates, {
-            type: 'cards',
-            selectedId: cardId,
-            options,
-            amountTemplates,
-            modalTemplates,
-            onChanged: async (nextId) => {
-                await cards(version, nextId);
-                return nextId;
-            },
-        });
+        page.querySelector('.payment-method-trigger').onclick = () => window.go('cards-manage', cardId);
 
         const itemInput = attachItemAutocomplete(page, itemTemplates, {
             required: true,
@@ -86,9 +122,7 @@ export async function cards(version, requestedId = '') {
             updateCategoryControls();
         }, { isSelectable: (category) => !String(category.code).startsWith('0') });
         const updateCategoryControls = () => {
-            const enabled = form.elements.namedItem('save_to_ledger').checked && !edit;
-            form.querySelector('#category-picker-trigger').disabled = !enabled;
-            form.querySelector('#clear-category').hidden = !enabled || !form.elements.namedItem('category_code').value;
+            form.querySelector('#clear-category').hidden = !form.elements.namedItem('category_code').value;
         };
 
         const setPayDate = () => {
@@ -97,6 +131,7 @@ export async function cards(version, requestedId = '') {
                 form.elements.namedItem('pay_date').value = next;
                 form.querySelector('#pay-date-help').textContent = next ? '자동 입력된 날짜는 거래일 이후 가장 가까운 결제일입니다.' : '카드 결제일을 확인하고 첫 결제일을 직접 입력해 주세요.';
             }
+
         };
         const reset = () => {
             edit = null;
@@ -107,9 +142,8 @@ export async function cards(version, requestedId = '') {
             form.elements.namedItem('used_date').value = today();
             form.querySelector('#card-entry-id-field').hidden = true;
             form.querySelector('#card-charge-cancel').hidden = true;
-            form.querySelector('.go').textContent = '저장하기';
+            form.querySelector('.go').textContent = '저장하기 (F12)';
             form.elements.namedItem('installments').disabled = false;
-            form.elements.namedItem('save_to_ledger').disabled = false;
             form.querySelector('#pay-date-label').textContent = '첫 결제일';
             form.querySelector('#clear-category').hidden = true;
             itemInput.setValue('');
@@ -126,16 +160,13 @@ export async function cards(version, requestedId = '') {
             form.elements.namedItem('id').value = row.id;
             form.elements.namedItem('used_date').value = row.used_date || '';
             form.elements.namedItem('pay_date').value = row.pay_date || '';
-            form.elements.namedItem('paid').checked = Boolean(row.paid);
             form.elements.namedItem('installments').value = row.installments || 0;
             form.elements.namedItem('installments').disabled = true;
-            form.elements.namedItem('save_to_ledger').checked = false;
-            form.elements.namedItem('save_to_ledger').disabled = true;
             form.elements.namedItem('memo').value = row.memo || '';
             form.elements.namedItem('category_code').value = row.category_code || '';
             form.querySelector('#card-entry-id-field').hidden = false;
             form.querySelector('#card-charge-cancel').hidden = false;
-            form.querySelector('.go').textContent = '수정하기';
+            form.querySelector('.go').textContent = '수정하기 (F12)';
             form.querySelector('#pay-date-label').textContent = '결제일';
             itemInput.setValue(row.title || '');
             amountInput.setValue(amount);
@@ -154,8 +185,9 @@ export async function cards(version, requestedId = '') {
             element.querySelector('.pay-date').textContent = shortDate(row.pay_date);
             element.querySelector('.pay-date').title = row.pay_date || '';
             element.querySelector('.paid').textContent = row.paid ? '결제' : '미결제';
-            element.querySelector('.installments').textContent = row.installments
-                ? `${row.installment_number || 1}/${row.installments}회` : '일시불';
+            element.querySelector('.installments').textContent = row.installments;
+            element.querySelector('.installment-number').textContent = row.installment_number ?? '-';
+            element.querySelector('.remaining-amount').textContent = row.remaining_amount == null ? '-' : money(row.remaining_amount);
             element.querySelector('.category').textContent = row.category || '';
             element.querySelector('.memo').textContent = row.memo || '';
             element.onclick = (event) => { if (!event.target.closest('.del')) selectRow(row); };
@@ -163,7 +195,7 @@ export async function cards(version, requestedId = '') {
                 event.stopPropagation();
                 if (confirm('이 회차만 삭제할까요?')) runAction(async () => {
                     await api(`/api/cards/${cardId}/charges?entry=${row.id}`, { method: 'DELETE' });
-                    await cards(version, cardId);
+                    await cards(version, cardId, false);
                 });
             };
             body.append(element);
@@ -186,7 +218,6 @@ export async function cards(version, requestedId = '') {
         page.querySelector('#card-empty').hidden = result.rows.length !== 0;
         form.elements.namedItem('used_date').onchange = () => { payDateManual = false; setPayDate(); };
         form.elements.namedItem('pay_date').onchange = () => { payDateManual = true; };
-        form.elements.namedItem('save_to_ledger').onchange = updateCategoryControls;
         page.querySelector('#clear-category').onclick = () => {
             form.elements.namedItem('category_code').value = '';
             categoryPicker.setValue('');
@@ -194,30 +225,112 @@ export async function cards(version, requestedId = '') {
         };
         form.onsubmit = (event) => {
             event.preventDefault();
+            const submit = form.querySelector('.go');
+            if (submit.disabled) return;
             runAction(async () => {
-                const values = new FormData(form);
-                const payload = {
-                    used_date: values.get('used_date'),
-                    pay_date: values.get('pay_date'),
-                    title: values.get('title'),
-                    amount: amountValue(amount),
-                    fee: amountValue(fee),
-                    installments: values.get('installments') ?? '0',
-                    paid: values.get('paid') === 'on',
-                    category_code: edit || values.get('save_to_ledger') === 'on' ? values.get('category_code') : null,
-                    memo: values.get('memo'),
-                    save_to_ledger: values.get('save_to_ledger') === 'on',
-                };
-                const url = edit ? `/api/cards/${cardId}/charges?entry=${edit.id}` : `/api/cards/${cardId}/charges`;
-                const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
-                if (data.count > 1) alert(`${data.count}개 회차를 생성했습니다.`);
-                await cards(version, cardId);
+                submit.disabled = true;
+                let saved = false;
+                try {
+                    const values = new FormData(form);
+                    const payload = {
+                        used_date: values.get('used_date'),
+                        pay_date: values.get('pay_date'),
+                        title: values.get('title'),
+                        amount: amountValue(amount),
+                        fee: amountValue(fee),
+                        installments: values.get('installments') ?? '0',
+                        paid: edit?.paid ?? false,
+                        category_code: values.get('category_code'),
+                        memo: values.get('memo'),
+                    };
+                    const url = edit ? `/api/cards/${cardId}/charges?entry=${edit.id}` : `/api/cards/${cardId}/charges`;
+                    const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+                    saved = true;
+                    if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했습니다.`);
+                    await cards(version, cardId, false);
+                } finally {
+                    submit.disabled = saved;
+                }
             });
         };
         form.querySelector('#card-charge-cancel').onclick = reset;
         reset();
-        shell('카드', page, version);
+        if (request === cardsRequest) shell('카드', page, version, true);
     } catch (error) {
-        showError(error, version, '카드');
+        if (request === cardsRequest) showError(error, version, '카드');
     }
+}
+
+export async function cardPayment(version, cardId, month) {
+    const [templates, preview] = await Promise.all([
+        loadTemplates('cards'),
+        api(`/api/cards/${encodeURIComponent(cardId)}/payment?month=${encodeURIComponent(month)}`),
+    ]);
+    const page = cloneTemplate(templates, 'payment');
+    const form = page.querySelector('#payment-form');
+    const error = page.querySelector('#payment-error');
+    const submit = form.querySelector('.go');
+    const body = page.querySelector('tbody');
+    let busy = false;
+    page.querySelector('#payment-heading').textContent = `${preview.company || ''} ${preview.name || ''} · ${month} 결제 예정`.trim();
+    page.querySelector('#payment-account').textContent = preview.account_exists
+        ? `연결 통장: ${[preview.account_bank, preview.account_number, preview.account_owner].filter(Boolean).join(' / ')}`
+        : '연결 통장이 없습니다. 통장에 추가하려면 카드 관리에서 연결해 주세요.';
+    let amountTotal = 0n;
+    let feeTotal = 0n;
+    for (const row of preview.rows) {
+        const element = cloneTemplate(templates, 'payment-row').firstElementChild;
+        for (const [selector, value] of [['.used-date', row.used_date], ['.pay-date', row.pay_date]]) {
+            const date = element.querySelector(selector);
+            date.textContent = shortDate(value);
+            date.title = value || '';
+        }
+        for (const [selector, value] of [
+            ['.title', row.title], ['.memo', row.memo],
+        ]) element.querySelector(selector).textContent = value || '';
+        element.querySelector('.amount').textContent = money(row.amount);
+        element.querySelector('.fee').textContent = money(row.fee);
+        element.querySelector('.category').textContent = [row.category_code, row.category].filter(Boolean).join(' ');
+        body.append(element);
+        amountTotal += BigInt(row.amount);
+        feeTotal += BigInt(row.fee);
+    }
+    const total = amountTotal + feeTotal;
+    page.querySelector('#payment-count').textContent = `항목 ${preview.rows.length}건`;
+    page.querySelector('#payment-amount-sum').textContent = `사용금액 ${money(amountTotal.toString())}원`;
+    page.querySelector('#payment-fee-sum').textContent = `수수료 ${money(feeTotal.toString())}원`;
+    page.querySelector('#payment-sum').textContent = `총 결제금액 ${money(total.toString())}원`;
+    page.querySelector('#payment-total').textContent = `${preview.rows.length}건 · 결제 합계 ${money(total.toString())}원`;
+    page.querySelector('#payment-empty').hidden = preview.rows.length !== 0;
+    submit.disabled = preview.rows.length === 0;
+    page.querySelector('#payment-return').onclick = () => window.go('cards', cardId, month);
+    page.querySelector('#payment-refresh').onclick = () => window.go('card-payment', cardId, month);
+    form.onsubmit = async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        submit.disabled = true;
+        error.hidden = true;
+        let completed = false;
+        try {
+            const result = await api(`/api/cards/${encodeURIComponent(cardId)}/payment`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    month, preview,
+                    add_to_ledger: form.elements.namedItem('add_to_ledger').checked,
+                    add_to_account: form.elements.namedItem('add_to_account').checked,
+                }),
+            });
+            completed = true;
+            await showAlert(`${result.count}건을 결제했습니다.`);
+            busy = false;
+            await window.go('cards', cardId, month);
+        } catch (reason) {
+            error.textContent = completed ? `결제는 완료됐지만 화면을 갱신하지 못했습니다: ${reason.message}` : reason.message;
+            error.hidden = false;
+            busy = false;
+            submit.disabled = completed;
+        }
+    };
+    if (shell('결제하기', page, version)) setNavigationGuard(() => !busy);
 }

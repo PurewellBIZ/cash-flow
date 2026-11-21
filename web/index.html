@@ -10,6 +10,11 @@
 
 <body>
     <main id="app"><div class="unlock-screen" role="status">비밀번호 설정을 확인하는 중...</div></main>
+    <dialog id="app-alert" aria-labelledby="app-alert-title" aria-describedby="app-alert-message">
+        <h2 id="app-alert-title">알림</h2>
+        <p id="app-alert-message"></p>
+        <form method="dialog"><button autofocus>확인</button></form>
+    </dialog>
     <template id="unlock-page">
         <div class="unlock-screen">
             <form class="box unlock-form">

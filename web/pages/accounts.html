@@ -7,18 +7,18 @@
             </div>
             <div class="grid">
                 <table class="account-entries-table transaction-table fixed-action-table">
-                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>적요</th><th class="money-column">입금액</th><th class="money-column">출금액</th><th class="money-column">잔액</th><th>메모</th><th class="action-column"></th></tr></thead>
+                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>품목</th><th class="money-column">입금액</th><th class="money-column">출금액</th><th class="money-column">잔액</th><th>메모</th><th class="action-column"></th></tr></thead>
                     <tbody></tbody>
                 </table>
             </div>
             <p class="search-empty" id="account-empty" hidden>통장 거래 내역이 없습니다.</p>
         </section>
         <aside>
-            <div id="payment-method-manager"></div>
+            <button type="button" class="payment-method-trigger">통장 관리</button>
             <form id="account-entry-form" class="box">
                 <label id="account-entry-id-field" hidden>번호<input name="id" readonly></label>
                 <label>거래일자<input name="date" type="date" required></label>
-                <label>적요<div id="item-autocomplete"></div></label>
+                <label>품목<div id="item-autocomplete"></div></label>
                 <fieldset class="account-entry-direction">
                     <legend>입출금 구분</legend>
                     <div>

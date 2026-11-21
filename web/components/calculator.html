@@ -1,0 +1,31 @@
+<template id="calculator">
+    <div>
+        <h2 id="calculator-title">계산기</h2>
+        <div class="calculator-content">
+            <output class="calculator-display" aria-live="polite" tabindex="-1">0</output>
+            <div class="calculator-message" role="status"></div>
+            <div class="calculator-buttons">
+                <button type="button" data-key="clear" aria-label="지우기">C</button>
+                <button type="button" data-key="backspace" aria-label="한 자리 지우기">⌫</button>
+                <button type="button" data-key="/" aria-label="나누기">÷</button>
+                <button type="button" data-key="*" aria-label="곱하기">×</button>
+                <button type="button" data-key="7">7</button>
+                <button type="button" data-key="8">8</button>
+                <button type="button" data-key="9">9</button>
+                <button type="button" data-key="-" aria-label="빼기">−</button>
+                <button type="button" data-key="4">4</button>
+                <button type="button" data-key="5">5</button>
+                <button type="button" data-key="6">6</button>
+                <button type="button" data-key="+" aria-label="더하기">+</button>
+                <button type="button" data-key="1">1</button>
+                <button type="button" data-key="2">2</button>
+                <button type="button" data-key="3">3</button>
+                <button type="button" data-key="=">=</button>
+                <button type="button" data-key="0">0</button>
+                <button type="button" data-key=".">.</button>
+                <button type="button" class="calculator-copy calculator-clipboard" aria-label="복사하기">복사하기</button>
+                <button type="button" class="calculator-paste calculator-clipboard" aria-label="붙여넣기">붙여넣기</button>
+            </div>
+        </div>
+    </div>
+</template>

@@ -1,21 +1,50 @@
 <template id="payment-method-manager">
-    <div>
-        <button type="button" class="payment-method-trigger"></button>
-        <div class="payment-method-content">
-            <h2 id="payment-method-title" class="payment-method-title"></h2>
-            <label>관리 대상
-                <select class="payment-method-select"></select>
-            </label>
-            <div class="payment-method-actions">
-                <button type="button" class="payment-method-new">새로 추가</button>
-                <button type="button" class="payment-method-delete">삭제</button>
+    <div class="payment-method-page">
+        <button type="button" class="payment-method-return"></button>
+        <div class="payment-method-layout">
+            <section class="account-management-list" hidden aria-label="통장 목록">
+                <div class="grid">
+                    <table class="fixed-action-table account-management-table">
+                        <thead><tr><th>금융기관</th><th>통장이름</th><th>예금주</th><th>계좌번호</th><th>잔액</th><th>사용여부</th><th>메모</th><th class="action-column">관리</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p class="account-management-empty" hidden>등록된 통장이 없습니다.</p>
+            </section>
+            <section class="card-management-list" hidden aria-label="카드 목록">
+                <div class="grid">
+                    <table class="fixed-action-table card-management-table">
+                        <thead><tr><th>카드사</th><th>카드이름</th><th>카드번호</th><th>결제일</th><th>연결 통장</th><th>결제 예정 금액</th><th>메모</th><th class="action-column">관리</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p class="card-management-empty" hidden>등록된 카드가 없습니다.</p>
+            </section>
+            <div class="payment-method-content box">
+                <div class="payment-method-actions">
+                    <button type="button" class="payment-method-new">새로 추가</button>
+                </div>
+                <form>
+                    <b class="payment-method-title"></b>
+                    <fieldset class="payment-method-fields"></fieldset>
+                    <small class="search-error" role="alert" hidden></small>
+                    <button class="go">저장</button>
+                </form>
             </div>
-            <form>
-                <b class="payment-method-title"></b>
-                <fieldset class="payment-method-fields"></fieldset>
-                <small class="search-error" role="alert" hidden></small>
-                <button class="go">저장</button>
-            </form>
         </div>
     </div>
+</template>
+<template id="card-management-row">
+    <tr class="ledger-row" tabindex="0">
+        <td class="company"></td><td class="name"></td><td class="card-number"></td><td class="pay-day"></td>
+        <td class="account"></td><td class="payment n"></td><td class="memo"></td>
+        <td class="action-column"><button type="button" class="move-up">🔼</button><button type="button" class="move-down">🔽</button><button type="button" class="delete">삭제</button></td>
+    </tr>
+</template>
+<template id="account-management-row">
+    <tr class="ledger-row" tabindex="0">
+        <td class="bank"></td><td class="name"></td><td class="owner"></td><td class="account-number"></td>
+        <td class="balance n"></td><td class="active"></td><td class="memo"></td>
+        <td class="action-column"><button type="button" class="move-up">🔼</button><button type="button" class="move-down">🔽</button><button type="button" class="delete">삭제</button></td>
+    </tr>
 </template>

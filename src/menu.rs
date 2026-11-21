@@ -1,3 +1,4 @@
+use crate::single_instance;
 use tao::{event_loop::EventLoopProxy, platform::windows::WindowExtWindows};
 use windows::{
     core::PCWSTR,
@@ -39,21 +40,21 @@ pub(crate) fn install_application_menu(
         let settings = CreatePopupMenu()?;
         let file_text = menu_text("파일");
         let settings_text = menu_text("설정");
-        let save_text = menu_text("저장");
+        let save_text = menu_text("저장 (F12)");
         let import_text = menu_text("예전 가계부 가져오기");
         let exit_text = menu_text("종료");
         let environment_text = menu_text("환경설정");
         let categories_text = menu_text("계정코드");
-        let items_text = menu_text("품목관리");
+        let items_text = menu_text("템플릿관리");
         AppendMenuW(file, MF_STRING, MENU_SAVE, PCWSTR(save_text.as_ptr()))?;
         AppendMenuW(file, MF_STRING, MENU_IMPORT, PCWSTR(import_text.as_ptr()))?;
         AppendMenuW(file, MF_STRING, MENU_EXIT, PCWSTR(exit_text.as_ptr()))?;
         AppendMenuW(menu, MF_POPUP, file.0 as usize, PCWSTR(file_text.as_ptr()))?;
         let entries = [
-            (MENU_LEDGER, "가계부"),
+            (MENU_LEDGER, "가계부 (F1)"),
             (MENU_SEARCH, "검색"),
-            (MENU_ACCOUNTS, "통장"),
-            (MENU_CARDS, "카드"),
+            (MENU_ACCOUNTS, "통장 (F2)"),
+            (MENU_CARDS, "카드 (F3)"),
             (MENU_REPORT, "월결산"),
             (MENU_YEAR_REPORT, "연결산"),
         ];
@@ -103,6 +104,7 @@ unsafe extern "system" fn menu_window_proc(
             return LRESULT(0);
         }
     } else if message == WM_NCDESTROY {
+        single_instance::unmark_window(hwnd);
         drop(Box::from_raw(data as *mut EventLoopProxy<usize>));
     }
     DefSubclassProc(hwnd, message, wparam, lparam)
@@ -130,7 +132,7 @@ pub(crate) fn install_menu_handler(
 
 pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
     match command {
-        MENU_SAVE => Some("document.querySelector('#ledger-form')?.requestSubmit()"),
+        MENU_SAVE => Some("window.saveActiveInput?.()"),
         MENU_LEDGER => Some("go('ledger')"),
         MENU_SEARCH => Some("go('search')"),
         MENU_ACCOUNTS => Some("go('accounts')"),

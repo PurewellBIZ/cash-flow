@@ -4,9 +4,11 @@ use crate::{
         install_application_menu, install_menu_handler, menu_script, menu_text, MENU_EXIT,
         MENU_IMPORT,
     },
+    single_instance,
     storage::{backup_before_import, backup_db, Db},
 };
 use rfd::FileDialog;
+use rusqlite::OptionalExtension;
 use std::{
     net::SocketAddr,
     path::{Path as FsPath, PathBuf},
@@ -22,19 +24,64 @@ use tao::{
     platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
     window::{Icon, WindowBuilder},
 };
+use webview2_com::{
+    AcceleratorKeyPressedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP,
+    },
+};
 use windows::{
     core::PCWSTR,
     Win32::{
         Foundation::HWND,
+        UI::Input::KeyboardAndMouse::VK_F5,
         UI::WindowsAndMessaging::{
             MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING,
             MB_OK, MB_YESNO,
         },
     },
 };
-use wry::WebViewBuilder;
+use wry::{WebContext, WebViewBuilder, WebViewExtWindows};
 
-fn confirm_exit(hwnd: HWND) -> bool {
+const OPEN_CALCULATOR: usize = 2000;
+
+fn should_confirm_exit(db: &Db) -> Result<bool, String> {
+    let db = db
+        .lock()
+        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())?;
+    let value: Option<String> = db
+        .query_row(
+            "SELECT setting_value FROM settings WHERE setting_key='confirm_exit'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|err| err.to_string())?;
+    match value.as_deref() {
+        None | Some("yes") => Ok(true),
+        Some("no") => Ok(false),
+        Some(_) => Err("종료 확인 설정이 올바르지 않습니다.".to_owned()),
+    }
+}
+
+fn confirm_exit(db: &Db, hwnd: HWND) -> bool {
+    match should_confirm_exit(db) {
+        Ok(false) => return true,
+        Ok(true) => {}
+        Err(err) => {
+            let text = menu_text(&format!("종료 확인 설정을 읽지 못했습니다: {err}"));
+            let title = menu_text("종료 오류");
+            unsafe {
+                MessageBoxW(
+                    hwnd,
+                    PCWSTR(text.as_ptr()),
+                    PCWSTR(title.as_ptr()),
+                    MB_ICONERROR | MB_OK,
+                );
+            }
+            return false;
+        }
+    }
     let text = menu_text("종료할까요?");
     let title = menu_text("종료 확인");
     unsafe {
@@ -70,14 +117,8 @@ fn backup_on_exit(db: &Db, directory: &FsPath, hwnd: HWND) -> bool {
     true
 }
 
-fn import_legacy_from_dialog(db: &Db, backup_directory: &FsPath, hwnd: HWND) {
-    let Some(folder) = FileDialog::new()
-        .set_title("예전 가계부 폴더 선택")
-        .pick_folder()
-    else {
-        return;
-    };
-    let has_mdb = std::fs::read_dir(&folder)
+fn has_mdb(folder: &FsPath) -> bool {
+    std::fs::read_dir(folder)
         .map(|entries| {
             entries.flatten().any(|entry| {
                 entry
@@ -86,9 +127,18 @@ fn import_legacy_from_dialog(db: &Db, backup_directory: &FsPath, hwnd: HWND) {
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("mdb"))
             })
         })
-        .unwrap_or(false);
-    if !has_mdb || !folder.join("mdb.sh").is_file() {
-        let text = menu_text("선택한 폴더에 MDB 파일과 mdb.sh가 있어야 합니다.");
+        .unwrap_or(false)
+}
+
+fn import_legacy_from_dialog(db: &Db, backup_directory: &FsPath, hwnd: HWND) {
+    let Some(folder) = FileDialog::new()
+        .set_title("예전 가계부 폴더 선택")
+        .pick_folder()
+    else {
+        return;
+    };
+    if has_mdb(&folder) == false {
+        let text = menu_text("선택한 폴더에 MDB 파일이 있어야 합니다.");
         let title = menu_text("가져오기 오류");
         unsafe {
             MessageBoxW(
@@ -160,47 +210,187 @@ pub(crate) fn run(
     install_application_menu(&window)?;
     install_menu_handler(&window, event_loop.create_proxy())?;
     let hwnd = HWND(window.hwnd() as *mut _);
+    single_instance::mark_window(hwnd)?;
     let url = format!("http://{addr}/");
-    let webview = WebViewBuilder::new(&window).with_url(&url).build()?;
-    event_loop.run(move |event, _, control_flow| match event {
-        Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } => {
-            *control_flow = if confirm_exit(hwnd) && backup_on_exit(&db, &backup_directory, hwnd) {
-                ControlFlow::Exit
-            } else {
-                ControlFlow::Wait
-            };
+    let data_directory = dirs::data_local_dir()
+        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
+        .join("CashFlowRust")
+        .join("WebView2");
+    let mut web_context = WebContext::new(Some(data_directory));
+    let proxy = event_loop.create_proxy();
+    let ipc_authority = addr.to_string();
+    let webview = WebViewBuilder::new(&window)
+        .with_web_context(&mut web_context)
+        .with_url(&url)
+        .with_clipboard(true)
+        .with_ipc_handler(move |request| {
+            if request.uri().scheme_str() == Some("http")
+                && request.uri().authority().map(|value| value.as_str())
+                    == Some(ipc_authority.as_str())
+                && request.body() == "open-calculator"
+            {
+                if let Err(err) = proxy.send_event(OPEN_CALCULATOR) {
+                    let text = menu_text(&format!("계산기 실행 요청에 실패했습니다: {err}"));
+                    let title = menu_text("계산기 오류");
+                    unsafe {
+                        MessageBoxW(
+                            hwnd,
+                            PCWSTR(text.as_ptr()),
+                            PCWSTR(title.as_ptr()),
+                            MB_ICONERROR | MB_OK,
+                        );
+                    }
+                }
+            }
+        })
+        .build()?;
+    let f5_handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            let mut virtual_key = 0;
+            let mut key_event_kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
+            unsafe {
+                args.VirtualKey(&mut virtual_key)?;
+                args.KeyEventKind(&mut key_event_kind)?;
+                if virtual_key == u32::from(VK_F5.0)
+                    && key_event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                {
+                    args.SetHandled(true)?;
+                }
+            }
         }
-        Event::UserEvent(command) => {
-            if command == MENU_EXIT {
+        Ok(())
+    }));
+    let mut _f5_handler_token = Default::default();
+    unsafe {
+        webview
+            .controller()
+            .add_AcceleratorKeyPressed(&f5_handler, &mut _f5_handler_token)?;
+    }
+    event_loop.run(move |event, _, control_flow| {
+        let _ = &web_context;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
                 *control_flow =
-                    if confirm_exit(hwnd) && backup_on_exit(&db, &backup_directory, hwnd) {
+                    if confirm_exit(&db, hwnd) && backup_on_exit(&db, &backup_directory, hwnd) {
                         ControlFlow::Exit
                     } else {
                         ControlFlow::Wait
                     };
-            } else if !unlocked.load(Ordering::Acquire) {
-                let text = menu_text("비밀번호를 먼저 입력해 주세요.");
-                let title = menu_text("잠금");
-                unsafe {
-                    MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
-                }
-                *control_flow = ControlFlow::Wait;
-            } else if command == MENU_IMPORT {
-                import_legacy_from_dialog(&db, &backup_directory, hwnd);
-                if let Err(err) = webview.evaluate_script("go('ledger')") {
-                    eprintln!("가져오기 후 화면 갱신 실패: {err}");
-                }
-                *control_flow = ControlFlow::Wait;
-            } else if let Some(script) = menu_script(command) {
-                if let Err(err) = webview.evaluate_script(script) {
-                    eprintln!("메뉴 페이지 이동 실패: {err}");
-                }
-                *control_flow = ControlFlow::Wait;
             }
+            Event::UserEvent(command) => {
+                if command == MENU_EXIT {
+                    *control_flow = if confirm_exit(&db, hwnd)
+                        && backup_on_exit(&db, &backup_directory, hwnd)
+                    {
+                        ControlFlow::Exit
+                    } else {
+                        ControlFlow::Wait
+                    };
+                } else if !unlocked.load(Ordering::Acquire) {
+                    let text = menu_text("비밀번호를 먼저 입력해 주세요.");
+                    let title = menu_text("잠금");
+                    unsafe {
+                        MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == MENU_IMPORT {
+                    import_legacy_from_dialog(&db, &backup_directory, hwnd);
+                    if let Err(err) = webview.evaluate_script("go('ledger')") {
+                        eprintln!("가져오기 후 화면 갱신 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == OPEN_CALCULATOR {
+                    let result = std::env::var_os("SystemRoot")
+                        .ok_or_else(|| {
+                            std::io::Error::other("Windows 시스템 경로를 찾을 수 없습니다.")
+                        })
+                        .and_then(|root| {
+                            std::process::Command::new(
+                                PathBuf::from(root).join("System32").join("calc.exe"),
+                            )
+                            .spawn()
+                        });
+                    if let Err(err) = result {
+                        let text = menu_text(&format!("계산기를 실행하지 못했습니다: {err}"));
+                        let title = menu_text("계산기 오류");
+                        unsafe {
+                            MessageBoxW(
+                                hwnd,
+                                PCWSTR(text.as_ptr()),
+                                PCWSTR(title.as_ptr()),
+                                MB_ICONERROR | MB_OK,
+                            );
+                        }
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if let Some(script) = menu_script(command) {
+                    if let Err(err) = webview.evaluate_script(script) {
+                        eprintln!("메뉴 페이지 이동 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                }
+            }
+            _ => *control_flow = ControlFlow::Wait,
         }
-        _ => *control_flow = ControlFlow::Wait,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn exit_confirmation_respects_setting_and_missing_default() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../schema.sql"))
+            .unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        assert!(should_confirm_exit(&db).unwrap());
+        db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE settings SET setting_value='no' WHERE setting_key='confirm_exit'",
+                [],
+            )
+            .unwrap();
+        assert!(!should_confirm_exit(&db).unwrap());
+        db.lock()
+            .unwrap()
+            .execute_batch(include_str!("../schema.sql"))
+            .unwrap();
+        assert!(!should_confirm_exit(&db).unwrap());
+        db.lock()
+            .unwrap()
+            .execute("DELETE FROM settings WHERE setting_key='confirm_exit'", [])
+            .unwrap();
+        assert!(should_confirm_exit(&db).unwrap());
+        db.lock().unwrap().execute(
+            "INSERT INTO settings(setting_key, setting_value) VALUES('confirm_exit', 'invalid')",
+            [],
+        ).unwrap();
+        assert!(should_confirm_exit(&db).is_err());
+    }
+
+    #[test]
+    fn import_folder_needs_mdb_but_not_script() -> Result<(), Box<dyn std::error::Error>> {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let folder = std::env::temp_dir().join(format!(
+            "cash-flow-import-folder-test-{}-{timestamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&folder)?;
+        std::fs::write(folder.join("mdb.sh"), "")?;
+        assert!(!has_mdb(&folder));
+        std::fs::remove_file(folder.join("mdb.sh"))?;
+        std::fs::write(folder.join("homemaster.MDB"), "")?;
+        assert!(has_mdb(&folder));
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
 }

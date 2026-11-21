@@ -1,7 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
-import { attachPaymentMethodManager } from '../components/payment-method-manager.js';
 import { attachDatePicker } from '../components/date-picker.js';
 
 const today = () => {
@@ -22,10 +21,8 @@ const amountFromRow = (row) => {
 
 export async function accounts(version, requestedId = '') {
     try {
-        const [templates, managerTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, items, ledgerData] = await Promise.all([
+        const [templates, amountTemplates, itemTemplates, datePickerTemplates, accountData, items, ledgerData] = await Promise.all([
             loadTemplates('accounts'),
-            loadTemplates('components/payment-method-manager'),
-            loadTemplates('components/modal'),
             loadTemplates('components/amount-input'),
             loadTemplates('components/item-autocomplete'),
             loadTemplates('components/date-picker'),
@@ -59,21 +56,7 @@ export async function accounts(version, requestedId = '') {
             },
         });
 
-        const options = accountData.map((account) => ({
-            id: String(account.id),
-            label: `${account.bank} - ${account.name}`,
-        }));
-        attachPaymentMethodManager(page, managerTemplates, {
-            type: 'accounts',
-            selectedId,
-            options,
-            amountTemplates,
-            modalTemplates,
-            onChanged: async (nextId) => {
-                await accounts(version, nextId);
-                return nextId;
-            },
-        });
+        page.querySelector('.payment-method-trigger').onclick = () => window.go('accounts-manage', selectedId);
 
         let edit = null;
         let amounts = { amount: '', direction: 'deposit', originalAmounts: null, changed: false };
@@ -98,7 +81,7 @@ export async function accounts(version, requestedId = '') {
             form.elements.namedItem('date').value = today();
             form.querySelector('#account-entry-id-field').hidden = true;
             form.querySelector('#account-entry-cancel').hidden = true;
-            form.querySelector('.go').textContent = '저장하기';
+            form.querySelector('.go').textContent = '저장하기 (F12)';
             form.querySelector('#account-entry-warning').hidden = true;
             itemInput.setValue('');
             amountInput.setValue('');
@@ -112,7 +95,7 @@ export async function accounts(version, requestedId = '') {
             form.elements.namedItem('memo').value = row.memo || '';
             form.querySelector('#account-entry-id-field').hidden = false;
             form.querySelector('#account-entry-cancel').hidden = false;
-            form.querySelector('.go').textContent = '수정하기';
+            form.querySelector('.go').textContent = '수정하기 (F12)';
             form.querySelector(`input[name="direction"][value="${amounts.direction}"]`).checked = true;
             itemInput.setValue(row.title || '');
             amountInput.setValue(amounts.amount);
@@ -174,10 +157,11 @@ export async function accounts(version, requestedId = '') {
         };
         form.querySelector('#account-entry-cancel').onclick = reset;
         select.onchange = () => runAction(() => accounts(version, select.value));
+        form.querySelector('.go').textContent = '저장하기 (F12)';
         amountInput.setValue('');
         form.elements.namedItem('date').value = today();
         render();
-        shell('통장', page, version);
+        shell('통장', page, version, true);
     } catch (error) {
         showError(error, version, '통장');
     }

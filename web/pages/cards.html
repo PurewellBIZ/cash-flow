@@ -1,40 +1,51 @@
 <template id="page">
     <div class="wrap transaction-wrap">
         <section>
-            <div class="tools">
+            <div class="tools card-tools">
                 <b>카드 거래 내역</b>
-                <label>카드명 <select id="card-select"></select></label>
-                <div id="date-picker"></div>
+                <label>카드이름 <select id="card-select"></select></label>
+                <label>결제여부
+                    <select id="paid-filter">
+                        <option value="0">미결제</option>
+                        <option value="1">결제</option>
+                        <option value="">전체</option>
+                    </select>
+                </label>
+                <label>결제년월 <input id="pay-month" type="month" min="0001-01" max="9999-12" required> 까지</label>
+                <button type="button" id="pay-all">모두 결제하기</button>
             </div>
+            <p id="pay-month-note" class="search-error" hidden>카드 결제일이 없어 현재 월을 표시합니다. 카드 관리에서 결제일을 설정해 주세요.</p>
             <div class="grid">
                 <table class="card-charges-table transaction-table fixed-action-table">
-                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>품목</th><th class="money-column">사용금액</th><th class="money-column">수수료</th><th class="date-column">결제일</th><th>결제여부</th><th>할부</th><th>계정과목</th><th>메모</th><th class="action-column"></th></tr></thead>
+                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>품목</th><th class="money-column">사용금액</th><th class="money-column">수수료</th><th>결제여부</th><th class="date-column">결제일</th><th>할부개월</th><th>회차</th><th class="money-column">결제후남은금액</th><th>계정과목</th><th>메모</th><th class="action-column"></th></tr></thead>
                     <tbody></tbody>
                 </table>
                 <p class="search-empty" id="card-empty" hidden>카드 거래 내역이 없습니다.</p>
             </div>
+            <div class="search-pagination" id="card-pagination" hidden>
+                <button type="button" id="card-previous-page">이전</button>
+                <span id="card-page-number"></span>
+                <button type="button" id="card-next-page">다음</button>
+            </div>
         </section>
         <aside>
-            <div id="payment-method-manager"></div>
+            <button type="button" class="payment-method-trigger">카드 관리</button>
             <form id="card-charge-form" class="box">
                 <label id="card-entry-id-field" hidden>번호<input name="id" readonly></label>
                 <label>거래일자<input name="used_date" type="date" required></label>
-                <label>품목<div id="item-autocomplete"></div></label>
+                <label>계정코드
+                    <input type="hidden" name="category_code">
+                    <button type="button" class="category-picker-trigger" id="category-picker-trigger">분류 선택</button>
+                </label>
+                <button type="button" id="clear-category" hidden>계정코드 지우기</button>
                 <div id="amount-input"></div>
                 <div id="fee-input"></div>
                 <label>할부개월<input name="installments" type="number" min="0" max="120" step="1" value="0"></label>
                 <small id="installment-help">일시불은 0, 할부는 2~120개월이며 총 금액과 수수료가 분할됩니다.</small>
                 <label><span id="pay-date-label">첫 결제일</span><input name="pay_date" type="date" required></label>
                 <small id="pay-date-help"></small>
-                <label><input name="paid" type="checkbox"> 첫 회차 결제 완료</label>
-                <label>계정코드
-                    <input type="hidden" name="category_code">
-                    <button type="button" class="category-picker-trigger" id="category-picker-trigger" disabled>분류 선택</button>
-                </label>
-                <button type="button" id="clear-category" hidden>계정코드 지우기</button>
+                <label>품목<div id="item-autocomplete"></div></label>
                 <label>메모<textarea name="memo" rows="3"></textarea></label>
-                <label><input name="save_to_ledger" type="checkbox"> 가계부에도 저장</label>
-                <small>새 거래만 추가되며, 이후 카드 거래와 별도로 유지됩니다.</small>
                 <p id="card-error" class="search-error" role="alert" hidden></p>
                 <button type="button" class="cancel-edit" id="card-charge-cancel" hidden>새 거래 입력</button>
                 <button class="go"></button>
@@ -49,11 +60,53 @@
         </div>
     </div>
 </template>
+<template id="payment">
+    <div class="wrap transaction-wrap">
+        <section>
+            <div class="tools">
+                <button type="button" id="payment-return">카드로 돌아가기</button>
+                <b id="payment-heading"></b>
+                <button type="button" id="payment-refresh">새로고침</button>
+            </div>
+            <div class="grid">
+                <table class="transaction-table">
+                    <thead><tr><th class="date-column">거래일자</th><th class="date-column">결제일</th><th>품목</th><th class="money-column">사용금액</th><th class="money-column">수수료</th><th>계정과목</th><th>메모</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <p class="search-empty" id="payment-empty" hidden>이 달에 결제할 미결제 내역이 없습니다.</p>
+            </div>
+            <div class="bar" id="payment-summary">
+                <span id="payment-count"></span>
+                <span id="payment-amount-sum"></span>
+                <span id="payment-fee-sum"></span>
+                <span id="payment-sum"></span>
+            </div>
+        </section>
+        <aside>
+            <form class="box" id="payment-form">
+                <b id="payment-total"></b>
+                <p id="payment-account"></p>
+                <label><input type="checkbox" name="add_to_ledger" checked> 가계부에도 추가하기</label>
+                <label><input type="checkbox" name="add_to_account" checked> 통장에도 추가하기</label>
+                <small>항목별 결제일과 사용금액 및 수수료 합계로 기록합니다. 기존 가계부·통장 내역과 중복될 수 있으며, 이후 카드 거래를 수정·삭제해도 기록은 자동 변경되지 않습니다.</small>
+                <p class="search-error" id="payment-error" role="alert" hidden></p>
+                <button class="go" type="submit">결제하기</button>
+            </form>
+        </aside>
+    </div>
+</template>
+<template id="payment-row">
+    <tr>
+        <td class="used-date date-column"></td><td class="pay-date date-column"></td><td class="title"></td>
+        <td class="amount n"></td><td class="fee n"></td><td class="category"></td><td class="memo"></td>
+    </tr>
+</template>
 <template id="row">
     <tr class="ledger-row">
         <td class="id" hidden></td><td class="used-date date-column"></td><td class="title"></td>
-        <td class="amount n"></td><td class="fee n"></td><td class="pay-date date-column"></td>
-        <td class="paid"></td><td class="installments"></td><td class="category"></td>
+        <td class="amount n"></td><td class="fee n"></td><td class="paid"></td>
+        <td class="pay-date date-column"></td><td class="installments"></td><td class="installment-number"></td>
+        <td class="remaining-amount n"></td><td class="category"></td>
         <td class="memo"></td><td class="action-column"><button type="button" class="del">삭제</button></td>
     </tr>
 </template>
