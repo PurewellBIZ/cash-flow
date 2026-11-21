@@ -1,6 +1,7 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker } from '../components/category-picker.js';
+import { attachRowSelection } from '../components/row-selection.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { daysUntilPayment, nextCardPayDate } from '../lib/card-charges.js';
 
@@ -175,6 +176,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         };
         for (const row of result.rows) {
             const element = cloneTemplate(templates, 'row').firstElementChild;
+            element.dataset.id = row.id;
             element.classList.toggle('selected', edit?.id === row.id);
             element.querySelector('.id').textContent = row.id;
             element.querySelector('.used-date').textContent = shortDate(row.used_date);
@@ -190,7 +192,6 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             element.querySelector('.remaining-amount').textContent = row.remaining_amount == null ? '-' : money(row.remaining_amount);
             element.querySelector('.category').textContent = row.category || '';
             element.querySelector('.memo').textContent = row.memo || '';
-            element.onclick = (event) => { if (!event.target.closest('.del')) selectRow(row); };
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
                 if (confirm('이 회차만 삭제할까요?')) runAction(async () => {
@@ -200,6 +201,19 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             };
             body.append(element);
         }
+        const rowsById = new Map(result.rows.map((row) => [String(row.id), row]));
+        attachRowSelection(body, {
+            onSingleSelect: (element) => selectRow(rowsById.get(element.dataset.id)),
+            categories,
+            categoryTemplates,
+            modalTemplates,
+            itemTemplates,
+            items: items.items,
+            kind: 'card_charge',
+            ownerId: cardId,
+            onUpdated: () => cards(version, cardId, false),
+            isSelectable: (category) => !String(category.code).startsWith('0'),
+        });
 
         const payment = result.payment;
         const paymentSummary = page.querySelector('.card-summary');

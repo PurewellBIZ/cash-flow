@@ -1,6 +1,6 @@
 # SQLite 스키마
 
-`schema.sql`이 새 데이터베이스에 적용되는 기준 스키마이다. 현재 10개 테이블과 5개 인덱스가 있다. 이 문서는 테이블과 컬럼의 용도, 제약 조건을 설명한다. 거래 금액은 원 단위 정수로 저장하고, 카드 한도는 TEXT로 저장한다.
+`schema.sql`이 새 데이터베이스에 적용되는 기준 스키마이다. 이 문서는 테이블과 컬럼의 용도, 제약 조건을 설명한다. 거래 금액은 원 단위 정수로 저장하고, 카드 한도는 TEXT로 저장한다.
 
 ## `category_groups` — 대분류
 
@@ -37,6 +37,15 @@
 |---|---|---|---|
 | `id` | INTEGER | 기본 키, AUTOINCREMENT | 템플릿 식별자 |
 | `title` | TEXT | NOT NULL, UNIQUE | 금융기관 이름 |
+
+## `card_company_templates` — 카드사 이름 템플릿
+
+카드 등록·수정 때 카드사 이름을 자동완성할 수 있도록 자주 쓰는 이름을 저장한다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 템플릿 식별자 |
+| `title` | TEXT | NOT NULL, UNIQUE | 카드사 이름 |
 
 ## `ledger` — 가계부 거래
 
@@ -87,9 +96,10 @@
 | `title` | TEXT | NULL 허용 | 거래 항목 |
 | `deposit` | INTEGER | NOT NULL, 기본값 `0` | 입금액 |
 | `withdrawal` | INTEGER | NOT NULL, 기본값 `0` | 출금액 |
+| `category_code` | TEXT | NULL 허용 | 연결된 계정과목 코드 |
 | `memo` | TEXT | NULL 허용 | 메모 |
 
-인덱스: `account_entries_account_date(account_id, date)`.
+인덱스: `account_entries_account_date(account_id, date)`, `account_entries_category(category_code)`.
 
 ## `cards` — 카드
 
@@ -172,7 +182,7 @@
 | `setting_value` | TEXT | NOT NULL | 설정값 |
 | `updated_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 마지막 갱신 시각 |
 
-초기 설정: `settle_day`(결산일, `25`), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `windows`), `confirm_exit`(종료 확인, `yes`).
+초기 설정: `settle_day`(결산일, `25`), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `windows`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`).
 
 ## 스키마 버전
 

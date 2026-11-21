@@ -67,6 +67,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/category-picker.js"),
         ),
+        "components/row-selection.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/components/row-selection.js"),
+        ),
         "components/modal.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/modal.js"),

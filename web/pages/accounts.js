@@ -1,7 +1,9 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
+import { attachCategoryPicker } from '../components/category-picker.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { attachDatePicker } from '../components/date-picker.js';
+import { attachRowSelection } from '../components/row-selection.js';
 
 const today = () => {
     const date = new Date();
@@ -21,12 +23,15 @@ const amountFromRow = (row) => {
 
 export async function accounts(version, requestedId = '') {
     try {
-        const [templates, amountTemplates, itemTemplates, datePickerTemplates, accountData, items, ledgerData] = await Promise.all([
+        const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, categories, items, ledgerData] = await Promise.all([
             loadTemplates('accounts'),
+            loadTemplates('components/category-picker'),
+            loadTemplates('components/modal'),
             loadTemplates('components/amount-input'),
             loadTemplates('components/item-autocomplete'),
             loadTemplates('components/date-picker'),
             api('/api/accounts'),
+            api('/api/categories'),
             api('/api/items'),
             api('/api/ledger?from=' + encodeURIComponent(state.from)),
         ]);
@@ -73,6 +78,10 @@ export async function accounts(version, requestedId = '') {
                 amounts.changed = true;
             },
         });
+        const clearCategory = form.querySelector('#clear-account-category');
+        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {
+            clearCategory.hidden = !form.elements.namedItem('category_code').value;
+        });
 
         const reset = () => {
             edit = null;
@@ -86,6 +95,7 @@ export async function accounts(version, requestedId = '') {
             itemInput.setValue('');
             amountInput.setValue('');
             amountInput.setLabel('금액');
+            categoryPicker.setValue('');
         };
         const selectRow = (row) => {
             edit = row;
@@ -99,12 +109,14 @@ export async function accounts(version, requestedId = '') {
             form.querySelector(`input[name="direction"][value="${amounts.direction}"]`).checked = true;
             itemInput.setValue(row.title || '');
             amountInput.setValue(amounts.amount);
+            categoryPicker.setValue(row.category_code || '');
             form.querySelector('#account-entry-warning').hidden = !amounts.originalAmounts;
         };
         const render = () => {
             rowsBody.replaceChildren();
             for (const row of data.rows) {
                 const element = cloneTemplate(templates, 'row').firstElementChild;
+                element.dataset.id = row.id;
                 element.classList.toggle('selected', edit?.id === row.id);
                 element.querySelector('.id').textContent = row.id;
                 element.querySelector('.date').textContent = shortDate(row.date);
@@ -113,10 +125,8 @@ export async function accounts(version, requestedId = '') {
                 element.querySelector('.deposit').textContent = money(row.deposit);
                 element.querySelector('.withdrawal').textContent = money(row.withdrawal);
                 element.querySelector('.balance').textContent = money(row.balance);
+                element.querySelector('.category').textContent = row.category || '';
                 element.querySelector('.memo').textContent = row.memo || '';
-                element.onclick = (event) => {
-                    if (!event.target.closest('.del')) selectRow(row);
-                };
                 element.querySelector('.del').onclick = (event) => {
                     event.stopPropagation();
                     if (confirm('삭제할까요?')) runAction(async () => {
@@ -134,6 +144,7 @@ export async function accounts(version, requestedId = '') {
                 amountInput.setLabel(input.value === 'deposit' ? '입금액' : '출금액');
             };
         });
+        clearCategory.onclick = () => categoryPicker.setValue('');
         form.onsubmit = (event) => {
             event.preventDefault();
             if (!selectedId) return;
@@ -146,6 +157,7 @@ export async function accounts(version, requestedId = '') {
                     title: values.get('title'),
                     deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : direction === 'deposit' ? amount : '0',
                     withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : direction === 'withdrawal' ? amount : '0',
+                    category_code: values.get('category_code') || null,
                     memo: values.get('memo'),
                 };
                 await api(edit ? `/api/accounts/${selectedId}/entries/${edit.id}` : `/api/accounts/${selectedId}`, {
@@ -161,6 +173,18 @@ export async function accounts(version, requestedId = '') {
         amountInput.setValue('');
         form.elements.namedItem('date').value = today();
         render();
+        const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
+        attachRowSelection(rowsBody, {
+            onSingleSelect: (element) => selectRow(rowsById.get(element.dataset.id)),
+            categories,
+            categoryTemplates,
+            modalTemplates,
+            itemTemplates,
+            items: items.items,
+            kind: 'account_entry',
+            ownerId: selectedId,
+            onUpdated: () => accounts(version, selectedId),
+        });
         shell('통장', page, version, true);
     } catch (error) {
         showError(error, version, '통장');

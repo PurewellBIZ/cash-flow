@@ -49,6 +49,8 @@ pub(super) struct AccountEntryInput {
     #[serde(default)]
     withdrawal: i64,
     #[serde(default)]
+    category_code: Option<String>,
+    #[serde(default)]
     memo: Option<String>,
 }
 
@@ -602,26 +604,30 @@ pub(super) async fn account_entries(
     let mut statement = match db.prepare(
         "WITH balances AS (
              SELECT id,date,COALESCE(title,'') AS title,deposit,withdrawal,COALESCE(memo,'') AS memo,
+                    category_code,
                     (SELECT init_balance FROM accounts WHERE id=?1) +
                     SUM(deposit-withdrawal) OVER (ORDER BY date,id) AS balance
              FROM account_entries WHERE account_id=?1
          )
-         SELECT id,date,title,deposit,withdrawal,memo,balance
-         FROM balances WHERE date >= COALESCE(?2,'')
-         ORDER BY date DESC,id DESC",
+         SELECT b.id,b.date,b.title,b.deposit,b.withdrawal,b.memo,b.category_code,COALESCE(c.name,''),b.balance
+         FROM balances b LEFT JOIN categories c ON c.code=b.category_code
+         WHERE b.date >= COALESCE(?2,'')
+         ORDER BY b.date DESC,b.id DESC",
     ) {
         Ok(statement) => statement,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     let rows = match statement.query_map(params![id, from.as_deref()], |row| {
         Ok(json!({
-            "id": row.get::<_, i64>(0)?,
+            "id": row.get::<_, i64>(0)?.to_string(),
             "date": row.get::<_, String>(1)?,
             "title": row.get::<_, String>(2)?,
             "deposit": row.get::<_, i64>(3)?,
             "withdrawal": row.get::<_, i64>(4)?,
             "memo": row.get::<_, String>(5)?,
-            "balance": row.get::<_, i64>(6)?,
+            "category_code": row.get::<_, Option<String>>(6)?,
+            "category": row.get::<_, String>(7)?,
+            "balance": row.get::<_, i64>(8)?,
         }))
     }) {
         Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),
@@ -647,6 +653,25 @@ fn validate_entry(input: &AccountEntryInput) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_entry_category(db: &Connection, code: Option<&str>) -> Result<(), Response> {
+    if let Some(code) = code.filter(|code| !code.is_empty()) {
+        let exists = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM categories WHERE code=?)",
+                [code],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0);
+        if exists == 0 {
+            return Err(error(
+                "선택한 계정코드를 찾을 수 없습니다.",
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn create_account_entry(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -659,9 +684,12 @@ pub(super) async fn create_account_entry(
         Ok(db) => db,
         Err(e) => return e,
     };
+    if let Err(response) = validate_entry_category(&db, input.category_code.as_deref()) {
+        return response;
+    }
     match db.execute(
-        "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,memo) VALUES(?,?,?,?,?,?)",
-        params![id, input.date, input.title.trim(), input.deposit, input.withdrawal, input.memo],
+        "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,?,?,?)",
+        params![id, input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo],
     ) {
         Ok(_) => Json(json!({"id": db.last_insert_rowid()})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
@@ -680,9 +708,12 @@ pub(super) async fn update_account_entry(
         Ok(db) => db,
         Err(e) => return e,
     };
+    if let Err(response) = validate_entry_category(&db, input.category_code.as_deref()) {
+        return response;
+    }
     match db.execute(
-        "UPDATE account_entries SET date=?,title=?,deposit=?,withdrawal=?,memo=? WHERE id=? AND account_id=?",
-        params![input.date, input.title.trim(), input.deposit, input.withdrawal, input.memo, entry, id],
+        "UPDATE account_entries SET date=?,title=?,deposit=?,withdrawal=?,category_code=?,memo=? WHERE id=? AND account_id=?",
+        params![input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo, entry, id],
     ) {
         Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),

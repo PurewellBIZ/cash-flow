@@ -1,4 +1,4 @@
-use super::{error, lock_db, AppState};
+use super::{error, lock_db, template_write_error, AppState};
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -53,7 +53,7 @@ pub(super) async fn create_item(
     };
     match db.execute("INSERT INTO item_templates(title) VALUES(?)", [title]) {
         Ok(_) => Json(json!({"id":db.last_insert_rowid()})).into_response(),
-        Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+        Err(e) => template_write_error(e, "품목"),
     }
 }
 
@@ -75,7 +75,7 @@ pub(super) async fn update_item(
     ) {
         Ok(0) => error("품목 템플릿을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
-        Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+        Err(e) => template_write_error(e, "품목"),
     }
 }
 

@@ -103,6 +103,20 @@ pub(super) async fn update_setting(
     if input.key == "calculator_mode" && !matches!(input.value.as_str(), "windows" | "component") {
         return error("계산기 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
+    if input.key == "font_family"
+        && !matches!(
+            input.value.as_str(),
+            "Malgun Gothic" | "Gulim" | "Dotum" | "Batang" | "Gungsuh"
+        )
+    {
+        return error("글꼴 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+    }
+    if input.key == "font_size" && !matches!(input.value.as_str(), "12" | "14" | "16" | "18") {
+        return error(
+            "글꼴 크기 설정이 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
+    }
     if input.key == "confirm_exit" && !matches!(input.value.as_str(), "yes" | "no") {
         return error(
             "종료 확인 설정이 올바르지 않습니다.",

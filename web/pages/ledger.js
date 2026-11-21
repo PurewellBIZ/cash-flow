@@ -1,5 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachCategoryPicker } from '../components/category-picker.js';
+import { attachRowSelection } from '../components/row-selection.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { attachDatePicker } from '../components/date-picker.js';
@@ -92,6 +93,7 @@ export async function ledger(version, previousGrid = null) {
         updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && amountChanged));
 
         const body = page.querySelector('tbody');
+        const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
         for (const row of data.rows) {
             const element = cloneTemplate(templates, 'row').firstElementChild;
             element.dataset.id = row.id;
@@ -105,12 +107,6 @@ export async function ledger(version, previousGrid = null) {
             element.querySelector('.income').textContent = money(row.income);
             element.querySelector('.expense').textContent = money(row.expense);
             element.querySelector('.balance').textContent = money(row.balance);
-            element.onclick = (event) => {
-                if (event.target.closest('.del')) return;
-                state.edit = row;
-                state.amountChanged = false;
-                runAction(() => ledger(version, grid));
-            };
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
                 if (confirm('삭제할까요?')) runAction(async () => {
@@ -121,6 +117,24 @@ export async function ledger(version, previousGrid = null) {
             };
             body.append(element);
         }
+        attachRowSelection(body, {
+            onSingleSelect: (element) => {
+                state.edit = rowsById.get(element.dataset.id);
+                state.amountChanged = false;
+                runAction(() => ledger(version, grid));
+            },
+            categories,
+            categoryTemplates,
+            modalTemplates,
+            itemTemplates,
+            items: items.items,
+            kind: 'ledger',
+            onUpdated: async () => {
+                state.edit = null;
+                state.amountChanged = false;
+                await ledger(version, grid);
+            },
+        });
 
         page.querySelector('#summary-period').textContent = `현황(기간: ${data.period.start.slice(5).replace('-', '/')} ~ ${data.period.last.slice(5).replace('-', '/')})`;
         page.querySelector('#summary-income').textContent = `수입: ${money(data.income)}`;

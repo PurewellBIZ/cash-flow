@@ -23,6 +23,12 @@ CREATE TABLE
     );
 
 CREATE TABLE
+    IF NOT EXISTS card_company_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL UNIQUE
+    );
+
+CREATE TABLE
     IF NOT EXISTS ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL,
@@ -63,10 +69,13 @@ CREATE TABLE
         title TEXT,
         deposit INTEGER NOT NULL DEFAULT 0,
         withdrawal INTEGER NOT NULL DEFAULT 0,
+        category_code TEXT,
         memo TEXT
     );
 
 CREATE INDEX IF NOT EXISTS account_entries_account_date ON account_entries (account_id, date);
+
+CREATE INDEX IF NOT EXISTS account_entries_category ON account_entries (category_code);
 
 CREATE TABLE
     IF NOT EXISTS cards (
@@ -141,6 +150,8 @@ VALUES
     ('settle_day', '25'),
     ('app_password', ''),
     ('calculator_mode', 'windows'),
+    ('font_family', 'Malgun Gothic'),
+    ('font_size', '14'),
     ('confirm_exit', 'yes');
 
 PRAGMA user_version = 1;

@@ -3,6 +3,28 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+test('font sizes apply the selected scale and reject invalid settings', async () => {
+    const properties = {};
+    const context = createContext({ document: { documentElement: { style: {
+        setProperty(name, value) { properties[name] = value; },
+    } } } });
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }, { context }));
+    await module.evaluate();
+    const { setFontSize } = module.namespace;
+    for (const size of ['12', '14', '16', '18']) {
+        setFontSize(size);
+        assert.equal(Number(properties['--font-scale']), Number(size) / 14);
+    }
+    assert.throws(() => setFontSize('100'), /글꼴 크기/);
+    assert.equal(Number(properties['--font-scale']), 18 / 14);
+    setFontSize();
+    assert.equal(properties['--font-scale'], '1');
+});
+
 test('navigation guard keeps the current page when navigation is denied', async () => {
     const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source);
@@ -27,50 +49,37 @@ test('navigation guard keeps the current page when navigation is denied', async 
 });
 
 test('alerts are queued, block navigation, and preserve text', async () => {
-    const message = { textContent: '' };
     const shown = [];
-    let onClose;
-    const dialog = {
-        querySelector() { return message; },
-        addEventListener(type, listener) { onClose = listener; },
-        removeEventListener() { onClose = null; },
-        showModal() { shown.push(message.textContent); },
-        close() { const listener = onClose; onClose = null; listener(); },
-    };
-    const context = createContext({ document: { querySelector: () => dialog } });
+    const navigationDuringAlert = [];
+    let beginNavigation;
+    const context = createContext({ window: { alert(message) {
+        shown.push(message);
+        navigationDuringAlert.push(beginNavigation());
+    } } });
     const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link(() => new SyntheticModule(['openCalculator'], function () {
         this.setExport('openCalculator', () => {});
     }, { context }));
     await module.evaluate();
-    const { beginNavigation, showAlert } = module.namespace;
+    const { showAlert } = module.namespace;
+    beginNavigation = module.namespace.beginNavigation;
     const first = showAlert('<b>first</b>');
     const second = showAlert('second');
     assert.equal(beginNavigation(), null);
-    await new Promise(setImmediate);
-    assert.deepEqual(shown, ['<b>first</b>']);
-    dialog.close();
-    await new Promise(setImmediate);
-    assert.deepEqual(shown, ['<b>first</b>', 'second']);
-    assert.equal(beginNavigation(), null);
-    dialog.close();
     await Promise.all([first, second]);
+    assert.deepEqual(shown, ['<b>first</b>', 'second']);
+    assert.deepEqual(navigationDuringAlert, [null, null]);
     assert.notEqual(beginNavigation(), null);
 });
 
 test('a failed alert does not block navigation or later alerts', async () => {
-    const message = {};
-    let onClose;
     let fail = true;
-    const dialog = {
-        querySelector() { return message; },
-        addEventListener(type, listener) { onClose = listener; },
-        removeEventListener() { onClose = null; },
-        showModal() { if (fail) throw Error('dialog failed'); },
-        close() { onClose(); },
-    };
-    const context = createContext({ document: { querySelector: () => dialog } });
+    const shown = [];
+    const context = createContext({ window: { alert(message) {
+        if (fail) throw Error('dialog failed');
+        shown.push(message);
+    } } });
     const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link(() => new SyntheticModule(['openCalculator'], function () {
@@ -81,10 +90,7 @@ test('a failed alert does not block navigation or later alerts', async () => {
     await assert.rejects(showAlert('first'), /dialog failed/);
     assert.notEqual(beginNavigation(), null);
     fail = false;
-    const next = showAlert('second');
-    await new Promise(setImmediate);
-    assert.equal(message.textContent, 'second');
-    dialog.close();
-    await next;
+    await showAlert('second');
+    assert.deepEqual(shown, ['second']);
     assert.notEqual(beginNavigation(), null);
 });

@@ -1,4 +1,4 @@
-use crate::storage::Db;
+use crate::storage::{seed_default_templates, Db};
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use jetdb::{read_catalog, read_table_def, read_table_rows, PageReader, Value as JetValue};
 use rusqlite::{params, Transaction};
@@ -480,6 +480,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
     let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
     let tx = db.transaction()?;
     reset_card_tables_for_import(&tx)?;
+    seed_default_templates(&tx, true, true)?;
     for table in [
         "card_charges",
         "cards",
@@ -494,7 +495,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         tx.execute(&format!("DELETE FROM {table}"), [])?;
     }
     tx.execute("DELETE FROM sqlite_sequence WHERE name IN ('ledger','account_entries','card_charges','item_templates')", [])?;
-    tx.execute("INSERT INTO settings(setting_key,setting_value) VALUES ('settle_day','25'),('app_password','')", [])?;
+    tx.execute("INSERT INTO settings(setting_key,setting_value) VALUES ('settle_day','25'),('app_password',''),('font_family','Malgun Gothic'),('font_size','14')", [])?;
     for (code, name) in groups {
         tx.execute(
             "INSERT INTO category_groups(code,name) VALUES (?,?)",
@@ -650,7 +651,8 @@ mod tests {
         connection.execute_batch(include_str!("../schema.sql"))?;
         use_old_card_tables(&connection)?;
         connection.execute_batch(
-            "INSERT INTO bank_templates(title) VALUES('preserved template');
+            "INSERT INTO bank_templates(title) VALUES('preserved template'),('KB국민은행');
+             INSERT INTO card_company_templates(title) VALUES('preserved card template'),('신한카드');
              INSERT INTO ledger(date,title) VALUES('2000-01-01','existing ledger');
              CREATE TRIGGER reject_import BEFORE INSERT ON ledger
              BEGIN SELECT RAISE(FAIL,'test import failure'); END;",
@@ -669,6 +671,17 @@ mod tests {
                     .get::<_, String>(0))?,
                 "existing ledger"
             );
+            assert_eq!(
+                connection.query_row("SELECT COUNT(*) FROM bank_templates", [], |row| row
+                    .get::<_, i64>(0))?,
+                2
+            );
+            assert_eq!(
+                connection
+                    .query_row("SELECT COUNT(*) FROM card_company_templates", [], |row| row
+                        .get::<_, i64>(0))?,
+                2
+            );
             let exists: bool = connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='billing_start_month')",
                 [],
@@ -681,9 +694,31 @@ mod tests {
 
         let connection = db.lock().map_err(|_| "database lock failed")?;
         assert_eq!(
-            connection.query_row("SELECT title FROM bank_templates", [], |row| row
-                .get::<_, String>(0))?,
+            connection.query_row(
+                "SELECT title FROM bank_templates WHERE title='preserved template'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
             "preserved template"
+        );
+        assert_eq!(
+            connection.query_row(
+                "SELECT COUNT(*) FROM bank_templates WHERE title='KB국민은행'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            1
+        );
+        assert_eq!(connection.query_row("SELECT COUNT(*) FROM card_company_templates WHERE title IN ('preserved card template', '신한카드')", [], |row| row.get::<_, i64>(0))?, 2);
+        assert_eq!(
+            connection.query_row("SELECT COUNT(*) FROM bank_templates", [], |row| row
+                .get::<_, i64>(0))?,
+            24
+        );
+        assert_eq!(
+            connection.query_row("SELECT COUNT(*) FROM card_company_templates", [], |row| row
+                .get::<_, i64>(0))?,
+            12
         );
         for (database, source, target) in [
             ("homemaster.mdb", "계정분류", "category_groups"),

@@ -8,6 +8,7 @@ use axum::{
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct CategoryInput {
@@ -19,6 +20,56 @@ pub(super) struct CategoryInput {
     #[serde(default)]
     group_code: Option<String>,
     name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CategoryAssignmentInput {
+    kind: String,
+    #[serde(default)]
+    owner_id: Option<i64>,
+    ids: Vec<String>,
+    category_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct TextAssignmentInput {
+    kind: String,
+    #[serde(default)]
+    owner_id: Option<i64>,
+    ids: Vec<String>,
+    field: String,
+    value: String,
+}
+
+fn assignment_ids(ids: &[String], kind: &str, owner_id: Option<i64>) -> Result<Vec<i64>, Response> {
+    if !matches!(
+        (kind, owner_id),
+        ("ledger", None) | ("account_entry" | "card_charge", Some(1..))
+    ) {
+        return Err(error(
+            "일괄 변경 대상이 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+    let ids = ids
+        .iter()
+        .map(|id| id.parse::<i64>().ok().filter(|id| *id > 0))
+        .collect::<Option<Vec<_>>>()
+        .filter(|ids| !ids.is_empty())
+        .ok_or_else(|| {
+            error(
+                "하나 이상의 유효한 거래를 선택해 주세요.",
+                StatusCode::BAD_REQUEST,
+            )
+        })?;
+    let mut unique_ids = HashSet::with_capacity(ids.len());
+    if ids.iter().any(|id| !unique_ids.insert(*id)) {
+        return Err(error(
+            "거래 번호가 중복되었습니다.",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+    Ok(ids)
 }
 
 pub(super) async fn categories(State(state): State<AppState>) -> Response {
@@ -48,9 +99,11 @@ pub(super) async fn category_management(State(state): State<AppState>) -> Respon
         let name: String = r.get(1)?;
         let mut categories_stmt = db
             .prepare(
-                "SELECT c.code,c.name,COUNT(l.id) FROM categories c
-             LEFT JOIN ledger l ON l.category_code=c.code
-             WHERE substr(c.code,1,1)=? GROUP BY c.code,c.name ORDER BY c.code",
+                "SELECT c.code,c.name,
+                    (SELECT COUNT(*) FROM ledger l WHERE l.category_code=c.code)
+                    +(SELECT COUNT(*) FROM account_entries e WHERE e.category_code=c.code)
+                    +(SELECT COUNT(*) FROM card_charges ch WHERE ch.category_code=c.code)
+                 FROM categories c WHERE substr(c.code,1,1)=? ORDER BY c.code",
             )
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         let categories = categories_stmt
@@ -174,12 +227,19 @@ pub(super) async fn update_category(
                 return error(e.to_string(), StatusCode::BAD_REQUEST);
             }
             if let Err(e) = tx.execute(
+                "UPDATE account_entries SET category_code=? WHERE category_code=?",
+                params![new_code, old],
+            ) {
+                return error(e.to_string(), StatusCode::BAD_REQUEST);
+            }
+            if let Err(e) = tx.execute(
                 "UPDATE categories SET code=? WHERE code=?",
                 params![new_code, old],
             ) {
                 return error(e.to_string(), StatusCode::BAD_REQUEST);
             }
         }
+
         tx.execute(
             "UPDATE category_groups SET code=?,name=? WHERE code=?",
             params![code, name, old_code],
@@ -193,5 +253,189 @@ pub(super) async fn update_category(
     match result.and_then(|_| tx.commit()) {
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+    }
+}
+
+pub(super) async fn assign_text(
+    State(state): State<AppState>,
+    Json(input): Json<TextAssignmentInput>,
+) -> Response {
+    let ids = match assignment_ids(&input.ids, &input.kind, input.owner_id) {
+        Ok(ids) => ids,
+        Err(response) => return response,
+    };
+    let value = match input.field.as_str() {
+        "title"
+            if input.value.trim().is_empty()
+                || (input.kind == "card_charge" && input.value.chars().count() > 100) =>
+        {
+            return error("품목이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+        }
+        "title" => input.value.trim(),
+        "memo" => input.value.as_str(),
+        _ => {
+            return error(
+                "일괄 변경 항목이 올바르지 않습니다.",
+                StatusCode::BAD_REQUEST,
+            )
+        }
+    };
+    let sql = match (input.kind.as_str(), input.field.as_str()) {
+        ("ledger", "title") => "UPDATE ledger SET title=? WHERE id=?",
+        ("ledger", "memo") => "UPDATE ledger SET memo=? WHERE id=?",
+        ("account_entry", "title") => {
+            "UPDATE account_entries SET title=? WHERE id=? AND account_id=?"
+        }
+        ("account_entry", "memo") => {
+            "UPDATE account_entries SET memo=? WHERE id=? AND account_id=?"
+        }
+        ("card_charge", "title") => "UPDATE card_charges SET title=? WHERE id=? AND card_id=?",
+        ("card_charge", "memo") => "UPDATE card_charges SET memo=? WHERE id=? AND card_id=?",
+        _ => {
+            return error(
+                "일괄 변경 대상이 올바르지 않습니다.",
+                StatusCode::BAD_REQUEST,
+            )
+        }
+    };
+    let mut db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    for id in &ids {
+        let updated = match input.owner_id {
+            Some(owner_id) => tx.execute(sql, params![value, id, owner_id]),
+            None => tx.execute(sql, params![value, id]),
+        };
+        match updated {
+            Ok(1) => {}
+            Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+            Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    match tx.commit() {
+        Ok(()) => Json(json!({"ok": true, "count": ids.len()})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+pub(super) async fn assign_category(
+    State(state): State<AppState>,
+    Json(input): Json<CategoryAssignmentInput>,
+) -> Response {
+    let ids = match assignment_ids(&input.ids, &input.kind, input.owner_id) {
+        Ok(ids) => ids,
+        Err(response) => return response,
+    };
+    let code = input.category_code.trim();
+    if code.is_empty() {
+        return error("계정과목을 선택해 주세요.", StatusCode::BAD_REQUEST);
+    }
+    let (sql, owner_id) = match (input.kind.as_str(), input.owner_id) {
+        ("ledger", None) => ("UPDATE ledger SET category_code=? WHERE id=?", None),
+        ("account_entry", Some(id)) if id > 0 => (
+            "UPDATE account_entries SET category_code=? WHERE id=? AND account_id=?",
+            Some(id),
+        ),
+        ("card_charge", Some(id)) if id > 0 => (
+            "UPDATE card_charges SET category_code=? WHERE id=? AND card_id=?",
+            Some(id),
+        ),
+        _ => {
+            return error(
+                "일괄 변경 대상이 올바르지 않습니다.",
+                StatusCode::BAD_REQUEST,
+            )
+        }
+    };
+    let mut db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    let exists = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM categories WHERE code=?)",
+            [code],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(0);
+    if exists == 0 {
+        return error(
+            "선택한 계정과목을 찾을 수 없습니다.",
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    for id in ids.iter().copied() {
+        let updated = if input.kind == "ledger" {
+            let existing = tx.query_row(
+                "SELECT category_code,income,expense FROM ledger WHERE id=?",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            );
+            let (old_code, income, expense) = match existing {
+                Ok(row) => row,
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND)
+                }
+                Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+            };
+            if old_code.as_deref() == Some(code) {
+                tx.execute(sql, params![code, id])
+            } else {
+                let old_is_income = old_code
+                    .as_deref()
+                    .is_some_and(|value| value.starts_with('0'));
+                let amount = if old_is_income {
+                    if income == 0 && expense != 0 {
+                        expense
+                    } else {
+                        income
+                    }
+                } else if expense == 0 && income != 0 {
+                    income
+                } else {
+                    expense
+                };
+                let (income, expense) = if code.starts_with('0') {
+                    (amount, 0)
+                } else {
+                    (0, amount)
+                };
+                tx.execute(
+                    "UPDATE ledger SET category_code=?,income=?,expense=? WHERE id=?",
+                    params![code, income, expense, id],
+                )
+            }
+        } else {
+            match owner_id {
+                Some(owner_id) => tx.execute(sql, params![code, id, owner_id]),
+                None => tx.execute(sql, params![code, id]),
+            }
+        };
+        match updated {
+            Ok(1) => {}
+            Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+            Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    match tx.commit() {
+        Ok(()) => Json(json!({"ok": true, "count": ids.len()})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

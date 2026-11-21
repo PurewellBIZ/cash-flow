@@ -224,8 +224,8 @@ pub(super) async fn pay(
         }
         if input.add_to_account {
             if let Err(e) = tx.execute(
-                "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,memo) VALUES(?,?,?,0,?,?)",
-                params![preview.account_id, row.pay_date, row.title, total, row.memo],
+                "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,0,?,?,?)",
+                params![preview.account_id, row.pay_date, row.title, total, row.category_code, row.memo],
             ) {
                 return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
             }

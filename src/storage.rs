@@ -1,5 +1,6 @@
 use chrono::{Local, NaiveDate, TimeZone};
-use rusqlite::{Connection, DatabaseName, OpenFlags};
+use rusqlite::{Connection, DatabaseName, OpenFlags, Transaction};
+use serde::Deserialize;
 use std::{
     fs,
     os::windows::ffi::OsStrExt,
@@ -197,29 +198,104 @@ pub(crate) fn open_db(path: &FsPath) -> Result<Connection, Box<dyn std::error::E
     Ok(db)
 }
 
-fn initialize_schema(db: &mut Connection) -> rusqlite::Result<()> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultTemplates {
+    bank_templates: Vec<String>,
+    card_company_templates: Vec<String>,
+}
+
+pub(crate) fn seed_default_templates(
+    tx: &Transaction<'_>,
+    banks: bool,
+    card_companies: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let defaults: DefaultTemplates =
+        serde_json::from_str(include_str!("../default_templates.json"))
+            .map_err(|err| format!("기본 템플릿을 읽지 못했습니다: {err}"))?;
+    for (enabled, values, sql) in [
+        (
+            banks,
+            defaults.bank_templates,
+            "INSERT INTO bank_templates(title) VALUES(?) ON CONFLICT(title) DO NOTHING",
+        ),
+        (
+            card_companies,
+            defaults.card_company_templates,
+            "INSERT INTO card_company_templates(title) VALUES(?) ON CONFLICT(title) DO NOTHING",
+        ),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let mut stmt = tx.prepare(sql)?;
+        for value in values {
+            let title = value.trim();
+            if title.is_empty() || title.chars().count() > 100 {
+                return Err("기본 템플릿 이름은 1~100자여야 합니다.".into());
+            }
+            stmt.execute([title])?;
+        }
+    }
+    Ok(())
+}
+
+fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Error>> {
     let tx = db.transaction()?;
+    let table_exists = |name| -> rusqlite::Result<bool> {
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",
+            [name],
+            |row| row.get(0),
+        )
+    };
+    let bank_templates_exist = table_exists("bank_templates")?;
+    let card_templates_exist = table_exists("card_company_templates")?;
+    let entries_exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_entries')",
+        [],
+        |row| row.get(0),
+    )?;
+    if entries_exists {
+        let category_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('account_entries') WHERE name='category_code')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !category_exists {
+            tx.execute(
+                "ALTER TABLE account_entries ADD COLUMN category_code TEXT",
+                [],
+            )?;
+        }
+    }
     tx.execute_batch(include_str!("../schema.sql"))?;
-    for (table, sql) in [
+    if !bank_templates_exist || !card_templates_exist {
+        seed_default_templates(&tx, !bank_templates_exist, !card_templates_exist)?;
+    }
+    for (table, column, sql) in [
         (
             "accounts",
+            "sort_order",
             "ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
         ),
         (
             "cards",
+            "sort_order",
             "ALTER TABLE cards ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
         ),
     ] {
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = 'sort_order')",
-            [table],
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+            [table, column],
             |row| row.get(0),
         )?;
         if !exists {
             tx.execute(sql, [])?;
         }
     }
-    tx.commit()
+    tx.commit()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -227,13 +303,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asset_order_migration_preserves_data_and_existing_order() -> rusqlite::Result<()> {
+    fn schema_migration_preserves_data_and_existing_values(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let mut db = Connection::open_in_memory()?;
         db.execute_batch(
             "CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT);
              CREATE TABLE cards(id INTEGER PRIMARY KEY, name TEXT, account_id INTEGER);
+            CREATE TABLE account_entries(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT, deposit INTEGER NOT NULL DEFAULT 0, withdrawal INTEGER NOT NULL DEFAULT 0, memo TEXT);
              INSERT INTO accounts VALUES(1, 'account');
-             INSERT INTO cards VALUES(2, 'card', 1);",
+            INSERT INTO cards VALUES(2, 'card', 1);
+            INSERT INTO account_entries(id,account_id,date,title,deposit) VALUES(3,1,'2026-01-01','entry',10);",
         )?;
         initialize_schema(&mut db)?;
         for (table, expected_name) in [("accounts", "account"), ("cards", "card")] {
@@ -246,7 +325,26 @@ mod tests {
             assert_eq!(order, 0);
             db.execute(&format!("UPDATE {table} SET sort_order = 7"), [])?;
         }
+        let (title, category_code): (String, Option<String>) = db.query_row(
+            "SELECT title,category_code FROM account_entries WHERE id=3",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(title, "entry");
+        assert_eq!(category_code, None);
+        db.execute(
+            "INSERT INTO card_company_templates(title) VALUES('카드사')",
+            [],
+        )?;
         initialize_schema(&mut db)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT title FROM card_company_templates WHERE title='카드사'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "카드사"
+        );
         for table in ["accounts", "cards"] {
             let order: i64 =
                 db.query_row(&format!("SELECT sort_order FROM {table}"), [], |row| {
@@ -254,6 +352,14 @@ mod tests {
                 })?;
             assert_eq!(order, 7);
         }
+        assert_eq!(
+            db.query_row(
+                "SELECT category_code FROM account_entries WHERE id=3",
+                [],
+                |row| row.get::<_, Option<String>>(0)
+            )?,
+            None
+        );
 
         let mut fresh = Connection::open_in_memory()?;
         initialize_schema(&mut fresh)?;
@@ -266,6 +372,64 @@ mod tests {
                 })?;
             assert_eq!(order, 0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn default_templates_seed_new_tables_without_restoring_user_deletions(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let defaults: DefaultTemplates =
+            serde_json::from_str(include_str!("../default_templates.json"))?;
+        let mut db = Connection::open_in_memory()?;
+        initialize_schema(&mut db)?;
+        for (table, mut expected) in [
+            ("bank_templates", defaults.bank_templates),
+            ("card_company_templates", defaults.card_company_templates),
+        ] {
+            let mut stmt = db.prepare(&format!("SELECT title FROM {table} ORDER BY title"))?;
+            let actual: Vec<String> = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            expected.sort();
+            assert!(!expected.is_empty());
+            assert_eq!(actual, expected);
+        }
+        db.execute("DELETE FROM bank_templates WHERE title='KB국민은행'", [])?;
+        db.execute(
+            "INSERT INTO card_company_templates(title) VALUES('사용자 카드사')",
+            [],
+        )?;
+        initialize_schema(&mut db)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM bank_templates WHERE title='KB국민은행'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM card_company_templates WHERE title='사용자 카드사'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            1
+        );
+
+        let mut upgraded = Connection::open_in_memory()?;
+        upgraded.execute_batch("CREATE TABLE bank_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL UNIQUE); INSERT INTO bank_templates(title) VALUES('기존 은행');")?;
+        initialize_schema(&mut upgraded)?;
+        assert_eq!(
+            upgraded.query_row("SELECT COUNT(*) FROM bank_templates", [], |r| r
+                .get::<_, i64>(0))?,
+            1
+        );
+        assert_eq!(
+            upgraded.query_row("SELECT COUNT(*) FROM card_company_templates", [], |r| r
+                .get::<_, i64>(0))?,
+            11
+        );
         Ok(())
     }
 

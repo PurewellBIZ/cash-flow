@@ -1,4 +1,4 @@
-import { api, beginNavigation, showError, runAction } from './lib.js';
+import { api, beginNavigation, setFontFamily, setFontSize, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
@@ -108,13 +108,6 @@ window.saveActiveInput = saveActiveInput;
 
 document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.closest?.('#app-alert')) {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            document.querySelector('#app-alert').close();
-        }
-        return;
-    }
     if (event.target.closest?.('.modal-backdrop')) return;
     if (event.key === 'F1') {
         event.preventDefault();
@@ -142,6 +135,9 @@ async function start() {
         if (typeof status.locked !== 'boolean') throw Error('비밀번호 설정 응답이 올바르지 않습니다.');
         if (!status.locked) {
             unlocked = true;
+            const settings = await api('/api/settings');
+            setFontFamily(settings.font_family);
+            setFontSize(settings.font_size);
             await go('ledger');
             return;
         }
@@ -161,6 +157,9 @@ async function start() {
                 });
                 if (result.ok !== true) throw Error('비밀번호 확인 응답이 올바르지 않습니다.');
                 unlocked = true;
+                const settings = await api('/api/settings');
+                setFontFamily(settings.font_family);
+                setFontSize(settings.font_size);
                 await go('ledger');
             } catch (error) {
                 message.textContent = error.message;
@@ -178,7 +177,7 @@ async function start() {
         const message = document.createElement('p');
         message.className = 'search-error';
         message.setAttribute('role', 'alert');
-        message.textContent = `비밀번호 설정을 확인하지 못했습니다: ${error.message}`;
+        message.textContent = `앱을 시작하지 못했습니다: ${error.message}`;
         const retry = document.createElement('button');
         retry.textContent = '다시 시도';
         retry.onclick = start;

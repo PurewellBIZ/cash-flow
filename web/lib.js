@@ -4,6 +4,13 @@ export const state = {
     from: new Date().toISOString().slice(0, 7) + '-01',
     edit: null,
 };
+export function setFontFamily(value = 'Malgun Gothic') {
+    document.body.style.fontFamily = `"${value}", "Noto Sans KR", sans-serif`;
+}
+export function setFontSize(value = '14') {
+    if (!['12', '14', '16', '18'].includes(value)) throw Error('글꼴 크기 설정이 올바르지 않습니다.');
+    document.documentElement.style.setProperty('--font-scale', String(Number(value) / 14));
+}
 export const money = (value) => {
     try {
         return BigInt(value || 0).toLocaleString('ko-KR');
@@ -114,18 +121,7 @@ export function showError(error, version, title = '오류') {
 
 export function showAlert(message) {
     alertCount += 1;
-    const open = () => new Promise((resolve, reject) => {
-        const dialog = document.querySelector('#app-alert');
-        const onClose = () => resolve();
-        dialog.querySelector('#app-alert-message').textContent = String(message);
-        dialog.addEventListener('close', onClose, { once: true });
-        try {
-            dialog.showModal();
-        } catch (error) {
-            dialog.removeEventListener('close', onClose);
-            reject(error);
-        }
-    });
+    const open = () => window.alert(String(message));
     const current = alertQueue.then(open, open);
     const completed = current.finally(() => { alertCount -= 1; });
     alertQueue = completed;

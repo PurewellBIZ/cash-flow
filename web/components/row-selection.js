@@ -1,0 +1,270 @@
+import { api, runAction } from '../lib.js';
+import { openCategoryPicker } from './category-picker.js';
+import { attachItemAutocomplete } from './item-autocomplete.js';
+import { createModal } from './modal.js';
+
+export function rangeIndexes(start, end) {
+    const first = Math.min(start, end);
+    return Array.from({ length: Math.abs(end - start) + 1 }, (_, index) => first + index);
+}
+
+export function toggleIndex(selected, index) {
+    const next = new Set(selected);
+    if (next.has(index)) next.delete(index);
+    else next.add(index);
+    return next;
+}
+
+export function nextSelection(selected, index, anchor, { control = false, shift = false } = {}) {
+    if (control) return toggleIndex(selected, index);
+    if (shift) return new Set(rangeIndexes(anchor ?? index, index));
+    return new Set([index]);
+}
+
+function openTextEditor(field, trigger, modalTemplates, itemTemplates, items) {
+    return new Promise((resolve) => {
+        const labelText = field === 'title' ? '품목' : '메모';
+        const heading = document.createElement('h2');
+        heading.id = 'bulk-text-title';
+        heading.textContent = `${labelText} 한 번에 바꾸기`;
+        const form = document.createElement('form');
+        form.className = 'box';
+        const label = document.createElement('label');
+        label.textContent = labelText;
+        form.append(label);
+        let input;
+        if (field === 'title') {
+            const container = document.createElement('div');
+            container.id = 'item-autocomplete';
+            label.append(container);
+            const autocomplete = attachItemAutocomplete(form, itemTemplates, {
+                required: true,
+                onChange: () => input.setCustomValidity(''),
+            });
+            autocomplete.setTemplates(items);
+            input = autocomplete.input;
+        } else {
+            input = document.createElement('textarea');
+            input.rows = 3;
+            label.append(input);
+        }
+        const submit = document.createElement('button');
+        submit.className = 'go';
+        submit.textContent = '확인';
+        form.append(submit);
+        let value = null;
+        const modal = createModal(modalTemplates, {
+            trigger,
+            heading,
+            content: form,
+            onClose: () => {
+                modal.element.remove();
+                resolve(value);
+            },
+        });
+        form.onsubmit = (event) => {
+            event.preventDefault();
+            if (field === 'title' && !input.value.trim()) {
+                input.setCustomValidity('품목을 입력해 주세요.');
+                input.reportValidity();
+                return;
+            }
+            value = field === 'title' ? input.value.trim() : input.value;
+            modal.close();
+        };
+        document.querySelector('#app').append(modal.element);
+        modal.open();
+        input.focus();
+    });
+}
+
+export function attachRowSelection(body, {
+    onSingleSelect,
+    categories,
+    categoryTemplates,
+    modalTemplates,
+    itemTemplates,
+    items,
+    kind,
+    ownerId = null,
+    onUpdated,
+    isSelectable,
+}) {
+    const rows = [...body.querySelectorAll('tr.ledger-row')];
+    const rowIndexes = new Map(rows.map((row, index) => [row, index]));
+    let selected = new Set(rows.flatMap((row, index) => row.classList.contains('selected') ? [index] : []));
+    let anchor = selected.values().next().value ?? null;
+    let drag = null;
+    let suppressClick = false;
+    let menuTarget = null;
+    const menu = document.createElement('div');
+    menu.className = 'bulk-context-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const menuItem = document.createElement('button');
+    menuItem.type = 'button';
+    menuItem.setAttribute('role', 'menuitem');
+    menuItem.textContent = '계정과목 한 번에 바꾸기';
+    menu.append(menuItem);
+    const textItems = ['memo', 'title'].map((field) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.textContent = `${field === 'memo' ? '메모' : '품목'} 한 번에 바꾸기`;
+        menu.append(button);
+        return [field, button];
+    });
+    body.closest('.transaction-wrap').append(menu);
+
+    const paint = () => {
+        rows.forEach((row, index) => {
+            const isSelected = selected.has(index);
+            row.classList.toggle('selected', isSelected);
+            row.setAttribute('aria-selected', String(isSelected));
+        });
+    };
+    const closeMenu = () => {
+        menu.hidden = true;
+        menuTarget = null;
+        document.removeEventListener('pointerdown', closeOutside);
+        document.removeEventListener('keydown', closeOnEscape);
+    };
+    const closeOutside = (event) => {
+        if (!menu.contains(event.target)) closeMenu();
+    };
+    const closeOnEscape = (event) => {
+        if (event.key === 'Escape') closeMenu();
+    };
+    const updateCategory = (ids, trigger) => runAction(async () => {
+        const code = await openCategoryPicker(
+            document.querySelector('#app'),
+            categoryTemplates,
+            modalTemplates,
+            categories,
+            trigger,
+            { isSelectable },
+        );
+        if (!code) return;
+        const category = categories.find((item) => item.code === code);
+        if (!category) throw Error('선택한 계정과목을 찾을 수 없습니다.');
+        if (!confirm(`${ids.length}개를 [${category.code} ${category.name}]으로 한 번에 업데이트 하겠습니까?`)) return;
+        await api('/api/categories/assign', {
+            method: 'PUT',
+            body: JSON.stringify({
+                kind,
+                owner_id: ownerId === null ? null : Number(ownerId),
+                ids,
+                category_code: code,
+            }),
+        });
+        await onUpdated();
+    });
+
+    menuItem.onclick = () => {
+        const ids = [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
+        const trigger = menuTarget;
+        closeMenu();
+        if (ids.length) updateCategory(ids, trigger);
+    };
+    for (const [field, button] of textItems) {
+        button.onclick = () => {
+            const ids = [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
+            const trigger = menuTarget;
+            closeMenu();
+            if (!ids.length) return;
+            runAction(async () => {
+                const value = await openTextEditor(field, trigger, modalTemplates, itemTemplates, items);
+                if (value === null) return;
+                const label = field === 'memo' ? '메모를' : '품목을';
+                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 하겠습니까?`)) return;
+                await api('/api/transactions/assign-text', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        kind,
+                        owner_id: ownerId === null ? null : Number(ownerId),
+                        ids,
+                        field,
+                        value,
+                    }),
+                });
+                await onUpdated();
+            });
+        };
+    }
+    body.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : event.target.parentElement;
+        const row = target?.closest('tr.ledger-row');
+        if (!row || !body.contains(row) || target.closest('.del')) return;
+        if (suppressClick) {
+            event.preventDefault();
+            event.stopPropagation();
+            suppressClick = false;
+            return;
+        }
+        const index = rowIndexes.get(row);
+        const control = event.ctrlKey || event.metaKey;
+        const shift = event.shiftKey;
+        selected = nextSelection(selected, index, anchor, { control, shift });
+        anchor = shift ? anchor ?? index : index;
+        paint();
+        if (!control && !shift) onSingleSelect(row);
+    });
+    body.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const target = event.target instanceof Element ? event.target : event.target.parentElement;
+        if (target?.closest('button, input, select, textarea, a')) return;
+        const row = target?.closest('tr.ledger-row');
+        const index = rowIndexes.get(row);
+        if (index === undefined) return;
+        drag = { start: index, pointerId: event.pointerId, moved: false };
+        document.addEventListener('pointermove', onPointerMove);
+        document.addEventListener('pointerup', finishDrag);
+        document.addEventListener('pointercancel', finishDrag);
+    });
+    const onPointerMove = (event) => {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('tr.ledger-row');
+        const index = rowIndexes.get(row);
+        if (index === undefined || index === drag.start) return;
+        drag.moved = true;
+        document.body.classList.add('selecting-rows');
+        selected = new Set(rangeIndexes(drag.start, index));
+        paint();
+        event.preventDefault();
+    };
+    function finishDrag(event) {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        const moved = drag.moved;
+        drag = null;
+        document.removeEventListener('pointermove', onPointerMove);
+        document.removeEventListener('pointerup', finishDrag);
+        document.removeEventListener('pointercancel', finishDrag);
+        document.body.classList.remove('selecting-rows');
+        if (moved) {
+            suppressClick = true;
+            setTimeout(() => { suppressClick = false; }, 0);
+        }
+    }
+    body.addEventListener('contextmenu', (event) => {
+        const target = event.target instanceof Element ? event.target : event.target.parentElement;
+        const row = target?.closest('tr.ledger-row');
+        const index = rowIndexes.get(row);
+        if (index === undefined) return;
+        event.preventDefault();
+        if (!selected.has(index)) {
+            selected = new Set([index]);
+            anchor = index;
+            paint();
+        }
+        row.tabIndex = -1;
+        menuTarget = row;
+        menu.hidden = false;
+        const bounds = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(0, Math.min(event.clientX, window.innerWidth - bounds.width))}px`;
+        menu.style.top = `${Math.max(0, Math.min(event.clientY, window.innerHeight - bounds.height))}px`;
+        document.addEventListener('pointerdown', closeOutside);
+        document.addEventListener('keydown', closeOnEscape);
+        menuItem.focus();
+    });
+    paint();
+}

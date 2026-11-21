@@ -79,9 +79,8 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
   controls inside the existing responsive layout. The group list is on the
   left; the shared group form on the right adds a group when none is selected
   and edits the selected group otherwise. `새 대분류` returns to add mode.
-- `web\pages\items.js`: item and financial-institution template management.
-- The template-management page manages item and bank-name templates together;
-  bank templates are suggested when editing an account's financial institution.
+- `web\pages\items.js`: item, financial-institution, and card-company template management.
+- Bank and card-company templates are suggested in the corresponding management forms.
 - `web\pages\*.html`: embedded native HTML templates used by the page modules.
 - `web\components\category-picker.js` and
   `web\components\category-picker.html`: reusable account-code picker.
@@ -154,7 +153,7 @@ files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
 application's main tables:
 
 - `category_groups` and `categories`
-- `item_templates` and `bank_templates`
+- `item_templates`, `bank_templates`, and `card_company_templates`
 - `ledger`
 - `accounts` and `account_entries`
 - `cards` and `card_charges`
@@ -170,7 +169,7 @@ Legacy MDB account usage uses 0 for active and 1 for inactive; SQLite
 The current executable exposes API routes for:
 
 - Ledger listing, insert, update, and delete
-- Category listing and management, plus item and bank-template CRUD
+- Category listing and management, plus item, bank, and card-company template CRUD
 - Account and card summaries
 - Monthly income/expense report and chart (`/api/report`, `/api/report/chart`)
 - Account and card management (`/api/accounts/manage`, `/api/cards/manage`)

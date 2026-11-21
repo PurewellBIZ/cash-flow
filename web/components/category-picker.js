@@ -8,9 +8,15 @@ function shortcutKey(event) {
     return physicalKey ? physicalKey[1] || physicalKey[2] || physicalKey[3] : '';
 }
 
-export function attachCategoryPicker(page, templates, modalTemplates, categories, selectedCode, onChange, { isSelectable = () => true } = {}) {
-    const trigger = page.querySelector('#category-picker-trigger');
-    const input = page.querySelector('input[name="category_code"]');
+export function attachCategoryPicker(page, templates, modalTemplates, categories, selectedCode, onChange, {
+    isSelectable = () => true,
+    trigger: pickerTrigger = page.querySelector('#category-picker-trigger'),
+    input: pickerInput = page.querySelector('input[name="category_code"]'),
+    manual = false,
+    onClose,
+} = {}) {
+    const trigger = pickerTrigger;
+    const input = pickerInput;
     const picker = cloneTemplate(templates, 'category-picker').firstElementChild;
     const options = picker.querySelector('.category-picker-options');
     const back = picker.querySelector('.category-picker-back');
@@ -27,7 +33,10 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         trigger,
         heading,
         content: picker,
-        onClose: () => { groupCode = null; },
+        onClose: (reason) => {
+            groupCode = null;
+            onClose?.(reason);
+        },
     });
 
     for (const category of selectableCategories) {
@@ -50,7 +59,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         }
         input.value = code;
         const category = selected();
-        trigger.textContent = category ? `${category.code} ${category.name}` : '분류 선택';
+        if (!manual) trigger.textContent = category ? `${category.code} ${category.name}` : '분류 선택';
         onChange(code);
         modal.close();
     };
@@ -90,20 +99,22 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     };
 
     input.value = selectedCode || '';
-    trigger.textContent = selectedCode
-        ? `${selected()?.code || selectedCode} ${selected()?.name || ''}`.trim()
-        : '분류 선택';
-    trigger.onclick = open;
-    trigger.onkeydown = (event) => {
-        const key = shortcutKey(event);
-        const group = key && groups.find((entry) => entry.code.toUpperCase() === key);
-        if (group) {
-            event.preventDefault();
-            groupCode = group.code;
-            modal.open();
-            renderOptions();
-        }
-    };
+    if (!manual) {
+        trigger.textContent = selectedCode
+            ? `${selected()?.code || selectedCode} ${selected()?.name || ''}`.trim()
+            : '분류 선택';
+        trigger.onclick = open;
+        trigger.onkeydown = (event) => {
+            const key = shortcutKey(event);
+            const group = key && groups.find((entry) => entry.code.toUpperCase() === key);
+            if (group) {
+                event.preventDefault();
+                groupCode = group.code;
+                modal.open();
+                renderOptions();
+            }
+        };
+    }
     back.onclick = () => { groupCode = null; renderOptions(); };
     modal.dialog.onkeydown = (event) => {
         if (event.key === 'Backspace' && groupCode !== null) {
@@ -136,5 +147,31 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         onChange(input.value);
     };
     page.append(modal.element);
-    return { setValue };
+    return { setValue, open, element: modal.element };
+}
+
+export function openCategoryPicker(page, templates, modalTemplates, categories, trigger, options = {}) {
+    return new Promise((resolve) => {
+        let selectedCode = null;
+        let picker;
+        picker = attachCategoryPicker(
+            page,
+            templates,
+            modalTemplates,
+            categories,
+            '',
+            (code) => { selectedCode = code; },
+            {
+                ...options,
+                trigger,
+                input: document.createElement('input'),
+                manual: true,
+                onClose: () => {
+                    picker.element.remove();
+                    resolve(selectedCode);
+                },
+            },
+        );
+        picker.open();
+    });
 }

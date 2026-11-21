@@ -1,10 +1,10 @@
 mod accounts;
 mod assets;
-mod bank_templates;
 mod cards;
 mod categories;
 mod items;
 mod ledger;
+mod name_templates;
 mod reports;
 mod search;
 mod settings;
@@ -16,7 +16,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, put},
-    Json, Router,
+    Extension, Json, Router,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -44,6 +44,23 @@ fn error(message: impl Into<String>, status: StatusCode) -> Response {
         }),
     )
         .into_response()
+}
+
+fn template_write_error(err: rusqlite::Error, label: &str) -> Response {
+    if err
+        .sqlite_error()
+        .is_some_and(|code| code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
+    {
+        return error(
+            format!("이미 등록된 {label} 템플릿입니다."),
+            StatusCode::CONFLICT,
+        );
+    }
+    eprintln!("{label} 템플릿 저장 실패: {err}");
+    error(
+        "템플릿 저장에 실패했습니다.",
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
 }
 
 fn lock_db(state: &AppState) -> Result<std::sync::MutexGuard<'_, Connection>, Response> {
@@ -90,6 +107,11 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
                 .post(categories::create_category)
                 .put(categories::update_category),
         )
+        .route("/api/categories/assign", put(categories::assign_category))
+        .route(
+            "/api/transactions/assign-text",
+            put(categories::assign_text),
+        )
         .route(
             "/api/items",
             get(items::items)
@@ -99,10 +121,25 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         )
         .route(
             "/api/bank-templates",
-            get(bank_templates::list)
-                .post(bank_templates::create)
-                .put(bank_templates::update)
-                .delete(bank_templates::delete),
+            get(name_templates::list)
+                .post(name_templates::create)
+                .put(name_templates::update)
+                .delete(name_templates::delete)
+                .layer(Extension(name_templates::TemplateKind {
+                    table: "bank_templates",
+                    label: "금융기관",
+                })),
+        )
+        .route(
+            "/api/card-company-templates",
+            get(name_templates::list)
+                .post(name_templates::create)
+                .put(name_templates::update)
+                .delete(name_templates::delete)
+                .layer(Extension(name_templates::TemplateKind {
+                    table: "card_company_templates",
+                    label: "카드사",
+                })),
         )
         .route(
             "/api/settings",
@@ -322,6 +359,378 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn font_family_can_be_saved_and_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_family"],
+                "Malgun Gothic"
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"font_family","value":"Gulim"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_family"],
+                "Gulim"
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/settings",
+                    r#"{"key":"font_family","value":"invalid"}"#
+                )
+                .0,
+                400
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_family"],
+                "Gulim"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn font_size_can_be_saved_and_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_size"],
+                "14"
+            );
+            for value in ["12", "14", "16", "18"] {
+                let body = format!(r#"{{"key":"font_size","value":"{value}"}}"#);
+                assert_eq!(
+                    request_with_status(address, "PUT", "/api/settings", &body).0,
+                    200
+                );
+                assert_eq!(
+                    request(address, "GET", "/api/settings", "")["font_size"],
+                    value
+                );
+            }
+            for value in ["", "10", "15", "18px"] {
+                let body = format!(r#"{{"key":"font_size","value":"{value}"}}"#);
+                assert_eq!(
+                    request_with_status(address, "PUT", "/api/settings", &body).0,
+                    400
+                );
+            }
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_size"],
+                "18"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+        let db = db.lock().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT setting_value FROM settings WHERE setting_key='font_size'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "18"
+        );
+    }
+
+    #[tokio::test]
+    async fn category_assignment_updates_scoped_rows_atomically() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO categories(code,name) VALUES('01','수입'),('11','기존'),('12','변경');
+             INSERT INTO accounts(id) VALUES(7);
+             INSERT INTO cards(id) VALUES(8);
+             INSERT INTO ledger(id,date,title,expense,category_code) VALUES(1,'2026-01-01','ledger',10,'11');
+             INSERT INTO ledger(id,date,title,income,category_code) VALUES(4,'2026-01-01','income',40,'01');
+             INSERT INTO account_entries(id,account_id,date,title,withdrawal,category_code) VALUES(2,7,'2026-01-01','account',20,'11');
+             INSERT INTO card_charges(id,card_id,used_date,title,amount,category_code) VALUES
+                 (3,8,'2026-01-01','card',30,'11'),
+                 (9007199254740993,8,'2026-01-01','large id',30,'11');",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            for body in [
+                r#"{"kind":"ledger","ids":["1"],"category_code":"12"}"#,
+                r#"{"kind":"account_entry","owner_id":7,"ids":["2"],"category_code":"12"}"#,
+                r#"{"kind":"card_charge","owner_id":8,"ids":["3"],"category_code":"12"}"#,
+                r#"{"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"category_code":"12"}"#,
+                r#"{"kind":"ledger","ids":["4"],"category_code":"12"}"#,
+            ] {
+                assert_eq!(
+                    request(address, "PUT", "/api/categories/assign", body)["count"],
+                    1
+                );
+            }
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/categories/assign",
+                    r#"{"kind":"account_entry","owner_id":7,"ids":["2","99"],"category_code":"11"}"#,
+                )
+                .0,
+                404
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/categories/assign",
+                    r#"{"kind":"ledger","ids":["1"],"category_code":"missing"}"#,
+                )
+                .0,
+                400
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+        let db = db.lock().unwrap();
+        for (table, id) in [("ledger", 1), ("account_entries", 2), ("card_charges", 3)] {
+            assert_eq!(
+                db.query_row(
+                    &format!("SELECT category_code FROM {table} WHERE id=?"),
+                    [id],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+                "12"
+            );
+        }
+        assert_eq!(
+            db.query_row(
+                "SELECT category_code FROM card_charges WHERE id=9007199254740993",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "12"
+        );
+        assert_eq!(
+            db.query_row("SELECT income FROM ledger WHERE id=4", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row("SELECT expense FROM ledger WHERE id=4", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            40
+        );
+    }
+
+    #[tokio::test]
+    async fn text_assignment_is_scoped_validated_and_atomic() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id) VALUES(7),(9);
+             INSERT INTO cards(id) VALUES(8);
+             INSERT INTO ledger(id,date,title,memo) VALUES(1,'2026-01-01','old','old'),(2,'2026-01-01','old','old');
+             INSERT INTO account_entries(id,account_id,date,title,memo) VALUES
+                 (3,7,'2026-01-01','old','old'),(4,9,'2026-01-01','other','other');
+             INSERT INTO card_charges(id,card_id,used_date,title,amount,memo) VALUES
+                 (9007199254740993,8,'2026-01-01','old',10,'old');",
+        ).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let path = "/api/transactions/assign-text";
+            for body in [
+                r#"{"kind":"ledger","ids":["1","2"],"field":"title","value":"  변경  "}"#,
+                r#"{"kind":"ledger","ids":["1"],"field":"memo","value":" ledger "}"#,
+                r#"{"kind":"account_entry","owner_id":7,"ids":["3"],"field":"title","value":"통장"}"#,
+                r#"{"kind":"account_entry","owner_id":7,"ids":["3"],"field":"memo","value":""}"#,
+                r#"{"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"field":"title","value":"카드"}"#,
+                r#"{"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"field":"memo","value":"카드 메모"}"#,
+            ] {
+                assert_eq!(request_with_status(address, "PUT", path, body).0, 200);
+            }
+            for (body, status) in [
+                (r#"{"kind":"ledger","ids":["1","99"],"field":"memo","value":"rollback"}"#, 404),
+                (r#"{"kind":"account_entry","owner_id":7,"ids":["3","4"],"field":"title","value":"rollback"}"#, 404),
+                (r#"{"kind":"ledger","ids":["1","1"],"field":"memo","value":"duplicate"}"#, 400),
+                (r#"{"kind":"ledger","ids":["1"],"field":"title","value":"   "}"#, 400),
+                (r#"{"kind":"ledger","ids":["1"],"field":"category_code","value":"11"}"#, 400),
+                (r#"{"kind":"ledger","owner_id":7,"ids":["1"],"field":"memo","value":"invalid"}"#, 400),
+            ] {
+                assert_eq!(request_with_status(address, "PUT", path, body).0, status);
+            }
+            let long_title = serde_json::json!({"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"field":"title","value":"가".repeat(101)}).to_string();
+            assert_eq!(request_with_status(address, "PUT", path, &long_title).0, 400);
+        }).await.unwrap();
+        server.abort();
+        let db = db.lock().unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT group_concat(title, ',') FROM ledger ORDER BY id",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "변경,변경"
+        );
+        assert_eq!(
+            db.query_row("SELECT memo FROM ledger WHERE id=1", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            " ledger "
+        );
+        assert_eq!(
+            db.query_row("SELECT memo FROM account_entries WHERE id=3", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            ""
+        );
+        assert_eq!(
+            db.query_row("SELECT title FROM account_entries WHERE id=3", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .unwrap(),
+            "통장"
+        );
+        assert_eq!(
+            db.query_row("SELECT title FROM account_entries WHERE id=4", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .unwrap(),
+            "other"
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT title FROM card_charges WHERE id=9007199254740993",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "카드"
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT memo FROM card_charges WHERE id=9007199254740993",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "카드 메모"
+        );
+    }
+
+    #[tokio::test]
+    async fn account_entry_categories_can_be_saved_and_returned() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id) VALUES(7);
+             INSERT INTO categories(code,name) VALUES('11','식비'),('12','교통');",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let created = request(
+                address,
+                "POST",
+                "/api/accounts/7",
+                r#"{"date":"2026-01-01","title":"지출","withdrawal":100,"category_code":"11"}"#,
+            );
+            let id = created["id"].as_i64().unwrap();
+            let listed = request(
+                address,
+                "GET",
+                "/api/accounts/7?from=2026-01-01",
+                "",
+            );
+            assert_eq!(listed["rows"][0]["category_code"], "11");
+            assert_eq!(listed["rows"][0]["id"], id.to_string());
+            assert_eq!(listed["rows"][0]["category"], "식비");
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    &format!("/api/accounts/7/entries/{id}"),
+                    r#"{"date":"2026-01-01","title":"지출","withdrawal":100,"category_code":"missing"}"#,
+                )
+                .0,
+                400
+            );
+            request(
+                address,
+                "PUT",
+                &format!("/api/accounts/7/entries/{id}"),
+                r#"{"date":"2026-01-01","title":"지출","withdrawal":100,"category_code":"12"}"#,
+            );
+            assert_eq!(
+                request(
+                    address,
+                    "GET",
+                    "/api/accounts/7?from=2026-01-01",
+                    "",
+                )["rows"][0]["category_code"],
+                "12"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn exit_confirmation_can_be_saved_and_validated() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
@@ -383,10 +792,11 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
         db.execute_batch(
-            "INSERT INTO accounts(id,bank,account_number,owner) VALUES(7,'Bank','123','Owner');
+            "INSERT INTO categories(code,name) VALUES('11','테스트');
+             INSERT INTO accounts(id,bank,account_number,owner) VALUES(7,'Bank','123','Owner');
              INSERT INTO cards(id,name,account_id) VALUES(1,'Card',7);
-             INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid)
-             VALUES(9007199254740993,1,'2026-02-01','2026-03-10','First',101,5,0);",
+             INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid,category_code)
+             VALUES(9007199254740993,1,'2026-02-01','2026-03-10','First',101,5,0,'11');",
         )
         .unwrap();
         let unlocked = unlocked_on_start(&db).unwrap();
@@ -426,6 +836,13 @@ mod tests {
                     .get::<_, i64>(0))
                     .unwrap(),
                 106
+            );
+            assert_eq!(
+                db.query_row("SELECT category_code FROM account_entries", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .unwrap(),
+                "11"
             );
         })
         .await
@@ -804,6 +1221,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn card_company_templates_can_be_managed_independently() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let endpoint = "/api/card-company-templates";
+            for title in ["".to_string(), "  ".to_string(), "가".repeat(101)] {
+                let body = json!({"title": title}).to_string();
+                assert_eq!(request_with_status(address, "POST", endpoint, &body).0, 400);
+            }
+            request(
+                address,
+                "POST",
+                "/api/bank-templates",
+                r#"{"title":"같은 이름"}"#,
+            );
+            let created = request(address, "POST", endpoint, r#"{"title":"  같은 이름  "}"#);
+            let path = format!("{endpoint}?id={}", created["id"].as_i64().unwrap());
+            assert_eq!(
+                request(address, "GET", endpoint, "")["templates"][0]["title"],
+                "같은 이름"
+            );
+            request(address, "PUT", &path, r#"{"title":"변경"}"#);
+            assert_eq!(
+                request(address, "GET", endpoint, "")["templates"][0]["title"],
+                "변경"
+            );
+            request(address, "DELETE", &path, "");
+            assert!(request(address, "GET", endpoint, "")["templates"]
+                .as_array()
+                .unwrap()
+                .is_empty());
+            assert_eq!(request_with_status(address, "DELETE", &path, "").0, 404);
+            assert_eq!(
+                request(address, "GET", "/api/bank-templates", "")["templates"][0]["title"],
+                "같은 이름"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn account_list_and_order_are_persistent() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
@@ -999,6 +1467,73 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(orders, vec![1, 2, 3]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn duplicate_templates_report_korean_errors_on_create_and_update() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let server_db = Arc::clone(&db);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+
+        tokio::task::spawn_blocking(move || {
+            for (endpoint, label, bank) in [
+                ("/api/items", "품목", false),
+                ("/api/bank-templates", "금융기관", true),
+                ("/api/card-company-templates", "카드사", true),
+            ] {
+                let first = request(address, "POST", endpoint, r#"{"title":"기존"}"#);
+                let second = request(address, "POST", endpoint, r#"{"title":"다른 항목"}"#);
+                let message = format!("이미 등록된 {label} 템플릿입니다.");
+                let (status, body) =
+                    request_with_status(address, "POST", endpoint, r#"{"title":" 기존 "}"#);
+                assert_eq!(status, 409);
+                assert_eq!(body["error"], message);
+
+                let id = second["id"].as_i64().unwrap();
+                let path = if bank {
+                    format!("{endpoint}?id={id}")
+                } else {
+                    endpoint.to_owned()
+                };
+                let body = json!({"id": id, "title": "기존"}).to_string();
+                let (status, body) = request_with_status(address, "PUT", &path, &body);
+                assert_eq!(status, 409);
+                assert_eq!(body["error"], message);
+
+                let id = first["id"].as_i64().unwrap();
+                let path = if bank {
+                    format!("{endpoint}?id={id}")
+                } else {
+                    endpoint.to_owned()
+                };
+                request(
+                    address,
+                    "PUT",
+                    &path,
+                    &json!({"id": id, "title": "기존"}).to_string(),
+                );
+            }
+            db.lock()
+                .unwrap()
+                .execute("DROP TABLE item_templates", [])
+                .unwrap();
+            let (status, body) =
+                request_with_status(address, "POST", "/api/items", r#"{"title":"새 항목"}"#);
+            assert_eq!(status, 500);
+            assert_eq!(body["error"], "템플릿 저장에 실패했습니다.");
+        })
+        .await
+        .unwrap();
         server.abort();
     }
 }

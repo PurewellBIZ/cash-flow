@@ -168,7 +168,7 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
             for (let tick = 0; tick <= 4; tick++) {
                 const value = maximum - range * tick / 4;
                 const tickY = top + plotHeight * tick / 4;
-                appendText({ x: left - 6, y: tickY + 4, 'text-anchor': 'end', 'font-size': 11 }, Math.round(value).toLocaleString('ko-KR'));
+                appendText({ x: left - 6, y: tickY + 4, 'text-anchor': 'end', 'font-size': 'calc(11px * var(--font-scale, 1))' }, Math.round(value).toLocaleString('ko-KR'));
             }
             labels.forEach((label, index) => {
                 const x = left + plotWidth * (index + 0.5) / labels.length;

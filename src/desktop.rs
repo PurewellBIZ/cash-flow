@@ -10,8 +10,11 @@ use crate::{
 use rfd::FileDialog;
 use rusqlite::OptionalExtension;
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     net::SocketAddr,
     path::{Path as FsPath, PathBuf},
+    rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -25,13 +28,17 @@ use tao::{
     window::{Icon, WindowBuilder},
 };
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler,
+    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP,
+        ICoreWebView2ScriptDialogOpeningEventArgs, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+        COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT, COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD,
+        COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM,
     },
+    ScriptDialogOpeningEventHandler,
 };
 use windows::{
-    core::PCWSTR,
+    core::{PCWSTR, PWSTR},
     Win32::{
         Foundation::HWND,
         UI::Input::KeyboardAndMouse::VK_F5,
@@ -44,6 +51,51 @@ use windows::{
 use wry::{WebContext, WebViewBuilder, WebViewExtWindows};
 
 const OPEN_CALCULATOR: usize = 2000;
+const OPEN_SCRIPT_DIALOG: usize = 2001;
+
+fn show_script_dialog(
+    args: &ICoreWebView2ScriptDialogOpeningEventArgs,
+    hwnd: HWND,
+) -> windows::core::Result<()> {
+    let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT;
+    let mut message = PWSTR::null();
+    unsafe {
+        args.Kind(&mut kind)?;
+        args.Message(&mut message)?;
+        let message = CoTaskMemPWSTR::from(message);
+        let text = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD {
+            menu_text("이 페이지를 떠나시겠습니까?")
+        } else {
+            menu_text(&message.to_string())
+        };
+        let (title, flags) = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT {
+            ("알림", MB_OK)
+        } else if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM
+            || kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD
+        {
+            ("확인", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
+        } else {
+            let title = menu_text("대화상자 오류");
+            let text = menu_text("입력 대화상자는 지원하지 않습니다.");
+            MessageBoxW(
+                hwnd,
+                PCWSTR(text.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | MB_ICONERROR,
+            );
+            return Ok(());
+        };
+        let title = menu_text(title);
+        let result = MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), flags);
+        if result.0 == 0 {
+            return Err(windows::core::Error::from_win32());
+        }
+        if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT || result == IDYES {
+            args.Accept()?;
+        }
+    }
+    Ok(())
+}
 
 fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     let db = db
@@ -266,6 +318,28 @@ pub(crate) fn run(
             .controller()
             .add_AcceleratorKeyPressed(&f5_handler, &mut _f5_handler_token)?;
     }
+    let script_dialogs = Rc::new(RefCell::new(VecDeque::new()));
+    let queued_dialogs = Rc::clone(&script_dialogs);
+    let dialog_proxy = event_loop.create_proxy();
+    let dialog_handler = ScriptDialogOpeningEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let deferral = unsafe { args.GetDeferral()? };
+            queued_dialogs.borrow_mut().push_back((args, deferral));
+            if let Err(err) = dialog_proxy.send_event(OPEN_SCRIPT_DIALOG) {
+                eprintln!("대화상자 실행 요청 실패: {err}");
+                if let Some((_, deferral)) = queued_dialogs.borrow_mut().pop_back() {
+                    unsafe { deferral.Complete()? };
+                }
+            }
+        }
+        Ok(())
+    }));
+    let mut _dialog_handler_token = Default::default();
+    unsafe {
+        let core = webview.controller().CoreWebView2()?;
+        core.add_ScriptDialogOpening(&dialog_handler, &mut _dialog_handler_token)?;
+        core.Settings()?.SetAreDefaultScriptDialogsEnabled(false)?;
+    }
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
         match event {
@@ -289,6 +363,25 @@ pub(crate) fn run(
                     } else {
                         ControlFlow::Wait
                     };
+                } else if command == OPEN_SCRIPT_DIALOG {
+                    let dialog = script_dialogs.borrow_mut().pop_front();
+                    if let Some((args, deferral)) = dialog {
+                        if let Err(err) = show_script_dialog(&args, hwnd) {
+                            eprintln!("대화상자 표시 실패: {err}");
+                        }
+                        if let Err(err) = unsafe { deferral.Complete() } {
+                            eprintln!("대화상자 완료 실패: {err}");
+                        }
+                        // Restore keyboard focus after the native dialog closes.
+                        if let Err(err) = unsafe {
+                            webview
+                                .controller()
+                                .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+                        } {
+                            eprintln!("대화상자 후 포커스 복구 실패: {err}");
+                        }
+                    }
+                    *control_flow = ControlFlow::Wait;
                 } else if !unlocked.load(Ordering::Acquire) {
                     let text = menu_text("비밀번호를 먼저 입력해 주세요.");
                     let title = menu_text("잠금");

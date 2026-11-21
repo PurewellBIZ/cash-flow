@@ -21,7 +21,7 @@ const configs = {
         label: '카드',
         fields: [
             ['sort_position', '순번', 'position'],
-            ['company', '카드사', 'text', true],
+            ['company', '카드사', 'card-company', true],
             ['name', '카드이름', 'text', true],
             ['card_number', '카드번호', 'text', true],
             ['account_id', '연결통장', 'account', true],
@@ -49,13 +49,13 @@ const emptyForm = (config) => Object.fromEntries(config.fields.map(([key, , type
 export async function paymentMethodManager(version, type, selectedId = '') {
     const config = configs[type];
     if (!config) throw Error(`지원하지 않는 결제수단입니다: ${type}`);
-    const [templates, amountTemplates, options, accounts, selected, bankTemplates] = await Promise.all([
+    const [templates, amountTemplates, options, accounts, selected, nameTemplates] = await Promise.all([
         loadTemplates('components/payment-method-manager'),
         loadTemplates('components/amount-input'),
         api(`/api/${type}`),
         type === 'cards' ? api('/api/accounts') : Promise.resolve([]),
         selectedId ? api(`/api/${type}/manage?id=${encodeURIComponent(selectedId)}`) : Promise.resolve(null),
-        type === 'accounts' ? api('/api/bank-templates') : Promise.resolve({ templates: [] }),
+        api(type === 'accounts' ? '/api/bank-templates' : '/api/card-company-templates'),
     ]);
     const component = cloneTemplate(templates, 'payment-method-manager').firstElementChild;
     const returnButton = component.querySelector('.payment-method-return');
@@ -240,10 +240,10 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 values[key] = input.value;
                 if (kind === 'date' || kind === 'month') wrapper.querySelector('.payment-method-legacy-date').hidden = true;
             };
-            if (kind === 'bank') {
+            if (kind === 'bank' || kind === 'card-company') {
                 const datalist = document.createElement('datalist');
-                datalist.id = 'bank-template-options';
-                for (const template of bankTemplates.templates) {
+                datalist.id = `${kind}-template-options`;
+                for (const template of nameTemplates.templates) {
                     datalist.append(new Option(template.title, template.title));
                 }
                 input.setAttribute('list', datalist.id);

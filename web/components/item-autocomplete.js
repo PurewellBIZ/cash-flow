@@ -36,6 +36,7 @@ export function attachItemAutocomplete(page, templates, {
             option.textContent = item.title;
             option.onmousedown = (event) => event.preventDefault();
             option.onmousemove = () => {
+                if (activeIndex === index) return;
                 activeIndex = index;
                 render();
             };
@@ -67,6 +68,7 @@ export function attachItemAutocomplete(page, templates, {
         render();
     };
     input.onkeydown = (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
         const items = suggestions();
         if (!open || !items.length) return;
         if (event.key === 'Tab' || event.key === 'Enter') {

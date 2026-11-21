@@ -69,7 +69,7 @@ pub(super) async fn ledger(
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     let rows = match stmt.query_map([&query.from], |r| Ok(json!({
-        "id": r.get::<_, i64>(0)?, "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
+        "id": r.get::<_, i64>(0)?.to_string(), "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
         "income": r.get::<_, i64>(3)?, "expense": r.get::<_, i64>(4)?,
         "category_code": r.get::<_, Option<String>>(5)?, "category": r.get::<_, String>(6)?,
         "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?

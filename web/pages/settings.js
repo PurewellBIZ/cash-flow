@@ -1,4 +1,4 @@
-import { api, cloneTemplate, loadTemplates, runAction, shell } from '../lib.js';
+import { api, cloneTemplate, loadTemplates, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
 
 export async function settings(version) {
     const [templates, data] = await Promise.all([loadTemplates('settings'), api('/api/settings')]);
@@ -6,9 +6,15 @@ export async function settings(version) {
     const day = page.querySelector('#settle-day');
     const password = page.querySelector('#app-password');
     const calculator = page.querySelector('#calculator-mode');
+    const fontFamily = page.querySelector('#font-family');
+    const fontSize = page.querySelector('#font-size');
     const confirmExit = page.querySelector('#confirm-exit');
     day.value = data.settle_day || '';
     calculator.value = data.calculator_mode ?? 'windows';
+    fontFamily.value = data.font_family ?? 'Malgun Gothic';
+    setFontFamily(fontFamily.value);
+    fontSize.value = data.font_size ?? '14';
+    setFontSize(fontSize.value);
     confirmExit.value = data.confirm_exit ?? 'yes';
     page.querySelector('p').textContent = data.app_password
         ? '현재 비밀번호가 설정되어 있습니다.' : '비밀번호가 설정되지 않았습니다.';
@@ -22,6 +28,16 @@ export async function settings(version) {
     });
     page.querySelector('#save-calculator').onclick = () => runAction(async () => {
         await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'calculator_mode', value: calculator.value }) });
+        await settings(version);
+    });
+    page.querySelector('#save-font-family').onclick = () => runAction(async () => {
+        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'font_family', value: fontFamily.value }) });
+        setFontFamily(fontFamily.value);
+        await settings(version);
+    });
+    page.querySelector('#save-font-size').onclick = () => runAction(async () => {
+        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'font_size', value: fontSize.value }) });
+        setFontSize(fontSize.value);
         await settings(version);
     });
     page.querySelector('#save-confirm-exit').onclick = () => runAction(async () => {

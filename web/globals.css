@@ -8,33 +8,13 @@
 
 body {
     margin: 0;
-    font: 14px "Malgun Gothic", "Noto Sans KR", sans-serif;
+    font: calc(14px * var(--font-scale, 1)) "Malgun Gothic", "Noto Sans KR", sans-serif;
     background: #f0f0f0;
     color: #111
 }
 
-#app-alert {
-    width: min(400px, calc(100% - 32px));
-    border: 1px solid #9aa7b8;
-    padding: 16px
-}
-
-#app-alert::backdrop {
-    background: rgb(18 30 48 / 45%)
-}
-
-#app-alert h2 {
-    margin: 0;
-    font-size: 18px
-}
-
-#app-alert p {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere
-}
-
-#app-alert form {
-    text-align: right
+button, input, select, textarea {
+    font: inherit
 }
 
 #app > h2 {
@@ -73,7 +53,7 @@ body {
     background: #fff;
     overflow-wrap: anywhere;
     text-align: right;
-    font-size: 28px
+    font-size: calc(28px * var(--font-scale, 1))
 }
 
 .calculator-message {
@@ -89,7 +69,7 @@ body {
 
 .calculator-buttons button {
     min-height: 53.2px;
-    font-size: 20px;
+    font-size: calc(20px * var(--font-scale, 1));
     font-weight: 700
 }
 
@@ -103,7 +83,7 @@ body {
 
 .calculator-buttons .calculator-clipboard {
     padding: 4px 2px;
-    font-size: 14px
+    font-size: calc(14px * var(--font-scale, 1))
 }
 
 .unlock-screen {
@@ -121,7 +101,7 @@ body {
 
 .unlock-form h1 {
     margin: 0 0 16px;
-    font-size: 20px
+    font-size: calc(20px * var(--font-scale, 1))
 }
 
 nav {
@@ -141,7 +121,7 @@ nav {
 
 .search-wrap h1 {
     margin: 0 0 10px;
-    font-size: 20px
+    font-size: calc(20px * var(--font-scale, 1))
 }
 
 .search-layout {
@@ -198,7 +178,7 @@ nav {
 .annual-report-tools h1,
 .monthly-report-tools h1 {
     margin: 0;
-    font-size: 20px
+    font-size: calc(20px * var(--font-scale, 1))
 }
 
 .annual-report-tools input {
@@ -217,10 +197,10 @@ nav {
 }
 
 .annual-report-table {
-    --annual-group-width: 145px;
-    --annual-category-width: 180px;
+    --annual-group-width: 10.5ic;
+    --annual-category-width: 13ic;
     width: 100%;
-    min-width: 2015px;
+    min-width: 144ic;
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0
@@ -234,8 +214,8 @@ nav {
     width: var(--annual-category-width)
 }
 
-.annual-report-table col:nth-child(n+3):not(:last-child) {
-    width: 130px
+.annual-report-table col:nth-child(n+3) {
+    width: calc((100% - var(--annual-group-width) - var(--annual-category-width)) / 13)
 }
 
 .annual-report-table th,
@@ -328,12 +308,8 @@ nav {
 
 @media(max-width:600px) {
     .annual-report-table {
-        --annual-group-width: 70px;
-        --annual-category-width: 95px
-    }
-
-    .annual-report-table col:nth-child(3):not(:last-child) {
-        width: 110px
+        --annual-group-width: 5ic;
+        --annual-category-width: 7ic
     }
 }
 
@@ -399,11 +375,7 @@ table {
 }
 
 .transaction-table .date-column {
-    width: calc(8ch + 13px);
     min-width: calc(8ch + 13px);
-    max-width: calc(8ch + 13px);
-    overflow: hidden;
-    text-overflow: ellipsis;
     font-variant-numeric: tabular-nums
 }
 
@@ -490,6 +462,32 @@ tbody tr.ledger-row.selected:hover td {
     background: #d7ecd8
 }
 
+body.selecting-rows {
+    user-select: none
+}
+
+.bulk-context-menu {
+    position: fixed;
+    z-index: 20;
+    min-width: 220px;
+    padding: 4px;
+    border: 1px solid #7a8aa0;
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 20%)
+}
+
+.bulk-context-menu button {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    text-align: left
+}
+
+.bulk-context-menu button:hover,
+.bulk-context-menu button:focus-visible {
+    background: #e4eefc
+}
+
 td.n {
     text-align: right;
     font-variant-numeric: tabular-nums
@@ -571,7 +569,7 @@ input[type=checkbox] {
 
 .amount-input-actions button {
     padding: 2px 6px;
-    font-size: 12px
+    font-size: calc(12px * var(--font-scale, 1))
 }
 
 .item-autocomplete {
@@ -664,7 +662,7 @@ button.cancel-edit {
 
 .modal-header h2 {
     margin: 0;
-    font-size: 18px
+    font-size: calc(18px * var(--font-scale, 1))
 }
 
 .modal-header p {
@@ -698,7 +696,7 @@ button.cancel-edit {
 
 .category-picker-option span {
     color: #1d3f8f;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     font-weight: 700
 }
 
@@ -1121,7 +1119,7 @@ button.cancel-edit {
 
 .category-management .tools h1 {
     margin: 0;
-    font-size: 20px
+    font-size: calc(20px * var(--font-scale, 1))
 }
 
 .category-management-layout {
@@ -1139,7 +1137,7 @@ button.cancel-edit {
 .category-management-sidebar h2,
 .category-management-detail h3 {
     margin: 0 0 8px;
-    font-size: 16px
+    font-size: calc(16px * var(--font-scale, 1))
 }
 
 .category-edit-fields {
@@ -1154,7 +1152,7 @@ button.cancel-edit {
     gap: 3px;
     min-width: 90px;
     color: #526174;
-    font-size: 12px
+    font-size: calc(12px * var(--font-scale, 1))
 }
 
 .category-edit-fields small {
@@ -1209,7 +1207,7 @@ button.cancel-edit {
 
 .category-detail-heading h2 {
     margin: 0;
-    font-size: 18px
+    font-size: calc(18px * var(--font-scale, 1))
 }
 
 .category-group-edit-fields {
@@ -1273,7 +1271,7 @@ button.cancel-edit {
 
 .category-management-note {
     color: #526174;
-    font-size: 12px
+    font-size: calc(12px * var(--font-scale, 1))
 }
 
 @media(max-width:700px) {
@@ -1298,7 +1296,7 @@ button.cancel-edit {
 
 .template-management-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
     height: calc(100vh - 180px)
 }
@@ -1312,12 +1310,12 @@ button.cancel-edit {
 
 .template-management-section h2 {
     margin: 0;
-    font-size: 16px
+    font-size: calc(16px * var(--font-scale, 1))
 }
 
 .items-heading h1 {
     margin: 0;
-    font-size: 20px
+    font-size: calc(20px * var(--font-scale, 1))
 }
 
 .item-template-add {
@@ -1331,7 +1329,7 @@ button.cancel-edit {
     flex: 1 1 260px;
     gap: 3px;
     color: #526174;
-    font-size: 12px
+    font-size: calc(12px * var(--font-scale, 1))
 }
 
 .items-table {
@@ -1342,6 +1340,15 @@ button.cancel-edit {
     height: auto;
     min-height: 0;
     flex: 1
+}
+
+.template-management-section .items-table td:first-child {
+    min-width: 0
+}
+
+.template-management-section .items-table td:first-child input {
+    min-width: 0;
+    width: 100%
 }
 
 .items-table td:first-child {
@@ -1370,7 +1377,7 @@ button.cancel-edit {
     color: #526174
 }
 
-@media(max-width:700px) {
+@media(max-width:900px) {
     .items-management {
         width: 100%
     }

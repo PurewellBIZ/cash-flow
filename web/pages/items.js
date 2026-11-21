@@ -1,22 +1,24 @@
 import { api, cloneTemplate, loadTemplates, runAction, shell } from '../lib.js';
 
-export async function items(version) {
-    const [templates, itemData, banks] = await Promise.all([
+export async function items(version, previousForm = null) {
+    const [templates, itemData, banks, cardCompanies] = await Promise.all([
         loadTemplates('items'),
         api('/api/items'),
         api('/api/bank-templates'),
+        api('/api/card-company-templates'),
     ]);
     const page = cloneTemplate(templates);
     for (const { id, endpoint, data, label } of [
         { id: 'item-add', endpoint: '/api/items', data: itemData.items, label: '품목' },
         { id: 'bank-template-add', endpoint: '/api/bank-templates', data: banks.templates, label: '금융기관' },
+        { id: 'card-company-template-add', endpoint: '/api/card-company-templates', data: cardCompanies.templates, label: '카드사' },
     ]) {
         const form = page.querySelector(`#${id}`);
         form.onsubmit = (event) => {
             event.preventDefault();
             runAction(async () => {
                 await api(endpoint, { method: 'POST', body: JSON.stringify({ title: new FormData(form).get('title') }) });
-                await items(version);
+                await items(version, form);
             });
         };
         const body = form.parentElement.querySelector('tbody');
@@ -30,7 +32,8 @@ export async function items(version) {
             const save = row.querySelector('.template-save');
             save.dataset.id = template.id;
             save.onclick = () => runAction(async () => {
-                await api(endpoint, {
+                const updateEndpoint = id === 'item-add' ? endpoint : `${endpoint}?id=${template.id}`;
+                await api(updateEndpoint, {
                     method: 'PUT',
                     body: JSON.stringify({ id: Number(template.id), title: input.value }),
                 });
@@ -47,5 +50,8 @@ export async function items(version) {
             body.append(row);
         }
     }
-    shell('템플릿관리', page, version);
+    const focusInput = previousForm?.contains(document.activeElement)
+        ? page.querySelector(`#${previousForm.id} input[name="title"]`)
+        : null;
+    if (shell('템플릿관리', page, version)) focusInput?.focus();
 }
