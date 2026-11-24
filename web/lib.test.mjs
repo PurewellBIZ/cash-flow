@@ -3,6 +3,71 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+test('entry Enter navigation respects composition, autocomplete, and native controls', async () => {
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source);
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }));
+    await module.evaluate();
+    let handler;
+    let focused = '';
+    let opens = 0;
+    const control = (name, kind, visible = true, disabled = false) => ({
+        tabIndex: 0,
+        matches(selector) {
+            if (selector === ':disabled') return disabled;
+            if (selector === '.category-picker-trigger') return kind === 'category';
+            return kind === 'input';
+        },
+        getClientRects() { return visible ? [1] : []; },
+        focus() { focused = name; },
+    });
+    const date = control('date', 'input');
+    const hidden = control('hidden', 'input', false);
+    const item = control('item', 'input');
+    const category = control('category', 'category');
+    const disabled = control('disabled', 'input', true, true);
+    const amount = control('amount', 'input');
+    const memo = control('memo', 'textarea');
+    const save = control('save', 'button');
+    const code = { value: '' };
+    const form = {
+        elements: { namedItem: () => code },
+        querySelectorAll: () => [date, hidden, item, category, disabled, amount, memo, save],
+        addEventListener: (_, listener) => { handler = listener; },
+    };
+    module.namespace.attachEnterNavigation(form, { open() { opens++; } });
+    const press = (target, properties = {}) => {
+        const event = {
+            key: 'Enter', target, defaultPrevented: false,
+            preventDefault() { this.defaultPrevented = true; },
+            ...properties,
+        };
+        handler(event);
+        return event.defaultPrevented;
+    };
+
+    assert.equal(press(date), true);
+    assert.equal(focused, 'item');
+    for (const properties of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }, { ctrlKey: true }]) {
+        focused = '';
+        press(item, properties);
+        assert.equal(focused, '');
+    }
+    assert.equal(press(item), true);
+    assert.equal(focused, 'category');
+    assert.equal(opens, 1);
+    assert.equal(press(category), false);
+    code.value = '11';
+    assert.equal(press(category), true);
+    assert.equal(focused, 'amount');
+    assert.equal(press(amount), true);
+    assert.equal(focused, 'memo');
+    assert.equal(press(memo), false);
+    assert.equal(press(save), false);
+});
+
 test('font sizes apply the selected scale and reject invalid settings', async () => {
     const properties = {};
     const context = createContext({ document: { documentElement: { style: {

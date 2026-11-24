@@ -21,10 +21,11 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
     const version = beginNavigation();
     if (version === null) return;
     try {
-        if (page === 'ledger') return await ledger(version);
+        const focus = { active: document.activeElement };
+        if (page === 'ledger') return await ledger(version, null, focus);
         if (page === 'search') return await search(version);
-        if (page === 'accounts') return await accounts(version, selectedId);
-        if (page === 'cards') return await cards(version, selectedId, !selectedMonth);
+        if (page === 'accounts') return await accounts(version, selectedId, focus);
+        if (page === 'cards') return await cards(version, selectedId, !selectedMonth, focus);
         if (page === 'card-payment') return await cardPayment(version, selectedId, selectedMonth, paymentPreview, paymentIds);
         if (page === 'accounts-manage') return await paymentMethodManager(version, 'accounts', selectedId);
         if (page === 'cards-manage') return await paymentMethodManager(version, 'cards', selectedId);
@@ -40,7 +41,16 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
 
 window.go = go;
 
-export function saveActiveInput() {
+function shortcutSubmit(button, shortcut, submit) {
+    if (shortcut) button.dataset.shortcutSave = 'true';
+    try {
+        submit();
+    } finally {
+        delete button.dataset.shortcutSave;
+    }
+}
+
+export function saveActiveInput(shortcut = false) {
     const active = document.activeElement;
 
     const rowButton = active.closest('tr')?.querySelector('.template-save, .item-save, .cat-save');
@@ -53,7 +63,7 @@ export function saveActiveInput() {
         /저장/.test(active.textContent) &&
         !active.disabled &&
         active.getClientRects().length) {
-        active.click();
+        shortcutSubmit(active, shortcut, () => active.click());
         return;
     }
 
@@ -68,7 +78,7 @@ export function saveActiveInput() {
     if (form) {
         const saveButton = form.querySelector('.go, .group-submit');
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
-            form.requestSubmit(saveButton);
+            shortcutSubmit(saveButton, shortcut, () => form.requestSubmit(saveButton));
             return;
         }
         if (form.id === 'item-add' || form.id === 'cat-add') {
@@ -81,7 +91,7 @@ export function saveActiveInput() {
     if (paymentMethodForm) {
         const saveButton = paymentMethodForm.querySelector('.go');
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
-            paymentMethodForm.requestSubmit(saveButton);
+            shortcutSubmit(saveButton, shortcut, () => paymentMethodForm.requestSubmit(saveButton));
         }
         return;
     }
@@ -90,7 +100,7 @@ export function saveActiveInput() {
         const entryForm = document.querySelector('#ledger-form, #account-entry-form, #card-charge-form');
         const saveButton = entryForm?.querySelector('.go');
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
-            entryForm.requestSubmit(saveButton);
+            shortcutSubmit(saveButton, shortcut, () => entryForm.requestSubmit(saveButton));
         }
         return;
     }
@@ -99,7 +109,7 @@ export function saveActiveInput() {
         const entryForm = document.querySelector('#ledger-form, #account-entry-form, #card-charge-form');
         const saveButton = entryForm?.querySelector('.go');
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
-            entryForm.requestSubmit(saveButton);
+            shortcutSubmit(saveButton, shortcut, () => entryForm.requestSubmit(saveButton));
         }
     }
 }
@@ -124,7 +134,7 @@ document.addEventListener('keydown', (event) => {
         runAction(() => openCalculator(trigger));
     } else if (event.key === 'F12') {
         event.preventDefault();
-        saveActiveInput();
+        saveActiveInput(true);
     }
 });
 

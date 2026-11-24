@@ -1,4 +1,4 @@
-import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
+import { api, attachEnterNavigation, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
 import { attachAmountInput } from '../components/amount-input.js';
@@ -37,7 +37,7 @@ function updateAmountLabel(form, amountInput, warning) {
     form.querySelector('#amount-warning').hidden = !warning;
 }
 
-export async function ledger(version, previousGrid = null) {
+export async function ledger(version, previousGrid = null, focusRequest = null) {
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, data, categories, items] = await Promise.all([
             loadTemplates('ledger'),
@@ -65,11 +65,12 @@ export async function ledger(version, previousGrid = null) {
                 runAction(() => ledger(version));
             },
         });
-        attachItemAutocomplete(page, itemTemplates, {
+        const itemInput = attachItemAutocomplete(page, itemTemplates, {
             value: edit?.title || '',
             required: true,
             onChange: (value) => { form.elements.namedItem('title').value = value; },
-        }).setTemplates(items.items);
+        });
+        itemInput.setTemplates(items.items);
         form.querySelector('#id-field').hidden = !edit;
         form.elements.namedItem('id').value = edit?.id || '';
         form.elements.namedItem('date').value = edit?.date || today();
@@ -86,10 +87,11 @@ export async function ledger(version, previousGrid = null) {
                 updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && state.amountChanged));
             },
         });
-        attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, edit?.category_code || '', (code) => {
+        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, edit?.category_code || '', (code) => {
             if (edit) state.amountChanged = state.amountChanged || edit.category_code !== code;
             updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && state.amountChanged));
         }, { openOnTab: true });
+        attachEnterNavigation(form, categoryPicker);
         updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && amountChanged));
 
         const body = page.querySelector('tbody');
@@ -145,7 +147,8 @@ export async function ledger(version, previousGrid = null) {
 
         form.onsubmit = (event) => {
             event.preventDefault();
-            runAction(() => saveLedger(form, version, amounts.originalAmounts));
+            const focus = event.submitter?.dataset.shortcutSave ? { form, active: document.activeElement } : null;
+            runAction(() => saveLedger(form, version, amounts.originalAmounts, focus));
         };
         form.querySelector('#cancel').onclick = () => {
             resetEdit();
@@ -157,10 +160,15 @@ export async function ledger(version, previousGrid = null) {
             windowX: window.scrollX,
             windowY: window.scrollY,
         };
-        if (shell('가계부', page, version, true) && scroll) {
-            grid.scrollTop = scroll.top;
-            grid.scrollLeft = scroll.left;
-            window.scrollTo(scroll.windowX, scroll.windowY);
+        const restoreFocus = focusRequest && (!focusRequest.form || focusRequest.form.isConnected) &&
+            document.activeElement === focusRequest.active;
+        if (shell('가계부', page, version, true)) {
+            if (scroll) {
+                grid.scrollTop = scroll.top;
+                grid.scrollLeft = scroll.left;
+                window.scrollTo(scroll.windowX, scroll.windowY);
+            }
+            if (restoreFocus) itemInput.input.focus();
         }
     } catch (error) {
         showError(error, version, '가계부');
@@ -172,7 +180,7 @@ function resetEdit() {
     state.amountChanged = false;
 }
 
-async function saveLedger(form, version, originalAmounts) {
+async function saveLedger(form, version, originalAmounts, focusRequest) {
     const edit = state.edit;
     const data = new FormData(form);
     const code = requireCategory(form);
@@ -191,5 +199,5 @@ async function saveLedger(form, version, originalAmounts) {
         }),
     });
     resetEdit();
-    await ledger(version);
+    await ledger(version, null, focusRequest);
 }

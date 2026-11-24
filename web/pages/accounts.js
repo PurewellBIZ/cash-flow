@@ -1,4 +1,4 @@
-import { api, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
+import { api, attachEnterNavigation, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
@@ -24,7 +24,7 @@ const amountFromRow = (row) => {
     };
 };
 
-export async function accounts(version, requestedId = '') {
+export async function accounts(version, requestedId = '', focusRequest = null) {
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, categories, items, ledgerData] = await Promise.all([
             loadTemplates('accounts'),
@@ -85,6 +85,7 @@ export async function accounts(version, requestedId = '') {
             if (edit && (edit.category_code || '') !== code) amounts.changed = true;
             amountInput.setLabel(code ? (isDeposit(code) ? '입금액' : '출금액') : '금액');
         }, { openOnTab: true });
+        attachEnterNavigation(form, categoryPicker);
 
         const reset = () => {
             edit = null;
@@ -145,6 +146,7 @@ export async function accounts(version, requestedId = '') {
         form.onsubmit = (event) => {
             event.preventDefault();
             if (!selectedId) return;
+            const focus = event.submitter?.dataset.shortcutSave ? { form, active: document.activeElement } : null;
             runAction(async () => {
                 const values = new FormData(form);
                 const code = requireCategory(form);
@@ -161,7 +163,7 @@ export async function accounts(version, requestedId = '') {
                     method: edit ? 'PUT' : 'POST',
                     body: JSON.stringify(body),
                 });
-                await accounts(version, selectedId);
+                await accounts(version, selectedId, focus);
             });
         };
         form.querySelector('#account-entry-cancel').onclick = reset;
@@ -182,7 +184,9 @@ export async function accounts(version, requestedId = '') {
             ownerId: selectedId,
             onUpdated: () => accounts(version, selectedId),
         });
-        shell('통장', page, version, true);
+        const restoreFocus = focusRequest && (!focusRequest.form || focusRequest.form.isConnected) &&
+            document.activeElement === focusRequest.active;
+        if (shell('통장', page, version, true) && restoreFocus) itemInput.input.focus();
     } catch (error) {
         showError(error, version, '통장');
     }

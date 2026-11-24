@@ -22,6 +22,26 @@ export const shortDate = (value) => {
     const text = String(value ?? '');
     return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text.slice(2) : text;
 };
+
+export function attachEnterNavigation(form, categoryPicker) {
+    form.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+            event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        const target = event.target;
+        const category = target.matches('.category-picker-trigger');
+        if (!target.matches('input:not([type="hidden"])') && !category) return;
+        if (category && !form.elements.namedItem('category_code').value) return;
+        event.preventDefault();
+        const focusable = [...form.querySelectorAll('input:not([type="hidden"]), select, textarea, button, [tabindex]')]
+            .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length);
+        const index = focusable.indexOf(target);
+        const next = index < 0 ? null : focusable[index + 1];
+        if (!next) return;
+        next.focus();
+        if (next.matches('.category-picker-trigger')) categoryPicker.open();
+    });
+}
+
 export async function api(url, options) {
     const response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
     const text = await response.text();
@@ -87,7 +107,7 @@ export function shell(title, body, version, shortcuts = false) {
         heading.setAttribute('aria-label', title);
         const actions = document.createElement('span');
         actions.className = 'page-shortcuts';
-        for (const [label, page] of [['가계부', 'ledger'], ['통장', 'accounts'], ['카드', 'cards']]) {
+        for (const [label, page] of [['가계부 (F1)', 'ledger'], ['통장 (F2)', 'accounts'], ['카드 (F3)', 'cards']]) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = label;
@@ -96,7 +116,7 @@ export function shell(title, body, version, shortcuts = false) {
         }
         const calculator = document.createElement('button');
         calculator.type = 'button';
-        calculator.textContent = '계산기';
+        calculator.textContent = '계산기 (F9)';
         calculator.onclick = () => runAction(async () => {
             calculator.disabled = true;
             try {

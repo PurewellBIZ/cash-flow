@@ -690,7 +690,7 @@ pub(super) async fn create_account_entry(
     }
     match db.execute(
         "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,?,?,?)",
-        params![id, input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo],
+        params![id, input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo.as_deref().map(str::trim)],
     ) {
         Ok(_) => Json(json!({"id": db.last_insert_rowid()})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),

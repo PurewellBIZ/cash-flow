@@ -783,6 +783,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn new_transactions_trim_title_and_memo() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch("INSERT INTO accounts(id) VALUES(7); INSERT INTO cards(id) VALUES(8);")
+            .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+
+        tokio::task::spawn_blocking(move || {
+            request(address, "POST", "/api/ledger",
+                r#"{"date":"2026-01-01","title":"  품목 이름  ","expense":"10","memo":"  첫 줄\n둘째 줄  "}"#);
+            request(address, "POST", "/api/accounts/7",
+                r#"{"date":"2026-01-01","title":"  품목 이름  ","withdrawal":"10","memo":"  첫 줄\n둘째 줄  "}"#);
+            request(address, "POST", "/api/cards/8/charges",
+                r#"{"used_date":"2026-01-01","pay_date":"2026-02-01","title":"  품목 이름  ","amount":"10","fee":"0","installments":"0","paid":false,"memo":"  첫 줄\n둘째 줄  ","save_to_ledger":true}"#);
+        })
+        .await
+        .unwrap();
+        let db = db.lock().unwrap();
+        for (table, count) in [("ledger", 2), ("account_entries", 1), ("card_charges", 1)] {
+            let mut statement = db
+                .prepare(&format!("SELECT title,memo FROM {table}"))
+                .unwrap();
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(rows.len(), count);
+            for row in rows {
+                assert_eq!(row, ("품목 이름".to_string(), "첫 줄\n둘째 줄".to_string()));
+            }
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn exit_confirmation_can_be_saved_and_validated() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();

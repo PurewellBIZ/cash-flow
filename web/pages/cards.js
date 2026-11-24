@@ -1,4 +1,4 @@
-import { api, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
+import { api, attachEnterNavigation, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
@@ -21,7 +21,7 @@ let payMonth = today().slice(0, 7);
 let currentPage = 1;
 let cardsRequest = 0;
 
-export async function cards(version, requestedId = '', resetMonth = true) {
+export async function cards(version, requestedId = '', resetMonth = true, focusRequest = null) {
     const request = ++cardsRequest;
     try {
         const [templates, modalTemplates, amountTemplates, itemTemplates, categoryTemplates, cardsData, categories, items] = await Promise.all([
@@ -50,7 +50,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         if (request !== cardsRequest) return;
         if (paidFilter !== '0' && currentPage > 1 && result.rows.length === 0) {
             currentPage -= 1;
-            return await cards(version, cardId, false);
+            return await cards(version, cardId, false, focusRequest);
         }
         const select = page.querySelector('#card-select');
         const form = page.querySelector('#card-charge-form');
@@ -149,6 +149,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         });
         const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {},
             { openOnTab: true, isSelectable: (category) => !String(category.code).startsWith('0') });
+        attachEnterNavigation(form, categoryPicker);
 
         const setPayDate = () => {
             if (!payDateManual && selectedCard) {
@@ -270,6 +271,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
             event.preventDefault();
             const submit = form.querySelector('.go');
             if (submit.disabled) return;
+            const focus = event.submitter?.dataset.shortcutSave ? { form, active: document.activeElement } : null;
             runAction(async () => {
                 submit.disabled = true;
                 let saved = false;
@@ -290,7 +292,7 @@ export async function cards(version, requestedId = '', resetMonth = true) {
                     const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
                     saved = true;
                     if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했습니다.`);
-                    await cards(version, cardId, false);
+                    await cards(version, cardId, false, focus);
                 } finally {
                     submit.disabled = saved;
                 }
@@ -298,7 +300,9 @@ export async function cards(version, requestedId = '', resetMonth = true) {
         };
         form.querySelector('#card-charge-cancel').onclick = reset;
         reset();
-        if (request === cardsRequest) shell('카드', page, version, true);
+        const restoreFocus = focusRequest && (!focusRequest.form || focusRequest.form.isConnected) &&
+            document.activeElement === focusRequest.active;
+        if (request === cardsRequest && shell('카드', page, version, true) && restoreFocus) itemInput.input.focus();
     } catch (error) {
         if (request === cardsRequest) showError(error, version, '카드');
     }

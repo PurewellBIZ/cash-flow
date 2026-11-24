@@ -670,7 +670,7 @@ pub(super) async fn create(
         let installment_group_id = group_id;
         if let Err(e) = transaction.execute(
             "INSERT INTO card_charges(card_id,used_date,title,amount,fee,installments,paid,pay_date,memo,installment_group_id,installment_number,category_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            params![id, input.used_date, input.title.trim(), amount, fee, installments, paid as i64, pay_date, input.memo.as_deref(), installment_group_id, (installments > 0).then_some(installment_number), input.category_code.as_deref().filter(|code| !code.is_empty())],
+            params![id, input.used_date, input.title.trim(), amount, fee, installments, paid as i64, pay_date, input.memo.as_deref().map(str::trim), installment_group_id, (installments > 0).then_some(installment_number), input.category_code.as_deref().filter(|code| !code.is_empty())],
         ) { return error(e.to_string(), StatusCode::BAD_REQUEST); }
         if group_id.is_none() && installments > 0 {
             group_id = Some(transaction.last_insert_rowid());
@@ -693,7 +693,7 @@ pub(super) async fn create(
                     .category_code
                     .as_deref()
                     .filter(|code| !code.is_empty()),
-                input.memo.as_deref(),
+                input.memo.as_deref().map(str::trim),
             ],
         ) {
             return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);

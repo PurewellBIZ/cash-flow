@@ -67,6 +67,7 @@ async function setup(rows = []) {
                     };
                     return page;
                 },
+                attachEnterNavigation() {},
                 loadTemplates: async () => ({}), money: String,
                 runAction: (fn) => { action = fn(); return action; },
                 shell() {}, shortDate: (date) => date || '', showError: (error) => { throw error; },

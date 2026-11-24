@@ -153,7 +153,7 @@ pub(super) async fn create_ledger(
             input.income,
             input.expense,
             input.category_code,
-            input.memo
+            input.memo.as_deref().map(str::trim)
         ],
     ) {
         Ok(_) => Json(json!({"id": db.last_insert_rowid()})).into_response(),
