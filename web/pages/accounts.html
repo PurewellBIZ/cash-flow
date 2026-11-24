@@ -24,14 +24,7 @@
                     <button type="button" class="category-picker-trigger" id="category-picker-trigger">분류 선택</button>
                 </label>
                 <div id="amount-input"></div>
-                <fieldset class="account-entry-direction">
-                    <legend>입출금 구분</legend>
-                    <div>
-                        <label class="account-entry-deposit"><input type="radio" name="direction" value="deposit" checked> 입금</label>
-                        <label class="account-entry-withdrawal"><input type="radio" name="direction" value="withdrawal"> 출금</label>
-                    </div>
-                </fieldset>
-                <small id="account-entry-warning" hidden>기존 거래에는 입금과 출금이 모두 있습니다. 금액이나 구분을 바꾸지 않으면 둘 다 유지됩니다.</small>
+                <small id="account-entry-warning" hidden>기존 입출금이 계정과목과 일치하지 않습니다. 금액이나 계정과목을 바꾸지 않으면 기존 금액이 유지됩니다.</small>
                 <label>메모<textarea name="memo" rows="2"></textarea></label>
                 <button type="button" class="cancel-edit" id="account-entry-cancel" hidden>새 거래 입력</button>
                 <button class="go"></button>

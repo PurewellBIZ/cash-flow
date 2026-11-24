@@ -15,7 +15,7 @@ pub(super) struct LedgerQuery {
     from: String,
 }
 
-fn deserialize_i64_or_string<'de, D>(deserializer: D) -> Result<i64, D::Error>
+pub(super) fn deserialize_i64_or_string<'de, D>(deserializer: D) -> Result<i64, D::Error>
 where
     D: Deserializer<'de>,
 {

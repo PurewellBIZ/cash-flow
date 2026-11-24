@@ -11,13 +11,16 @@ const today = () => {
     return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
 };
 
+const isDeposit = (code) => String(code || '').startsWith('0');
+
 const amountFromRow = (row) => {
     const deposit = String(row.deposit ?? 0);
     const withdrawal = String(row.withdrawal ?? 0);
+    const matching = isDeposit(row.category_code) ? deposit : withdrawal;
+    const other = isDeposit(row.category_code) ? withdrawal : deposit;
     return {
-        amount: BigInt(deposit) === 0n && BigInt(withdrawal) !== 0n ? withdrawal : deposit,
-        direction: BigInt(deposit) === 0n && BigInt(withdrawal) !== 0n ? 'withdrawal' : 'deposit',
-        originalAmounts: BigInt(deposit) !== 0n && BigInt(withdrawal) !== 0n ? { deposit, withdrawal } : null,
+        amount: BigInt(matching) === 0n && BigInt(other) !== 0n ? other : matching,
+        originalAmounts: BigInt(other) !== 0n ? { deposit, withdrawal } : null,
     };
 };
 
@@ -64,7 +67,7 @@ export async function accounts(version, requestedId = '') {
         page.querySelector('.payment-method-trigger').onclick = () => window.go('accounts-manage', selectedId);
 
         let edit = null;
-        let amounts = { amount: '', direction: 'deposit', originalAmounts: null, changed: false };
+        let amounts = { amount: '', originalAmounts: null, changed: false };
         const itemInput = attachItemAutocomplete(page, itemTemplates, {
             required: true,
             onChange: (value) => { form.elements.namedItem('title').value = value; },
@@ -78,11 +81,14 @@ export async function accounts(version, requestedId = '') {
                 amounts.changed = true;
             },
         });
-        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', () => {}, { openOnTab: true });
+        const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', (code) => {
+            if (edit && (edit.category_code || '') !== code) amounts.changed = true;
+            amountInput.setLabel(code ? (isDeposit(code) ? '입금액' : '출금액') : '금액');
+        }, { openOnTab: true });
 
         const reset = () => {
             edit = null;
-            amounts = { amount: '', direction: 'deposit', originalAmounts: null, changed: false };
+            amounts = { amount: '', originalAmounts: null, changed: false };
             form.reset();
             form.elements.namedItem('date').value = today();
             form.querySelector('#account-entry-id-field').hidden = true;
@@ -103,7 +109,6 @@ export async function accounts(version, requestedId = '') {
             form.querySelector('#account-entry-id-field').hidden = false;
             form.querySelector('#account-entry-cancel').hidden = false;
             form.querySelector('.go').textContent = '수정하기 (F12)';
-            form.querySelector(`input[name="direction"][value="${amounts.direction}"]`).checked = true;
             itemInput.setValue(row.title || '');
             amountInput.setValue(amounts.amount);
             categoryPicker.setValue(row.category_code || '');
@@ -137,25 +142,19 @@ export async function accounts(version, requestedId = '') {
                 rowsBody.append(element);
             }
         };
-        form.querySelectorAll('input[name="direction"]').forEach((input) => {
-            input.onchange = () => {
-                amounts.changed = true;
-                amountInput.setLabel(input.value === 'deposit' ? '입금액' : '출금액');
-            };
-        });
         form.onsubmit = (event) => {
             event.preventDefault();
             if (!selectedId) return;
             runAction(async () => {
                 const values = new FormData(form);
-                const direction = values.get('direction');
+                const code = requireCategory(form);
                 const amount = values.get('amount').replace(/,/g, '');
                 const body = {
                     date: values.get('date'),
                     title: values.get('title'),
-                    deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : direction === 'deposit' ? amount : '0',
-                    withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : direction === 'withdrawal' ? amount : '0',
-                    category_code: requireCategory(form),
+                    deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : isDeposit(code) ? amount : '0',
+                    withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : isDeposit(code) ? '0' : amount,
+                    category_code: code,
                     memo: values.get('memo'),
                 };
                 await api(edit ? `/api/accounts/${selectedId}/entries/${edit.id}` : `/api/accounts/${selectedId}`, {

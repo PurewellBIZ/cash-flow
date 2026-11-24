@@ -44,9 +44,9 @@ pub(super) struct PaymentMethodInput {
 pub(super) struct AccountEntryInput {
     date: String,
     title: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::ledger::deserialize_i64_or_string")]
     deposit: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::ledger::deserialize_i64_or_string")]
     withdrawal: i64,
     #[serde(default)]
     category_code: Option<String>,
@@ -737,6 +737,26 @@ pub(super) async fn delete_account_entry(
         Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn account_entry_accepts_string_amounts() {
+        let input: AccountEntryInput = serde_json::from_value(json!({
+            "date": "2026-11-23",
+            "title": "삼성화재",
+            "deposit": "40180",
+            "withdrawal": "0"
+        }))
+        .unwrap();
+
+        assert_eq!(input.deposit, 40180);
+        assert_eq!(input.withdrawal, 0);
     }
 }
 

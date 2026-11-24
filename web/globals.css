@@ -535,38 +535,6 @@ input[type=checkbox] {
     width: auto
 }
 
-.account-entry-direction {
-    margin: 6px 0 2px;
-    padding: 0;
-    border: 0
-}
-
-.account-entry-direction > div {
-    display: flex;
-    gap: 16px
-}
-
-.box .account-entry-direction label {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin: 2px 0
-}
-
-.account-entry-direction input {
-    width: auto;
-    color: inherit;
-    accent-color: currentColor
-}
-
-.account-entry-deposit {
-    color: #1558b0
-}
-
-.account-entry-withdrawal {
-    color: #b00020
-}
-
 .amount-input-actions {
     display: flex;
     gap: 4px;
