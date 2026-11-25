@@ -65,6 +65,39 @@ test('F12 marks only its synchronous submit, including button and row shortcuts'
     assert.equal(button.dataset.shortcutSave, undefined);
 });
 
+test('F8 opens the account transfer only outside a modal', async () => {
+    let keydown;
+    let clicks = 0;
+    let trigger = { click() { clicks++; } };
+    const document = {
+        addEventListener(_, handler) { keydown = handler; },
+        querySelector(selector) { return selector === '#account-transfer-trigger' ? trigger : {}; },
+    };
+    const context = createContext({ document, window: {} });
+    const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            this.setExport(name, name === 'api' ? () => new Promise(() => {}) : () => {});
+        }
+    }, { context }));
+    await module.evaluate();
+    const press = (modal = false) => {
+        const event = {
+            key: 'F8', target: { closest() { return modal; } },
+            preventDefault() { this.defaultPrevented = true; },
+        };
+        keydown(event);
+        return event.defaultPrevented;
+    };
+    assert.equal(press(), true);
+    assert.equal(clicks, 1);
+    assert.equal(press(true), undefined);
+    trigger = null;
+    assert.equal(press(), undefined);
+    assert.equal(clicks, 1);
+});
+
 test('opening transaction pages requests focus for the current navigation', async () => {
     const active = {};
     const calls = [];

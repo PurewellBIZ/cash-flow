@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
-async function setup(rows = []) {
+async function setup(rows = [], fetchAccount = null) {
     let page;
+    let displayed;
     let action;
     let selection;
     const calls = [];
@@ -27,6 +28,7 @@ async function setup(rows = []) {
                         return {};
                     }
                     if (url === '/api/accounts') return [{ id: 1, balance: '0' }];
+                    if (fetchAccount && url.startsWith('/api/accounts/')) return fetchAccount(url);
                     if (url.startsWith('/api/accounts/1?')) return { rows };
                     if (url === '/api/categories') return [];
                     if (url === '/api/items') return { items: [] };
@@ -67,10 +69,10 @@ async function setup(rows = []) {
                     };
                     return page;
                 },
-                attachEnterNavigation() {},
+                attachEnterNavigation() {}, attachSelectWheel() {},
                 loadTemplates: async () => ({}), money: String,
                 runAction: (fn) => { action = fn(); return action; },
-                shell() {}, shortDate: (date) => date || '', showError: (error) => { throw error; },
+                shell(_, nextPage) { displayed = nextPage; }, shortDate: (date) => date || '', showError: (error) => { throw error; },
                 state: { from: '2026-01-01' },
             },
             '../components/amount-input.js': {
@@ -104,6 +106,7 @@ async function setup(rows = []) {
             },
             '../components/date-picker.js': { attachDatePicker() {} },
             '../components/row-selection.js': { attachRowSelection: (_, options) => { selection = options; } },
+            '../components/modal.js': { createModal() {} },
         }[specifier];
         return new SyntheticModule(Object.keys(exports), function () {
             for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
@@ -113,7 +116,9 @@ async function setup(rows = []) {
     await module.namespace.accounts(1);
     return {
         get page() { return page; },
+        get displayed() { return displayed; },
         calls,
+        open(id) { return module.namespace.accounts(1, id); },
         select(row) { selection.onSingleSelect({ dataset: { id: String(row.id) } }); },
         async save() {
             page.form.onsubmit({ preventDefault() {} });
@@ -122,6 +127,37 @@ async function setup(rows = []) {
         },
     };
 }
+
+test('older account responses and errors cannot replace the latest selection', async () => {
+    const pending = new Map();
+    const app = await setup([], (url) => {
+        if (url.startsWith('/api/accounts/1?')) return { rows: [] };
+        return new Promise((resolve, reject) => pending.set(url.split('/')[3].split('?')[0], { resolve, reject }));
+    });
+    const older = app.open('2');
+    await new Promise((resolve) => setImmediate(resolve));
+    const newer = app.open('3');
+    await new Promise((resolve) => setImmediate(resolve));
+    pending.get('3').resolve({ rows: [] });
+    await newer;
+    let latest = app.displayed;
+    pending.get('2').resolve({ rows: [] });
+    await older;
+    assert.equal(app.displayed, latest);
+    assert.equal(app.displayed.querySelector('#account-select').value, '3');
+
+    const failing = app.open('4');
+    await new Promise((resolve) => setImmediate(resolve));
+    const final = app.open('5');
+    await new Promise((resolve) => setImmediate(resolve));
+    pending.get('5').resolve({ rows: [] });
+    await final;
+    latest = app.displayed;
+    pending.get('4').reject(Error('obsolete request'));
+    await failing;
+    assert.equal(app.displayed, latest);
+    assert.equal(app.displayed.querySelector('#account-select').value, '5');
+});
 
 test('category determines the deposit or withdrawal on new entries', async () => {
     for (const [code, deposit, withdrawal, label] of [

@@ -227,6 +227,40 @@ fn reset_card_tables_for_import(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("../schema.sql"))
 }
 
+fn normalize_templates(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    for table in ["item_templates", "bank_templates", "card_company_templates"] {
+        let mut rows = {
+            let mut statement = tx.prepare(&format!("SELECT id,title FROM {table} ORDER BY id"))?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        rows.sort_by_key(|(id, title)| (title != title.trim(), *id));
+        let mut seen = HashSet::new();
+        let mut retained = Vec::new();
+        for (id, title) in rows {
+            let trimmed = title.trim().to_owned();
+            if seen.insert(trimmed.clone()) {
+                if trimmed != title {
+                    retained.push((id, trimmed));
+                }
+            } else {
+                tx.execute(&format!("DELETE FROM {table} WHERE id=?"), [id])?;
+            }
+        }
+        for (id, title) in retained {
+            tx.execute(
+                &format!("UPDATE {table} SET title=? WHERE id=?"),
+                params![title, id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn legacy_card_account(value: &str, account_ids: &HashSet<i64>) -> Result<Option<i64>, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -480,6 +514,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
     let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
     let tx = db.transaction()?;
     reset_card_tables_for_import(&tx)?;
+    normalize_templates(&tx)?;
     seed_default_templates(&tx, true, true)?;
     for table in [
         "card_charges",
@@ -489,11 +524,13 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         "ledger",
         "categories",
         "category_groups",
-        "item_templates",
     ] {
         tx.execute(&format!("DELETE FROM {table}"), [])?;
     }
-    tx.execute("DELETE FROM sqlite_sequence WHERE name IN ('ledger','account_entries','card_charges','item_templates')", [])?;
+    tx.execute(
+        "DELETE FROM sqlite_sequence WHERE name IN ('ledger','account_entries','card_charges')",
+        [],
+    )?;
     for (code, name) in groups {
         tx.execute(
             "INSERT INTO category_groups(code,name) VALUES (?,?)",
@@ -642,6 +679,50 @@ mod tests {
     }
 
     #[test]
+    fn import_template_normalization_preserves_names_and_skips_duplicates(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch(
+            "INSERT INTO item_templates(id,title) VALUES(1,' item '),(2,'item'),(3,' other ');
+             INSERT INTO bank_templates(id,title) VALUES(1,' KB국민은행 ');
+             INSERT INTO card_company_templates(id,title) VALUES(1,' 신한카드 '),(2,'신한카드');",
+        )?;
+        db.execute(
+            "INSERT INTO item_templates(id,title) VALUES(4,?)",
+            ["\u{3000}한글\t"],
+        )?;
+        for _ in 0..2 {
+            let tx = db.transaction()?;
+            normalize_templates(&tx)?;
+            seed_default_templates(&tx, true, true)?;
+            tx.commit()?;
+        }
+        let items = db
+            .prepare("SELECT id,title FROM item_templates ORDER BY id")?
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        assert_eq!(
+            items,
+            vec![(2, "item".into()), (3, "other".into()), (4, "한글".into())]
+        );
+        for (table, name, id) in [
+            ("bank_templates", "KB국민은행", 1),
+            ("card_company_templates", "신한카드", 2),
+        ] {
+            let (count, actual_id): (i64, i64) = db.query_row(
+                &format!("SELECT COUNT(*),MIN(id) FROM {table} WHERE title=?"),
+                [name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!((count, actual_id), (1, id));
+        }
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires the example MDB files"]
     fn imports_example_databases() -> Result<(), Box<dyn std::error::Error>> {
         let folder = FsPath::new(env!("CARGO_MANIFEST_DIR")).join("example");
@@ -649,8 +730,9 @@ mod tests {
         connection.execute_batch(include_str!("../schema.sql"))?;
         use_old_card_tables(&connection)?;
         connection.execute_batch(
-            "INSERT INTO bank_templates(title) VALUES('preserved template'),('KB국민은행');
-             INSERT INTO card_company_templates(title) VALUES('preserved card template'),('신한카드');
+            "INSERT INTO item_templates(title) VALUES(' preserved item '),('preserved item');
+             INSERT INTO bank_templates(title) VALUES('preserved template'),(' KB국민은행 ');
+             INSERT INTO card_company_templates(title) VALUES('preserved card template'),(' 신한카드 ');
              UPDATE settings SET setting_value='10' WHERE setting_key='settle_day';
              UPDATE settings SET setting_value='18' WHERE setting_key='font_size';
              INSERT INTO settings(setting_key,setting_value) VALUES('custom_setting','preserved');
@@ -671,6 +753,18 @@ mod tests {
                 connection.query_row("SELECT title FROM ledger", [], |row| row
                     .get::<_, String>(0))?,
                 "existing ledger"
+            );
+            assert_eq!(
+                connection.query_row("SELECT COUNT(*) FROM item_templates WHERE title IN (' preserved item ','preserved item')", [], |row| row.get::<_, i64>(0))?,
+                2
+            );
+            assert_eq!(
+                connection.query_row(
+                    "SELECT COUNT(*) FROM bank_templates WHERE title=' KB국민은행 '",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )?,
+                1
             );
             assert_eq!(
                 connection.query_row("SELECT COUNT(*) FROM bank_templates", [], |row| row
@@ -694,6 +788,19 @@ mod tests {
         import_legacy(&folder, &db)?;
 
         let connection = db.lock().map_err(|_| "database lock failed")?;
+        assert_eq!(
+            connection.query_row(
+                "SELECT COUNT(*) FROM item_templates WHERE title='preserved item'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            1
+        );
+        assert_eq!(
+            connection.query_row("SELECT COUNT(*) FROM item_templates", [], |row| row
+                .get::<_, i64>(0))?,
+            1
+        );
         assert_eq!(
             connection.query_row(
                 "SELECT title FROM bank_templates WHERE title='preserved template'",

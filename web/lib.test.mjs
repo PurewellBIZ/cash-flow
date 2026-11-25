@@ -3,6 +3,50 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+test('wheel changes the hovered select once per event and stops at the ends', async () => {
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const context = createContext({ Event: class { constructor(type, options) { this.type = type; this.bubbles = options.bubbles; } } });
+    const module = new SourceTextModule(source, { context });
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }, { context }));
+    await module.evaluate();
+    let handler;
+    let changes = 0;
+    const select = {
+        selectedIndex: 1, options: [{}, {}, {}],
+        addEventListener(type, callback, options) {
+            assert.equal(type, 'wheel');
+            assert.equal(options.passive, false);
+            handler = callback;
+        },
+        dispatchEvent(event) {
+            assert.equal(event.type, 'change');
+            assert.equal(event.bubbles, true);
+            changes++;
+        },
+    };
+    module.namespace.attachSelectWheel(select);
+    const wheel = (deltaY, extra = {}) => {
+        const event = { deltaY, preventDefault() { this.prevented = true; }, ...extra };
+        handler(event);
+        return event.prevented;
+    };
+    assert.equal(wheel(120), true);
+    assert.equal(select.selectedIndex, 2);
+    assert.equal(changes, 1);
+    assert.equal(wheel(120), true);
+    assert.equal(changes, 1);
+    assert.equal(wheel(-30), true);
+    assert.equal(select.selectedIndex, 1);
+    assert.equal(changes, 2);
+    assert.equal(wheel(0), undefined);
+    assert.equal(wheel(-1, { ctrlKey: true }), undefined);
+    select.disabled = true;
+    assert.equal(wheel(-1), undefined);
+    assert.equal(changes, 2);
+});
+
 test('entry Enter navigation respects composition, autocomplete, and native controls', async () => {
     const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source);
@@ -66,6 +110,37 @@ test('entry Enter navigation respects composition, autocomplete, and native cont
     assert.equal(focused, 'memo');
     assert.equal(press(memo), false);
     assert.equal(press(save), false);
+});
+
+test('transfer Enter navigation advances select controls when enabled', async () => {
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source);
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }));
+    await module.evaluate();
+    let handler;
+    let focused = false;
+    const select = {
+        tabIndex: 0,
+        matches: (selector) => selector === 'select',
+        getClientRects: () => [1],
+    };
+    const next = {
+        tabIndex: 0,
+        matches: () => false,
+        getClientRects: () => [1],
+        focus: () => { focused = true; },
+    };
+    const form = {
+        addEventListener: (_, listener) => { handler = listener; },
+        querySelectorAll: () => [select, next],
+    };
+    module.namespace.attachEnterNavigation(form, null, { includeSelect: true });
+    const event = { key: 'Enter', target: select, preventDefault() { this.defaultPrevented = true; } };
+    handler(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(focused, true);
 });
 
 test('font sizes apply the selected scale and reject invalid settings', async () => {

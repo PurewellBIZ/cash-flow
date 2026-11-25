@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
-async function setup(data = {}) {
+async function setup(data = {}, { mutate = false } = {}) {
     const document = { activeElement: null };
     let displayed;
     let action;
@@ -24,13 +24,17 @@ async function setup(data = {}) {
                 contains(element) { return element === input || element === button; },
             };
         }
-        return { forms, querySelector(selector) {
+        const counts = Object.fromEntries(
+            ['item-template-count', 'bank-template-count', 'card-company-template-count'].map((id) => [id, {}]),
+        );
+        return { forms, counts, querySelector(selector) {
             const id = selector.split(' ')[0].slice(1);
-            return selector.includes(' ') ? forms[id].input : forms[id];
+            return counts[id] || (selector.includes(' ') ? forms[id].input : forms[id]);
         } };
     };
     const context = createContext({
         document,
+        confirm: () => true,
         FormData: class { constructor(form) { this.form = form; } get() { return this.form.input.value; } },
     });
     const source = await readFile(new URL('./items.js', import.meta.url), 'utf8');
@@ -38,12 +42,25 @@ async function setup(data = {}) {
     await module.link(() => new SyntheticModule(['api', 'cloneTemplate', 'loadTemplates', 'runAction', 'shell'], function () {
         this.setExport('api', async (url, options) => {
             if (options?.method === 'POST') {
-                calls.push([url, JSON.parse(options.body).title]);
+                const title = JSON.parse(options.body).title;
+                calls.push([url, title]);
                 await postGate;
+                if (mutate) {
+                    const key = url === '/api/items' ? 'items' : url === '/api/bank-templates' ? 'banks' : 'cardCompanies';
+                    (data[key] ??= []).push({ id: 100, title });
+                }
                 return {};
             }
             if (options?.method === 'PUT') {
                 calls.push([url, JSON.parse(options.body)]);
+                return {};
+            }
+            if (options?.method === 'DELETE') {
+                if (mutate) {
+                    const [endpoint, id] = url.split('?id=');
+                    const key = endpoint === '/api/items' ? 'items' : endpoint === '/api/bank-templates' ? 'banks' : 'cardCompanies';
+                    data[key] = data[key].filter((entry) => String(entry.id) !== id);
+                }
                 return {};
             }
             if (url === '/api/items') return { items: data.items ?? [] };
@@ -79,6 +96,27 @@ async function setup(data = {}) {
         set current(value) { current = value; },
     };
 }
+
+test('summary counts refresh after adding and deleting templates', async () => {
+    const app = await setup({
+        items: [{ id: 1, title: '품목' }, { id: 2, title: '품목2' }],
+        banks: [{ id: 3, title: '은행' }],
+        cardCompanies: [],
+    }, { mutate: true });
+    const summary = () => Object.values(app.page.counts).map((count) => count.textContent);
+    assert.deepEqual(summary(), ['품목: 2건', '금융기관: 1건', '카드사: 0건']);
+
+    const form = app.page.forms['card-company-template-add'];
+    form.input.value = '카드사';
+    form.onsubmit({ preventDefault() {} });
+    await app.action;
+    assert.deepEqual(summary(), ['품목: 2건', '금융기관: 1건', '카드사: 1건']);
+
+    const row = app.page.forms['item-add'].parentElement.rows[0];
+    row.querySelector('.template-delete').onclick();
+    await app.action;
+    assert.deepEqual(summary(), ['품목: 1건', '금융기관: 1건', '카드사: 1건']);
+});
 
 test('adding a template returns focus to its cleared input', async () => {
     const app = await setup();

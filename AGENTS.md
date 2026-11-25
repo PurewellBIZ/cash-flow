@@ -39,6 +39,12 @@ cargo build --release --target x86_64-pc-windows-msvc
 node --check .\web\app.js
 ```
 
+To verify legacy import against the example MDB files:
+
+```powershell
+cargo test --target x86_64-pc-windows-msvc imports_example_databases -- --ignored
+```
+
 The MSVC environment must be available when running Cargo. If it is not
 available in the current shell, run Cargo from a Visual Studio Developer
 PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
@@ -80,6 +86,9 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
   left; the shared group form on the right adds a group when none is selected
   and edits the selected group otherwise. `새 대분류` returns to add mode.
 - `web\pages\items.js`: item, financial-institution, and card-company template management.
+- The template management page keeps template sections equally tall with
+  independently scrollable lists, including empty states; its count summary
+  stays below all sections and refreshes after changes.
 - Bank and card-company templates are suggested in the corresponding management forms.
 - `web\pages\*.html`: embedded native HTML templates used by the page modules.
 - `web\components\category-picker.js` and
@@ -175,9 +184,11 @@ The current executable exposes API routes for:
 - Account and card management (`/api/accounts/manage`, `/api/cards/manage`)
 - Card charge scheduling and CRUD (`/api/cards/:id/charges`)
 
-The card list shares the ledger/account reference-date picker. It shows all
-charges whose transaction date is on or after that date, without pagination;
-the upcoming payment summary remains independent of the list filter.
+Default bank and card-company templates from `default_templates.json` are
+added when their tables are first created and during legacy import. Import
+preserves existing item, bank, and card-company templates, trims their names
+using Rust `trim()`, and keeps one entry per trimmed name before adding
+defaults. Ordinary restarts do not restore deleted defaults.
 
 The native `파일 > 예전 가계부 가져오기` command opens a folder picker,
 requires MDB files, creates a backup, then imports the legacy
@@ -185,10 +196,42 @@ requires MDB files, creates a backup, then imports the legacy
 the pure-Rust `jetdb` reader embedded in the executable; no mdbtools command or
 other external MDB process is required. Import errors are shown in a native
 message box and leave the existing database unchanged when the transaction
-rolls back.
+rolls back. Unreadable MDB rows also abort the import, and card tables are
+recreated within the same transaction. Card account references use the
+legacy account serial number and must resolve; expiry indices add 2001 to
+the year and 1 to the month. Only verified previous-month billing period
+codes are converted.
 
 When adding a route, keep SQL parameterized with rusqlite parameters. Do not
 interpolate request values into SQL.
+
+## Account and Card Workflows
+
+- Account and card selectors support wheel navigation and must ignore stale
+  responses after a newer selection. Their management screens persist ordering
+  for the selectors. Account management requires bank, name, owner, and
+  account number; legacy unknown usage is shown as `미지정`.
+- Account transfer opens with F8 and saves with F12. The two distinct accounts
+  receive a withdrawal of amount plus fee and a deposit of amount in one
+  transaction. Subsequent edits and deletes affect each entry independently.
+- The card list filters by card, payment status, and payment month through
+  the end of the selected month; undated charges are excluded. The initial
+  filter is unpaid and the next payment month, or the current month if the
+  card has no payment day. Paid and all results paginate at 93 rows; unpaid
+  results do not paginate. The payment summary uses the earliest dated
+  unpaid charges and includes fees, independently of the list filter.
+- New card charges are unpaid; editing preserves their payment state.
+  Remaining installment amounts exclude fees; legacy installments without
+  installment numbers show `-` for the number and remaining amount.
+- Monthly or selected-charge payment requires valid categories. Ledger and
+  linked-account entries are selected by default and use each charge's
+  payment date and amount plus fee; the card usage date is stored as the
+  actual transaction date. These records may duplicate existing entries and
+  are not updated by later changes to the card charge.
+- Ledger, account, and card rows support Ctrl/Shift or drag selection and
+  context-menu bulk changes to category, item, and memo; an empty memo clears
+  it. Ledger, account, and search rows show the actual transaction date when
+  present.
 
 ## Monthly Settlement
 
@@ -256,6 +299,41 @@ interpolate request values into SQL.
 - Cancel WebView2's F5 browser accelerator through
   `ICoreWebView2Controller::AcceleratorKeyPressed` without disabling other
   browser accelerator keys.
+- WebView2 data is stored in `%LOCALAPPDATA%\CashFlowRust\WebView2`. Only one
+  instance runs per Windows login session; another launch activates it, or
+  flashes its taskbar button when Windows prevents activation.
+- F9 opens the configured Windows or built-in calculator. The built-in
+  calculator supports arithmetic, 12 displayed fractional digits, and
+  copying/pasting decimal numbers up to 30 digits.
+
+## Transaction Entry Forms
+
+- Keep the ledger, account, and card forms consistent: date, item, category,
+  amount, and optional memo. Dates default to today; date, item, category, and
+  amount are required.
+- Use the shared item autocomplete, category picker, amount input, and
+  `attachEnterNavigation`. Autocomplete matches substrings, prioritizes
+  prefixes, and accepts an open suggestion with Enter or Tab before moving
+  focus. Tab to the category button opens its picker.
+- Enter moves from an input to the next visible, enabled control and opens the
+  category picker when it is next. Enter in the memo inserts a newline; IME
+  composition and autocomplete selection must not trigger navigation.
+- Focused inputs, selects, textareas, and the category button have a blue
+  outline. Opening a transaction screen or saving with F12 focuses the item
+  input only if the user has not moved focus while the screen was loading.
+- Amount inputs accept nonnegative integers up to the signed 64-bit maximum
+  and display thousands separators. Category codes starting with `0` mean
+  income in the ledger and deposit in accounts; other codes mean expense or
+  withdrawal.
+- Clicking a transaction row opens it for editing. `새 거래 입력` returns
+  to new-entry mode; F12 or the save button submits the current form.
+- Ledger entry order is date, item, category, income/expense amount, memo;
+  account entry order is date, item, category, deposit/withdrawal amount,
+  memo. Preserve existing mismatched income/expense or deposit/withdrawal
+  amounts when editing without changing the amount or category.
+- Card entry order is transaction date, item, category, total amount, fee,
+  installments, payment date, memo. Only expense categories are selectable;
+  fee defaults to 0, and installments must be 0 or 2–120 months.
 
 ## UI and User-Facing Text
 

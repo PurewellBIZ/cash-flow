@@ -8,6 +8,9 @@ export async function items(version, previousForm = null) {
         api('/api/card-company-templates'),
     ]);
     const page = cloneTemplate(templates);
+    page.querySelector('#item-template-count').textContent = `품목: ${itemData.items.length}건`;
+    page.querySelector('#bank-template-count').textContent = `금융기관: ${banks.templates.length}건`;
+    page.querySelector('#card-company-template-count').textContent = `카드사: ${cardCompanies.templates.length}건`;
     for (const { id, endpoint, data, label } of [
         { id: 'item-add', endpoint: '/api/items', data: itemData.items, label: '품목' },
         { id: 'bank-template-add', endpoint: '/api/bank-templates', data: banks.templates, label: '금융기관' },

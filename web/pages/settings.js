@@ -18,7 +18,7 @@ export async function settings(version) {
     setFontSize(fontSize.value);
     confirmExit.value = data.confirm_exit ?? 'yes';
     windowMode.value = data.window_mode ?? 'normal';
-    page.querySelector('p').textContent = data.app_password
+    page.querySelector('#password-status').textContent = data.app_password
         ? '현재 비밀번호가 설정되어 있습니다.' : '비밀번호가 설정되지 않았습니다.';
     page.querySelector('#save-settle').onclick = () => runAction(async () => {
         await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'settle_day', value: day.value }) });

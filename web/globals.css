@@ -879,6 +879,18 @@ button.cancel-edit {
     margin-bottom: 10px
 }
 
+.account-actions {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px
+}
+
+.account-actions button {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0
+}
+
 .payment-method-page {
     margin: 10px
 }
@@ -1278,6 +1290,34 @@ button.cancel-edit {
     }
 }
 
+.settings-table {
+    padding: 10px;
+    overflow: auto
+}
+
+.settings-table td:first-child,
+.settings-table td:last-child {
+    width: 1%
+}
+
+.settings-table td:nth-child(2) {
+    white-space: normal
+}
+
+.settings-table input,
+.settings-table select {
+    min-width: 0
+}
+
+.settings-table p {
+    margin: 4px 0 0
+}
+
+.settings-table small {
+    display: block;
+    margin-top: 4px
+}
+
 .items-management {
     width: 100%;
     margin: 0 auto;
@@ -1287,25 +1327,26 @@ button.cancel-edit {
 .template-management-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
     gap: 12px;
-    height: calc(100vh - 180px)
+    height: max(360px, calc(100vh - 180px))
+}
+
+.template-management-summary {
+    margin-top: 10px
 }
 
 .template-management-section {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    min-width: 0
+    min-width: 0;
+    min-height: 0
 }
 
 .template-management-section h2 {
     margin: 0;
     font-size: calc(16px * var(--font-scale, 1))
-}
-
-.items-heading h1 {
-    margin: 0;
-    font-size: calc(20px * var(--font-scale, 1))
 }
 
 .item-template-add {
@@ -1322,14 +1363,9 @@ button.cancel-edit {
     font-size: calc(12px * var(--font-scale, 1))
 }
 
-.items-table {
-    height: 75vh
-}
-
 .template-management-section .items-table {
-    height: auto;
     min-height: 0;
-    flex: 1
+    flex: 1 1 0
 }
 
 .template-management-section .items-table td:first-child {
@@ -1377,18 +1413,15 @@ button.cancel-edit {
         flex-direction: column
     }
 
+    .item-template-add label {
+        flex: 0 1 auto
+    }
+
     .template-management-grid {
         grid-template-columns: 1fr;
+        grid-template-rows: none;
+        grid-auto-rows: max(360px, calc(100vh - 180px));
         height: auto
-    }
-
-    .template-management-section {
-        min-height: 55vh
-    }
-
-    .template-management-section .items-table {
-        height: 42vh;
-        flex: none
     }
 
     .items-table td:first-child {

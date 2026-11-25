@@ -14,7 +14,10 @@
             <p class="search-empty" id="account-empty" hidden>통장 거래 내역이 없습니다.</p>
         </section>
         <aside>
-            <button type="button" class="payment-method-trigger">통장 관리</button>
+            <div class="account-actions">
+                <button type="button" class="payment-method-trigger">통장 관리</button>
+                <button type="button" id="account-transfer-trigger">이체하기 (F8)</button>
+            </div>
             <form id="account-entry-form" class="box">
                 <label id="account-entry-id-field" hidden>번호<input name="id" readonly></label>
                 <label>거래일자<input name="date" type="date" required></label>
@@ -38,6 +41,20 @@
             <span id="summary-expense"></span>
             <span id="summary-balance"></span>
         </div>
+    </div>
+</template>
+<template id="transfer">
+    <div>
+        <div class="transfer-heading"><h2 id="account-transfer-title">통장 이체</h2></div>
+        <form class="transfer-form">
+            <label>거래일자<input name="date" type="date" required></label>
+            <label>품목<div id="item-autocomplete"></div></label>
+            <label>출금통장<select name="from_account" required></select></label>
+            <div class="transfer-amount"></div>
+            <div class="transfer-fee"></div>
+            <label>입금통장<select name="to_account" required></select></label>
+            <button class="go">저장하기 (F12)</button>
+        </form>
     </div>
 </template>
 <template id="row">

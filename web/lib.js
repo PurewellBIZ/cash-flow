@@ -23,13 +23,25 @@ export const shortDate = (value) => {
     return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text.slice(2) : text;
 };
 
-export function attachEnterNavigation(form, categoryPicker) {
+export function attachSelectWheel(select) {
+    select.addEventListener('wheel', (event) => {
+        if (select.disabled || select.selectedIndex < 0 || !event.deltaY ||
+            event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        const next = Math.max(0, Math.min(select.options.length - 1, select.selectedIndex + Math.sign(event.deltaY)));
+        if (next === select.selectedIndex) return;
+        select.selectedIndex = next;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { passive: false });
+}
+
+export function attachEnterNavigation(form, categoryPicker, { includeSelect = false } = {}) {
     form.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
             event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         const target = event.target;
         const category = target.matches('.category-picker-trigger');
-        if (!target.matches('input:not([type="hidden"])') && !category) return;
+        if (!target.matches('input:not([type="hidden"])') && !(includeSelect && target.matches('select')) && !category) return;
         if (category && !form.elements.namedItem('category_code').value) return;
         event.preventDefault();
         const focusable = [...form.querySelectorAll('input:not([type="hidden"]), select, textarea, button, [tabindex]')]

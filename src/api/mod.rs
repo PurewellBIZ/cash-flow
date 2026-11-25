@@ -147,6 +147,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         )
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
+        .route("/api/accounts/transfer", post(accounts::transfer_accounts))
         .route(
             "/api/accounts/manage",
             get(accounts::account_management_get)
@@ -716,6 +717,57 @@ mod tests {
             .unwrap(),
             "카드 메모"
         );
+    }
+
+    #[tokio::test]
+    async fn account_transfer_validates_and_saves_atomically() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch("INSERT INTO accounts(id) VALUES(7),(9);")
+            .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let server_db = db.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        let test_db = db.clone();
+        tokio::task::spawn_blocking(move || {
+            let valid = r#"{"date":"2026-11-25","title":" 이체 ","from_account":7,"to_account":9,"amount":"100","fee":"3"}"#;
+            for body in [
+                r#"{"date":"2026-11-25","title":"이체","from_account":7,"to_account":7,"amount":"100","fee":"0"}"#,
+                r#"{"date":"2026-11-25","title":"이체","from_account":7,"to_account":10,"amount":"100","fee":"0"}"#,
+                r#"{"date":"2026-02-30","title":"이체","from_account":7,"to_account":9,"amount":"100","fee":"0"}"#,
+                r#"{"date":"2026-11-25","title":" ","from_account":7,"to_account":9,"amount":"100","fee":"0"}"#,
+                r#"{"date":"2026-11-25","title":"이체","from_account":7,"to_account":9,"amount":"0","fee":"0"}"#,
+                r#"{"date":"2026-11-25","title":"이체","from_account":7,"to_account":9,"amount":"1","fee":"-1"}"#,
+                r#"{"date":"2026-11-25","title":"이체","from_account":7,"to_account":9,"amount":"9223372036854775807","fee":"1"}"#,
+            ] {
+                assert_eq!(request_with_status(address, "POST", "/api/accounts/transfer", body).0, 400);
+            }
+            assert_eq!(request(address, "POST", "/api/accounts/transfer", valid)["ok"], true);
+            let db = test_db.lock().unwrap();
+            let entries = db.prepare("SELECT account_id,date,title,deposit,withdrawal FROM account_entries ORDER BY account_id")
+                .unwrap().query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?)))
+                .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+            assert_eq!(entries, vec![(7, "2026-11-25".into(), "이체".into(), 0, 103), (9, "2026-11-25".into(), "이체".into(), 100, 0)]);
+            db.execute_batch("CREATE TRIGGER reject_transfer BEFORE INSERT ON account_entries WHEN NEW.account_id=9 BEGIN SELECT RAISE(ABORT, 'rejected'); END;").unwrap();
+            drop(db);
+            assert_eq!(request_with_status(address, "POST", "/api/accounts/transfer", valid).0, 500);
+        }).await.unwrap();
+        let db = db.lock().unwrap();
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM account_entries", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        drop(db);
+        server.abort();
     }
 
     #[tokio::test]

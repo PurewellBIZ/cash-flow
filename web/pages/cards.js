@@ -1,4 +1,4 @@
-import { api, attachEnterNavigation, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
+import { api, attachEnterNavigation, attachSelectWheel, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
@@ -58,6 +58,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         for (const card of cardsData) select.append(new Option(`${card.company} - ${card.name}`, card.id));
         select.value = cardId;
         select.onchange = () => runAction(() => cards(version, select.value));
+        attachSelectWheel(select);
         const paidSelect = page.querySelector('#paid-filter');
         paidSelect.value = paidFilter;
         paidSelect.onchange = () => {

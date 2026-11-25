@@ -128,6 +128,12 @@ document.addEventListener('keydown', (event) => {
     } else if (event.key === 'F3') {
         event.preventDefault();
         go('cards');
+    } else if (event.key === 'F8') {
+        const trigger = document.querySelector('#account-transfer-trigger');
+        if (trigger) {
+            event.preventDefault();
+            trigger.click();
+        }
     } else if (event.key === 'F9') {
         event.preventDefault();
         const trigger = document.querySelector('.page-shortcuts button:last-child') || document.activeElement;

@@ -78,7 +78,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
                 return true;
             },
             shortDate: String, showError(error) { throw error; }, showAlert: async () => {},
-            attachEnterNavigation() {}, setNavigationGuard() {},
+            attachEnterNavigation() {}, attachSelectWheel() {}, setNavigationGuard() {},
             state: { from: '2026-01-01', edit: null },
         },
         '../components/amount-input.js': {
@@ -96,6 +96,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
         },
         '../components/date-picker.js': { attachDatePicker() {} },
         '../components/row-selection.js': { attachRowSelection() {} },
+        '../components/modal.js': { createModal() {} },
         '../lib/card-charges.js': {
             daysUntilPayment: () => null, nextCardPayDate: () => '', shiftMonth: (month) => month,
         },

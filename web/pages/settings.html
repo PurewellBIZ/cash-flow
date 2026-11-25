@@ -1,13 +1,43 @@
 <template id="page">
-    <div class="box">
-        <label>결산일<input id="settle-day" type="number" min="1" max="28"></label><button id="save-settle">저장</button>
-        <label>접속 비밀번호<input id="app-password" type="password" autocomplete="new-password"></label><button id="save-password">저장</button>
-        <p></p>
-        <label>계산기<select id="calculator-mode"><option value="windows">Windows 기본 계산기</option><option value="component">내장 계산기</option></select></label><button id="save-calculator">저장</button>
-        <label>글꼴<select id="font-family"><option value="Malgun Gothic">맑은 고딕</option><option value="Gulim">굴림</option><option value="Dotum">돋움</option><option value="Batang">바탕</option><option value="Gungsuh">궁서</option></select></label><button id="save-font-family">저장</button>
-        <label>글꼴 크기<select id="font-size"><option value="12">작게 (12px)</option><option value="14">보통 (14px)</option><option value="16">크게 (16px)</option><option value="18">아주 크게 (18px)</option></select></label><button id="save-font-size">저장</button>
-        <label>종료할 때 물어보기<select id="confirm-exit"><option value="yes">예</option><option value="no">아니요</option></select></label><button id="save-confirm-exit">저장</button>
-        <label>창 모드<select id="window-mode"><option value="normal">일반 크기</option><option value="fullscreen">전체 화면</option></select></label><button id="save-window-mode">저장</button>
-        <small>일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는 1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small>
+    <div class="settings-table">
+        <table>
+            <tbody>
+                <tr>
+                    <td><label for="settle-day">결산일</label></td>
+                    <td><input id="settle-day" type="number" min="1" max="28"></td>
+                    <td><button id="save-settle" aria-label="결산일 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="app-password">접속 비밀번호</label></td>
+                    <td><input id="app-password" type="password" autocomplete="new-password" aria-describedby="password-status"><p id="password-status"></p></td>
+                    <td><button id="save-password" aria-label="접속 비밀번호 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="calculator-mode">계산기</label></td>
+                    <td><select id="calculator-mode"><option value="windows">Windows 기본 계산기</option><option value="component">내장 계산기</option></select></td>
+                    <td><button id="save-calculator" aria-label="계산기 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="font-family">글꼴</label></td>
+                    <td><select id="font-family"><option value="Malgun Gothic">맑은 고딕</option><option value="Gulim">굴림</option><option value="Dotum">돋움</option><option value="Batang">바탕</option><option value="Gungsuh">궁서</option></select></td>
+                    <td><button id="save-font-family" aria-label="글꼴 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="font-size">글꼴 크기</label></td>
+                    <td><select id="font-size"><option value="12">작게 (12px)</option><option value="14">보통 (14px)</option><option value="16">크게 (16px)</option><option value="18">아주 크게 (18px)</option></select></td>
+                    <td><button id="save-font-size" aria-label="글꼴 크기 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="confirm-exit">종료할 때 물어보기</label></td>
+                    <td><select id="confirm-exit"><option value="yes">예</option><option value="no">아니요</option></select></td>
+                    <td><button id="save-confirm-exit" aria-label="종료할 때 물어보기 저장">저장</button></td>
+                </tr>
+                <tr>
+                    <td><label for="window-mode">창 모드</label></td>
+                    <td><select id="window-mode" aria-describedby="window-mode-note"><option value="normal">일반 크기</option><option value="fullscreen">전체 화면</option></select><small id="window-mode-note">일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는 1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
+                    <td><button id="save-window-mode" aria-label="창 모드 저장">저장</button></td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 </template>

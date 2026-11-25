@@ -1,9 +1,10 @@
-import { api, attachEnterNavigation, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
+import { api, attachEnterNavigation, attachSelectWheel, cloneTemplate, loadTemplates, money, runAction, shell, shortDate, showError, state } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
 import { attachDatePicker } from '../components/date-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
+import { createModal } from '../components/modal.js';
 
 const today = () => {
     const date = new Date();
@@ -12,6 +13,7 @@ const today = () => {
 };
 
 const isDeposit = (code) => String(code || '').startsWith('0');
+let accountsRequest = 0;
 
 const amountFromRow = (row) => {
     const deposit = String(row.deposit ?? 0);
@@ -25,6 +27,7 @@ const amountFromRow = (row) => {
 };
 
 export async function accounts(version, requestedId = '', focusRequest = null) {
+    const request = ++accountsRequest;
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, categories, items, ledgerData] = await Promise.all([
             loadTemplates('accounts'),
@@ -38,6 +41,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             api('/api/items'),
             api('/api/ledger?from=' + encodeURIComponent(state.from)),
         ]);
+        if (request !== accountsRequest) return;
         const page = cloneTemplate(templates);
         const select = page.querySelector('#account-select');
         const form = page.querySelector('#account-entry-form');
@@ -51,6 +55,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         const data = selectedId
             ? await api(`/api/accounts/${selectedId}?from=${encodeURIComponent(state.from)}`)
             : { rows: [], balance: 0 };
+        if (request !== accountsRequest) return;
         page.querySelector('#summary-period').textContent = `현황(기간: ${ledgerData.period.start.slice(5).replace('-', '/')} ~ ${ledgerData.period.last.slice(5).replace('-', '/')})`;
         page.querySelector('#summary-income').textContent = `수입: ${money(ledgerData.income)}`;
         page.querySelector('#summary-expense').textContent = `지출: ${money(ledgerData.expense)}`;
@@ -65,6 +70,100 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         });
 
         page.querySelector('.payment-method-trigger').onclick = () => window.go('accounts-manage', selectedId);
+        const transferTrigger = page.querySelector('#account-transfer-trigger');
+        transferTrigger.onclick = () => {
+            const content = cloneTemplate(templates, 'transfer').firstElementChild;
+            const transferForm = content.querySelector('form');
+            const from = transferForm.elements.namedItem('from_account');
+            const to = transferForm.elements.namedItem('to_account');
+            const save = transferForm.querySelector('.go');
+            let saving = false;
+            const modal = createModal(modalTemplates, {
+                trigger: transferTrigger,
+                heading: content.querySelector('.transfer-heading'),
+                content,
+                beforeClose: () => !saving,
+                onClose: () => modal.element.remove(),
+            });
+            for (const control of [from, to]) {
+                control.append(new Option('통장 선택', ''));
+                for (const account of accountData) {
+                    control.append(new Option(`${account.bank} - ${account.name}`, account.id));
+                }
+            }
+            from.value = selectedId;
+            transferForm.elements.namedItem('date').value = today();
+            const transferItem = attachItemAutocomplete(content, itemTemplates, {
+                required: true,
+                onChange() {},
+            });
+            transferItem.setTemplates(items.items);
+            transferItem.input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' && event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+                    from.focus();
+                }
+            });
+            attachAmountInput(content, amountTemplates, {
+                label: '이체금액', required: true, onChange() {},
+                container: content.querySelector('.transfer-amount'),
+            });
+            attachAmountInput(content, amountTemplates, {
+                label: '이체수수료', value: '0', required: true, onChange() {},
+                container: content.querySelector('.transfer-fee'),
+            });
+            content.querySelector('.transfer-amount input').setAttribute('aria-label', '이체금액');
+            content.querySelector('.transfer-fee input').setAttribute('aria-label', '이체수수료');
+            content.querySelector('.transfer-fee input').name = 'fee';
+            const validateAccounts = () => {
+                to.setCustomValidity(from.value && from.value === to.value ? '출금통장과 입금통장은 달라야 합니다.' : '');
+            };
+            from.onchange = to.onchange = validateAccounts;
+            attachEnterNavigation(transferForm, null, { includeSelect: true });
+            transferForm.onsubmit = (event) => {
+                event.preventDefault();
+                if (saving) return;
+                validateAccounts();
+                if (!transferForm.reportValidity()) return;
+                const values = new FormData(transferForm);
+                const amount = values.get('amount').replace(/,/g, '');
+                const fee = values.get('fee').replace(/,/g, '');
+                if (BigInt(amount) === 0n) {
+                    const input = content.querySelector('.transfer-amount input');
+                    input.setCustomValidity('이체금액은 0보다 커야 합니다.');
+                    input.reportValidity();
+                    input.setCustomValidity('');
+                    return;
+                }
+                saving = true;
+                save.disabled = true;
+                runAction(async () => {
+                    try {
+                        await api('/api/accounts/transfer', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                                date: values.get('date'), title: values.get('title'),
+                                from_account: Number(from.value), to_account: Number(to.value), amount, fee,
+                            }),
+                        });
+                        saving = false;
+                        modal.close();
+                        await accounts(version, selectedId);
+                    } finally {
+                        saving = false;
+                        save.disabled = false;
+                    }
+                });
+            };
+            modal.dialog.addEventListener('keydown', (event) => {
+                if (event.key === 'F12' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+                    event.preventDefault();
+                    if (!saving) transferForm.requestSubmit(save);
+                }
+            });
+            transferTrigger.closest('.transaction-wrap').append(modal.element);
+            modal.open();
+            transferItem.input.focus();
+        };
 
         let edit = null;
         let amounts = { amount: '', originalAmounts: null, changed: false };
@@ -168,6 +267,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         };
         form.querySelector('#account-entry-cancel').onclick = reset;
         select.onchange = () => runAction(() => accounts(version, select.value));
+        attachSelectWheel(select);
         form.querySelector('.go').textContent = '저장하기 (F12)';
         amountInput.setValue('');
         form.elements.namedItem('date').value = today();
@@ -188,6 +288,6 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             document.activeElement === focusRequest.active;
         if (shell('통장', page, version, true) && restoreFocus) itemInput.input.focus();
     } catch (error) {
-        showError(error, version, '통장');
+        if (request === accountsRequest) showError(error, version, '통장');
     }
 }

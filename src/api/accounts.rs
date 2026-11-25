@@ -65,6 +65,18 @@ pub(super) struct AccountOrderInput {
     direction: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct AccountTransferInput {
+    date: String,
+    title: String,
+    from_account: i64,
+    to_account: i64,
+    #[serde(deserialize_with = "super::ledger::deserialize_i64_or_string")]
+    amount: i64,
+    #[serde(deserialize_with = "super::ledger::deserialize_i64_or_string")]
+    fee: i64,
+}
+
 fn text(value: Option<String>, label: &str, required: bool) -> Result<Option<String>, String> {
     let value = value.unwrap_or_default().trim().to_string();
     if required && value.is_empty() {
@@ -671,6 +683,64 @@ fn validate_entry_category(db: &Connection, code: Option<&str>) -> Result<(), Re
         }
     }
     Ok(())
+}
+
+pub(super) async fn transfer_accounts(
+    State(state): State<AppState>,
+    Json(input): Json<AccountTransferInput>,
+) -> Response {
+    if input.date.len() != 10
+        || NaiveDate::parse_from_str(&input.date, "%Y-%m-%d").is_err()
+        || input.title.trim().is_empty()
+        || input.title.chars().count() > 65535
+        || input.from_account == input.to_account
+        || input.amount <= 0
+        || input.fee < 0
+    {
+        return error("이체 정보를 확인해 주세요.", StatusCode::BAD_REQUEST);
+    }
+    let withdrawal = match input.amount.checked_add(input.fee) {
+        Some(value) => value,
+        None => {
+            return error(
+                "이체금액과 수수료의 합이 너무 큽니다.",
+                StatusCode::BAD_REQUEST,
+            )
+        }
+    };
+    let mut db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let count = tx.query_row(
+        "SELECT COUNT(*) FROM accounts WHERE id IN (?1, ?2)",
+        params![input.from_account, input.to_account],
+        |row| row.get::<_, i64>(0),
+    );
+    match count {
+        Ok(2) => {}
+        Ok(_) => return error("통장을 찾을 수 없습니다.", StatusCode::BAD_REQUEST),
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+    for (account, deposit, withdrawal) in [
+        (input.from_account, 0, withdrawal),
+        (input.to_account, input.amount, 0),
+    ] {
+        if let Err(e) = tx.execute(
+            "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal) VALUES(?,?,?,?,?)",
+            params![account, input.date, input.title.trim(), deposit, withdrawal],
+        ) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
+    match tx.commit() {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 pub(super) async fn create_account_entry(
