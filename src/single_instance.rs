@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::w,
+    core::{w, PCWSTR},
     Win32::{
         Foundation::{
             CloseHandle, BOOL, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0,
@@ -62,12 +62,35 @@ pub(crate) fn unmark_window(hwnd: HWND) {
     }
 }
 
-pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
-    let handle = unsafe { CreateMutexW(None, false, w!("Local\\CashFlowRust.SingleInstance"))? };
-    let mut instance = Instance {
+fn new_instance(name: PCWSTR) -> Result<Instance, Box<dyn Error>> {
+    let handle = unsafe { CreateMutexW(None, false, name)? };
+    Ok(Instance {
         handle,
         owned: false,
-    };
+    })
+}
+
+fn try_acquire_named(name: PCWSTR) -> Result<Option<Instance>, Box<dyn Error>> {
+    let mut instance = new_instance(name)?;
+    match unsafe { WaitForSingleObject(instance.handle, 0) } {
+        WAIT_OBJECT_0 | WAIT_ABANDONED => {
+            instance.owned = true;
+            Ok(Some(instance))
+        }
+        WAIT_TIMEOUT => Ok(None),
+        WAIT_FAILED => Err(std::io::Error::last_os_error().into()),
+        result => Err(format!("인스턴스 잠금 대기 실패: {result:?}").into()),
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn try_acquire() -> Result<Option<Instance>, Box<dyn Error>> {
+    try_acquire_named(w!("Local\\CashFlowRust.SingleInstance"))
+}
+
+pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
+    let mut instance = new_instance(w!("Local\\CashFlowRust.SingleInstance"))?;
+    let handle = instance.handle;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match unsafe { WaitForSingleObject(handle, 0) } {
@@ -114,5 +137,24 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
             );
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exclusive_lock_blocks_other_threads() {
+        let name = w!("Local\\CashFlowRust.SingleInstance.Test");
+        let lock = try_acquire_named(name).unwrap().unwrap();
+        let blocked = std::thread::spawn(|| {
+            try_acquire_named(w!("Local\\CashFlowRust.SingleInstance.Test"))
+                .unwrap()
+                .is_none()
+        });
+        assert!(blocked.join().unwrap());
+        drop(lock);
+        assert!(try_acquire_named(name).unwrap().is_some());
     }
 }

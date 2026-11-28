@@ -24,6 +24,32 @@ pub(crate) fn executable_directory() -> Result<PathBuf, Box<dyn std::error::Erro
         .to_path_buf())
 }
 
+pub(crate) fn application_db_path(
+    directory: &FsPath,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let override_path = std::env::var_os("CASHFLOW_DB_PATH");
+    let legacy = dirs::data_dir().map(|path| path.join("CashFlowRust").join("cashflow.sqlite"));
+    resolve_db_path(directory, override_path, legacy.as_deref())
+}
+
+fn resolve_db_path(
+    directory: &FsPath,
+    override_path: Option<std::ffi::OsString>,
+    legacy: Option<&FsPath>,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Some(path) = override_path {
+        if path.is_empty() {
+            return Err("CASHFLOW_DB_PATH가 비어 있습니다.".into());
+        }
+        return Ok(PathBuf::from(path));
+    }
+    let path = directory.join("data").join("cashflow.sqlite");
+    if let Some(legacy) = legacy {
+        migrate_legacy_db(&path, legacy).map_err(|err| format!("기존 데이터 복사 실패: {err}"))?;
+    }
+    Ok(path)
+}
+
 pub(crate) fn backup_db(
     db: &Connection,
     directory: &FsPath,
@@ -31,6 +57,7 @@ pub(crate) fn backup_db(
     backup_daily(db, directory, Local::now().date_naive())
 }
 
+#[allow(dead_code)]
 pub(crate) fn backup_before_import(
     db: &Connection,
     directory: &FsPath,
@@ -538,6 +565,20 @@ mod tests {
         drop(legacy);
         std::fs::remove_dir_all(root)?;
         Ok(())
+    }
+
+    #[test]
+    fn database_path_uses_executable_directory_or_override() {
+        let directory = FsPath::new(r"C:\cash-flow");
+        assert_eq!(
+            resolve_db_path(directory, None, None).unwrap(),
+            directory.join("data").join("cashflow.sqlite")
+        );
+        assert_eq!(
+            resolve_db_path(directory, Some(r"D:\custom.sqlite".into()), None).unwrap(),
+            PathBuf::from(r"D:\custom.sqlite")
+        );
+        assert!(resolve_db_path(directory, Some("".into()), None).is_err());
     }
 
     #[test]

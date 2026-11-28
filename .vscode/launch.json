@@ -5,7 +5,7 @@
             "name": "Cash Flow (Windows)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\cash-flow-rust.exe",
+            "program": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\cash-flow.exe",
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "cargo build"
         }

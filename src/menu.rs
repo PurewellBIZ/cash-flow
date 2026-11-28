@@ -25,7 +25,6 @@ pub(crate) const MENU_EXIT: usize = 1011;
 const MENU_SEARCH: usize = 1012;
 const MENU_YEAR_REPORT: usize = 1013;
 const MENU_SETTINGS: usize = 1014;
-pub(crate) const MENU_IMPORT: usize = 1015;
 const MENU_ABOUT: usize = 1016;
 
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -42,14 +41,12 @@ pub(crate) fn install_application_menu(
         let file_text = menu_text("파일");
         let settings_text = menu_text("설정");
         let save_text = menu_text("저장 (F12)");
-        let import_text = menu_text("예전 가계부 가져오기");
         let exit_text = menu_text("종료");
         let environment_text = menu_text("환경설정");
         let categories_text = menu_text("계정코드");
         let items_text = menu_text("템플릿관리");
         let about_text = menu_text("이것은");
         AppendMenuW(file, MF_STRING, MENU_SAVE, PCWSTR(save_text.as_ptr()))?;
-        AppendMenuW(file, MF_STRING, MENU_IMPORT, PCWSTR(import_text.as_ptr()))?;
         AppendMenuW(file, MF_STRING, MENU_EXIT, PCWSTR(exit_text.as_ptr()))?;
         AppendMenuW(menu, MF_POPUP, file.0 as usize, PCWSTR(file_text.as_ptr()))?;
         let entries = [
@@ -100,7 +97,7 @@ unsafe extern "system" fn menu_window_proc(
 ) -> LRESULT {
     if message == WM_COMMAND && wparam.0 >> 16 == 0 && lparam.0 == 0 {
         let command = wparam.0 & 0xffff;
-        if menu_script(command).is_some() || command == MENU_EXIT || command == MENU_IMPORT {
+        if menu_script(command).is_some() || command == MENU_EXIT {
             let proxy = &*(data as *const EventLoopProxy<usize>);
             if let Err(err) = proxy.send_event(command) {
                 eprintln!("메뉴 이벤트 전달 실패: {err}");

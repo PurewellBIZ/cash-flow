@@ -1,14 +1,9 @@
 use crate::{
-    legacy::import_legacy,
-    menu::{
-        install_application_menu, install_menu_handler, menu_script, menu_text, MENU_EXIT,
-        MENU_IMPORT,
-    },
+    menu::{install_application_menu, install_menu_handler, menu_script, menu_text, MENU_EXIT},
     single_instance,
-    storage::{backup_before_import, backup_db, Db},
+    storage::{backup_db, Db},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
-use rfd::FileDialog;
 use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
@@ -44,8 +39,7 @@ use windows::{
         Foundation::HWND,
         UI::Input::KeyboardAndMouse::{VK_F11, VK_F5},
         UI::WindowsAndMessaging::{
-            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING,
-            MB_OK, MB_YESNO,
+            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_YESNO,
         },
     },
 };
@@ -274,80 +268,6 @@ fn backup_on_exit(db: &Db, directory: &FsPath, hwnd: HWND) -> bool {
     true
 }
 
-fn has_mdb(folder: &FsPath) -> bool {
-    std::fs::read_dir(folder)
-        .map(|entries| {
-            entries.flatten().any(|entry| {
-                entry
-                    .path()
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("mdb"))
-            })
-        })
-        .unwrap_or(false)
-}
-
-fn import_legacy_from_dialog(db: &Db, backup_directory: &FsPath, hwnd: HWND) {
-    let Some(folder) = FileDialog::new()
-        .set_title("예전 가계부 폴더 선택")
-        .pick_folder()
-    else {
-        return;
-    };
-    if has_mdb(&folder) == false {
-        let text = menu_text("선택한 폴더에 MDB 파일이 있어야 합니다.");
-        let title = menu_text("가져오기 오류");
-        unsafe {
-            MessageBoxW(
-                hwnd,
-                PCWSTR(text.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_ICONERROR | MB_OK,
-            );
-        }
-        return;
-    }
-    let warning = menu_text("예전 가계부를 가져오면 현재 데이터가 모두 삭제되고 선택한 자료로 대체됩니다.\n먼저 현재 데이터 백업을 만들고 계속하시겠습니까?");
-    let title = menu_text("예전 가계부 가져오기");
-    let approved = unsafe {
-        MessageBoxW(
-            hwnd,
-            PCWSTR(warning.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            MB_ICONWARNING | MB_YESNO,
-        ) == IDYES
-    };
-    if !approved {
-        return;
-    }
-    let result = db
-        .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
-        .and_then(|connection| {
-            backup_before_import(&connection, backup_directory)
-                .map(|_| ())
-                .map_err(|err| err.to_string())
-        })
-        .and_then(|_| import_legacy(&folder, db).map_err(|err| err.to_string()));
-    let (text, flags, title) = match result {
-        Ok(()) => (
-            "예전 가계부를 가져왔습니다.".to_owned(),
-            MB_OK,
-            "가져오기 완료",
-        ),
-        Err(err) => (
-            format!("예전 가계부 가져오기에 실패했습니다:\n{err}"),
-            MB_ICONERROR | MB_OK,
-            "가져오기 오류",
-        ),
-    };
-    let text = menu_text(&text);
-    let title = menu_text(title);
-    unsafe {
-        MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), flags);
-    }
-}
-
 pub(crate) fn run(
     addr: SocketAddr,
     db: Db,
@@ -566,12 +486,6 @@ pub(crate) fn run(
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
                     }
                     *control_flow = ControlFlow::Wait;
-                } else if command == MENU_IMPORT {
-                    import_legacy_from_dialog(&db, &backup_directory, hwnd);
-                    if let Err(err) = webview.evaluate_script("go('ledger')") {
-                        eprintln!("가져오기 후 화면 갱신 실패: {err}");
-                    }
-                    *control_flow = ControlFlow::Wait;
                 } else if command == OPEN_CALCULATOR {
                     let result = std::env::var_os("SystemRoot")
                         .ok_or_else(|| {
@@ -612,7 +526,6 @@ pub(crate) fn run(
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn window_settings_enforce_minimum_dimensions() -> Result<(), Box<dyn std::error::Error>> {
@@ -664,22 +577,5 @@ mod tests {
             [],
         ).unwrap();
         assert!(should_confirm_exit(&db).is_err());
-    }
-
-    #[test]
-    fn import_folder_needs_mdb_but_not_script() -> Result<(), Box<dyn std::error::Error>> {
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let folder = std::env::temp_dir().join(format!(
-            "cash-flow-import-folder-test-{}-{timestamp}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&folder)?;
-        std::fs::write(folder.join("mdb.sh"), "")?;
-        assert!(!has_mdb(&folder));
-        std::fs::remove_file(folder.join("mdb.sh"))?;
-        std::fs::write(folder.join("homemaster.MDB"), "")?;
-        assert!(has_mdb(&folder));
-        std::fs::remove_dir_all(folder)?;
-        Ok(())
     }
 }

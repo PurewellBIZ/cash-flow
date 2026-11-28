@@ -3,8 +3,8 @@
 ## Project Overview
 
 Cash Flow Rust is a Korean-language Windows-only household accounting desktop
-application. It is a single Rust executable containing an Axum localhost API,
-SQLite storage, and a WebView2 user interface.
+application. The main executable contains an Axum localhost API, SQLite storage,
+and a WebView2 user interface. Legacy MDB import is a separate executable.
 
 The project is intentionally separate from `gagyebu`. Do not modify files in
 the sibling `gagyebu` project while working here unless the user explicitly
@@ -34,8 +34,11 @@ From PowerShell in this directory:
 .\build-windows.ps1
 ```
 
-The release executable is written to
-`target\x86_64-pc-windows-msvc\release\cash-flow-rust.exe`.
+The release executables are written to `target\x86_64-pc-windows-msvc\release`
+as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both and
+`THIRD_PARTY_NOTICES.txt` to `dist` without touching existing data or backups.
+Keep the executables in the same folder; default data and backup locations are
+relative to the folder from which each executable is run.
 
 Equivalent direct commands are:
 
@@ -58,9 +61,10 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
 ## Repository Layout
 
 - `src\main.rs`: application entry point and initialization.
+- `src\import.rs`: standalone legacy import entry point and dialogs.
 - `src\storage.rs`: SQLite initialization, migration, and backups.
 - `src\legacy.rs`: MDB conversion and transactional import.
-- `src\desktop.rs`: native window, import dialogs, and event loop.
+- `src\desktop.rs`: native window and event loop.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
 - `web\index.html`: the minimal HTML shell loaded by WebView2.
@@ -215,17 +219,18 @@ preserves existing item, bank, and card-company templates, trims their names
 using Rust `trim()`, and keeps one entry per trimmed name before adding
 defaults. Ordinary restarts do not restore deleted defaults.
 
-The native `파일 > 예전 가계부 가져오기` command opens a folder picker,
-requires MDB files, creates a backup, then imports the legacy
+The standalone `cash-flow-import.exe` opens a folder picker, requires MDB
+files, creates a backup, then imports the legacy
 `homemaster.mdb` and `asset.mdb` tables in one transaction. The importer uses
-the pure-Rust `jetdb` reader embedded in the executable; no mdbtools command or
+the pure-Rust `jetdb` reader embedded in the importer; no mdbtools command or
 other external MDB process is required. Import errors are shown in a native
 message box and leave the existing database unchanged when the transaction
 rolls back. Unreadable MDB rows also abort the import, and card tables are
 recreated within the same transaction. Card account references use the
 legacy account serial number and must resolve; expiry indices add 2001 to
 the year and 1 to the month. Only verified previous-month billing period
-codes are converted.
+codes are converted. The importer and main application share the executable-
+directory and `CASHFLOW_DB_PATH` policy and cannot run simultaneously.
 
 When adding a route, keep SQL parameterized with rusqlite parameters. Do not
 interpolate request values into SQL.

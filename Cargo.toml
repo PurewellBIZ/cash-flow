@@ -4,6 +4,15 @@ version = "0.1.0"
 edition = "2021"
 authors = ["NeoGenius"]
 description = "Cash-flow desktop application."
+default-run = "cash-flow"
+
+[[bin]]
+name = "cash-flow"
+path = "src/main.rs"
+
+[[bin]]
+name = "cash-flow-import"
+path = "src/import.rs"
 
 [dependencies]
 axum = "0.7"

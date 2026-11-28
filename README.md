@@ -21,7 +21,9 @@ Windows에서 수입과 지출, 통장과 카드 거래를 관리하는 데스�
 1년 이전/이후로 이동합니다.
 
 데이터는 기본적으로 실행 파일 옆 `data\cashflow.sqlite`에 저장됩니다.
-예전 가계부를 가져오면 기존 거래 자료가 교체되며, 가져오기 전에 백업합니다.
+예전 가계부는 가계부를 종료한 뒤 같은 폴더의 `cash-flow-import.exe`를 실행해 가져옵니다.
+두 프로그램은 `CASHFLOW_DB_PATH`를 포함해 동일한 데이터 경로 정책을 사용합니다.
+가져오면 기존 거래 자료가 교체되며, 가져오기 전에 백업합니다.
 기존 템플릿은 유지하고 앞뒤 공백을 제거한 뒤 중복을 정리합니다.
 화면 잠금은 데이터 암호화 기능이 아닙니다. 카드 비밀번호와 CVC를 포함한
 데이터베이스와 백업은 암호화되지 않으므로 파일 접근에 주의하세요.
@@ -37,7 +39,13 @@ Rust stable, Visual Studio Build Tools의 Desktop C++ workload, WebView2 Runtime
 .\build-windows.ps1
 ```
 
-결과물은 `target\x86_64-pc-windows-msvc\release\cash-flow-rust.exe`이며, WebView2 Runtime이 설치된 Windows x64에서 단일 실행파일로 실행됩니다. 실행 파일이 있는 폴더에 쓰기 권한이 필요합니다. 첫 실행 시 `data`와 `backup` 폴더를 자동 생성합니다.
+빌드 결과 `cash-flow.exe`, `cash-flow-import.exe`와 오픈소스 사용 목록이
+프로젝트의 `dist` 폴더에 복사됩니다. 원본 실행 파일은
+`target\x86_64-pc-windows-msvc\release`에도 남습니다.
+두 실행 파일은 같은 폴더에 두며, 가계부는 WebView2 Runtime이
+설치된 Windows x64에서 실행됩니다. 실행 파일이 있는 폴더에 쓰기 권한이 필요합니다.
+첫 실행 시 실행 파일 옆에 `data`와 `backup` 폴더를 자동 생성하므로,
+`dist`와 `target`에서 실행할 때 기본 데이터 위치는 서로 다릅니다.
 
 ## VS Code에서 빌드 및 실행
 

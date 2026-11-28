@@ -3,7 +3,6 @@
 
 mod api;
 mod desktop;
-mod legacy;
 mod menu;
 mod single_instance;
 mod storage;
@@ -12,11 +11,10 @@ mod version;
 
 use crate::{
     menu::menu_text,
-    storage::{backup_db, executable_directory, migrate_legacy_db, open_db},
+    storage::{application_db_path, backup_db, executable_directory, open_db},
 };
 use std::{
     net::SocketAddr,
-    path::PathBuf,
     sync::{Arc, Mutex},
 };
 use tokio::net::TcpListener;
@@ -59,19 +57,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let directory = executable_directory()?;
     let backup_directory = directory.join("backup");
-    let path = if let Some(path) = std::env::var_os("CASHFLOW_DB_PATH") {
-        if path.is_empty() {
-            return Err("CASHFLOW_DB_PATH가 비어 있습니다.".into());
-        }
-        PathBuf::from(path)
-    } else {
-        let path = directory.join("data").join("cashflow.sqlite");
-        if let Some(legacy) = dirs::data_dir() {
-            migrate_legacy_db(&path, &legacy.join("CashFlowRust").join("cashflow.sqlite"))
-                .map_err(|err| format!("기존 데이터 복사 실패: {err}"))?;
-        }
-        path
-    };
+    let path = application_db_path(&directory)?;
     let connection =
         open_db(&path).map_err(|err| format!("데이터 열기 실패 ({}): {err}", path.display()))?;
     let unlocked = api::unlocked_on_start(&connection)
