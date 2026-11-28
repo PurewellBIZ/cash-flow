@@ -1,4 +1,4 @@
-import { api, runAction } from '../lib.js';
+import { api, money, runAction } from '../lib.js';
 import { openCategoryPicker } from './category-picker.js';
 import { attachItemAutocomplete } from './item-autocomplete.js';
 import { createModal } from './modal.js';
@@ -86,6 +86,7 @@ export function attachRowSelection(body, {
     itemTemplates,
     items,
     kind,
+    rowsById,
     ownerId = null,
     onUpdated,
     isSelectable,
@@ -115,6 +116,69 @@ export function attachRowSelection(body, {
         menu.append(button);
         return [field, button];
     });
+    const sumOptions = kind === 'card_charge'
+        ? [['선택항목 합산', ['amount', 'fee'], []]]
+        : kind === 'account_entry'
+            ? [['선택한 입금만 합산', ['deposit'], []], ['선택한 출금만 합산', ['withdrawal'], []], ['선택항목 합산', ['deposit'], ['withdrawal']]]
+            : [['선택한 수입만 합산', ['income'], []], ['선택한 지출만 합산', ['expense'], []], ['선택항목 합산', ['income'], ['expense']]];
+    for (const [label, addFields, subtractFields] of sumOptions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.textContent = label;
+        menu.append(button);
+        button.onclick = () => {
+            const ids = selectedIds();
+            const trigger = menuTarget;
+            closeMenu();
+            if (!ids.length) return;
+            runAction(async () => {
+                let total = 0n;
+                for (const id of ids) {
+                    const row = rowsById.get(id);
+                    for (const field of addFields) total += BigInt(row[field]);
+                    for (const field of subtractFields) total -= BigInt(row[field]);
+                }
+                const heading = document.createElement('h2');
+                heading.id = 'selection-sum-title';
+                heading.textContent = label;
+                const content = document.createElement('div');
+                const count = document.createElement('p');
+                count.textContent = `${ids.length}개 항목`;
+                const result = document.createElement('div');
+                result.className = 'selection-sum-result';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.readOnly = true;
+                input.value = money(total);
+                input.setAttribute('aria-label', '합산 결과');
+                const copy = document.createElement('button');
+                copy.type = 'button';
+                copy.textContent = '복사';
+                const message = document.createElement('p');
+                message.setAttribute('role', 'status');
+                copy.onclick = async () => {
+                    try {
+                        if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없습니다.');
+                        await navigator.clipboard.writeText(input.value);
+                        message.textContent = '복사했습니다.';
+                    } catch (error) {
+                        message.textContent = `복사하지 못했습니다: ${error.message}`;
+                    }
+                };
+                result.append(input, copy);
+                content.append(count, result, message);
+                const modal = createModal(modalTemplates, {
+                    trigger,
+                    heading,
+                    content,
+                    onClose: () => modal.element.remove(),
+                });
+                document.querySelector('#app').append(modal.element);
+                modal.open();
+            });
+        };
+    }
     const actionItem = contextAction && document.createElement('button');
     if (actionItem) {
         actionItem.type = 'button';

@@ -1,16 +1,20 @@
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { SourceTextModule, SyntheticModule } from 'node:vm';
+import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
-async function loadSelection() {
+async function loadSelection(globals = {}, dependencies = {}) {
+    const context = createContext(globals);
     const source = await readFile(new URL('./row-selection.js', import.meta.url), 'utf8');
-    const module = new SourceTextModule(source);
+    const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(
-        specifier === '../lib.js' ? ['api', 'runAction'] :
+        specifier === '../lib.js' ? ['api', 'money', 'runAction'] :
             specifier === './category-picker.js' ? ['openCategoryPicker'] :
                 specifier === './item-autocomplete.js' ? ['attachItemAutocomplete'] : ['createModal'],
-        function () {},
+        function () {
+            for (const [name, value] of Object.entries(dependencies[specifier] || {})) this.setExport(name, value);
+        },
+        { context },
     ));
     await module.evaluate();
     return module.namespace;
@@ -25,4 +29,114 @@ test('row selection supports modifier toggles and inclusive shift ranges', async
     assert.deepEqual([...nextSelection(selected, 4, 1, { shift: true })], [1, 2, 3, 4]);
     assert.deepEqual([...nextSelection(new Set([4]), 1, 4, { shift: true })], [1, 2, 3, 4]);
     assert.deepEqual([...selected], [1]);
+});
+
+test('context menu totals the selected rows exactly and opens a modal', async () => {
+    for (const [kind, data, expected] of [
+        ['ledger', [
+            { income: '9007199254740993', expense: '20' },
+            { income: '10', expense: '30' },
+            { income: '500', expense: '1' },
+        ], [
+            ['선택한 수입만 합산', '9,007,199,254,741,003'],
+            ['선택한 지출만 합산', '50'],
+            ['선택항목 합산', '9,007,199,254,740,953'],
+        ]],
+        ['account_entry', [
+            { deposit: '5', withdrawal: '40' },
+            { deposit: '10', withdrawal: '30' },
+            { deposit: '500', withdrawal: '1' },
+        ], [
+            ['선택한 입금만 합산', '15'],
+            ['선택한 출금만 합산', '70'],
+            ['선택항목 합산', '-55'],
+        ]],
+        ['card_charge', [
+            { amount: '9007199254740993', fee: '7' },
+            { amount: '10', fee: '3' },
+            { amount: '500', fee: '1' },
+        ], [['선택항목 합산', '9,007,199,254,741,013']]],
+    ]) {
+        class Element {
+            constructor() {
+                this.children = [];
+                this.dataset = {};
+                this.style = {};
+                this.classList = { contains: () => false, toggle() {} };
+            }
+            append(...children) { this.children.push(...children); }
+            setAttribute() {}
+            addEventListener(type, handler) { this[type] = handler; }
+            closest(selector) { return selector === 'tr.ledger-row' ? this : null; }
+            focus() {}
+            getBoundingClientRect() { return { width: 100, height: 100 }; }
+        }
+        const rows = data.map((_, index) => {
+            const row = new Element();
+            row.dataset.id = String(index);
+            return row;
+        });
+        const wrap = new Element();
+        const body = new Element();
+        body.querySelectorAll = () => rows;
+        body.closest = () => wrap;
+        body.contains = (row) => rows.includes(row);
+        const app = new Element();
+        let opened;
+        let copied;
+        let copyError;
+        const document = {
+            createElement: () => new Element(),
+            querySelector: () => app,
+            addEventListener() {},
+            removeEventListener() {},
+        };
+        const { attachRowSelection } = await loadSelection(
+            { document, Element, window: { innerWidth: 1000, innerHeight: 1000 },
+                navigator: { clipboard: { writeText: async (value) => {
+                    if (copyError) throw Error('권한 거부');
+                    copied = value;
+                } } } },
+            {
+                '../lib.js': { money: (value) => value.toLocaleString('ko-KR'), runAction: (action) => action() },
+                './modal.js': { createModal: (_, options) => {
+                    opened = options;
+                    return { element: new Element(), open() {} };
+                } },
+            },
+        );
+        attachRowSelection(body, {
+            kind, rowsById: new Map(data.map((row, index) => [String(index), row])),
+            onSingleSelect() {},
+        });
+        body.click({ target: rows[0], ctrlKey: true });
+        body.click({ target: rows[1], ctrlKey: true });
+        const menu = wrap.children[0];
+        for (const [label, amount] of expected) {
+            body.contextmenu({ target: rows[0], preventDefault() {}, clientX: 0, clientY: 0 });
+            const button = menu.children.find((item) => item.textContent === label);
+            assert.ok(button, `${kind}: ${label}`);
+            await button.onclick();
+            assert.equal(opened.heading.textContent, label);
+            const [count, result, message] = opened.content.children;
+            const [input, copy] = result.children;
+            assert.equal(count.textContent, '2개 항목');
+            assert.equal(input.value, amount);
+            assert.equal(input.readOnly, true);
+            await copy.onclick();
+            assert.equal(copied, amount);
+            assert.equal(message.textContent, '복사했습니다.');
+            copyError = true;
+            await copy.onclick();
+            assert.equal(message.textContent, '복사하지 못했습니다: 권한 거부');
+            copyError = false;
+            assert.equal(opened.trigger, rows[0]);
+            assert.equal(menu.hidden, true);
+        }
+        const sumButtons = menu.children.filter((item) => item.textContent.includes('합산'));
+        assert.equal(sumButtons.length, expected.length);
+        body.contextmenu({ target: rows[2], preventDefault() {}, clientX: 0, clientY: 0 });
+        await sumButtons.at(-1).onclick();
+        assert.equal(opened.content.children[0].textContent, '1개 항목');
+    }
 });

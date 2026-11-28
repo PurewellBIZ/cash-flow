@@ -145,6 +145,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             "/api/settings",
             get(settings::settings).put(settings::update_setting),
         )
+        .route("/api/about", get(assets::about))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
         .route("/api/accounts/transfer", post(accounts::transfer_accounts))
@@ -267,7 +268,12 @@ mod tests {
 
         tokio::task::spawn_blocking(move || {
             assert_eq!(request(address, "GET", "/api/unlock", "")["locked"], true);
-            for path in ["/api/ledger?from=2026-01-01", "/api/settings", "/api/cards"] {
+            for path in [
+                "/api/ledger?from=2026-01-01",
+                "/api/settings",
+                "/api/cards",
+                "/api/about",
+            ] {
                 assert_eq!(request_with_status(address, "GET", path, "").0, 401);
             }
             assert_eq!(
@@ -514,6 +520,36 @@ mod tests {
             .unwrap(),
             "18"
         );
+    }
+
+    #[tokio::test]
+    async fn transaction_amounts_keep_full_integer_precision() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id) VALUES(7);
+             INSERT INTO ledger(date,title,income,expense) VALUES('2026-01-01','ledger',9007199254740993,2);
+             INSERT INTO account_entries(account_id,date,title,deposit,withdrawal) VALUES(7,'2026-01-01','account',9007199254740993,2);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let ledger = request(address, "GET", "/api/ledger?from=2026-01-01", "");
+            assert_eq!(ledger["rows"][0]["income"], "9007199254740993");
+            assert_eq!(ledger["rows"][0]["expense"], "2");
+            let account = request(address, "GET", "/api/accounts/7?from=2026-01-01", "");
+            assert_eq!(account["rows"][0]["deposit"], "9007199254740993");
+            assert_eq!(account["rows"][0]["withdrawal"], "2");
+        })
+        .await
+        .unwrap();
+        server.abort();
     }
 
     #[tokio::test]

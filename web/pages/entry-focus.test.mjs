@@ -7,6 +7,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
     let displayed;
     let action;
     let saveGate = Promise.resolve();
+    const ledgerGates = new Map();
     let current = isCurrent;
     const originalFocus = {};
     const otherFocus = {};
@@ -57,6 +58,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
             await saveGate;
             return { count: 1 };
         }
+        if (ledgerGates.has(url)) await ledgerGates.get(url);
         if (changeFocus) document.activeElement = otherFocus;
         if (url === '/api/items') return { items: [] };
         if (url === '/api/categories') return [];
@@ -94,13 +96,20 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
                 return { input, setTemplates() {}, setValue() {} };
             },
         },
-        '../components/date-picker.js': { attachDatePicker() {} },
+        '../components/date-picker.js': { attachDatePicker(page, _, { onChange }) { page.changeDate = onChange; } },
         '../components/row-selection.js': { attachRowSelection() {} },
         '../components/modal.js': { createModal() {} },
         '../lib/card-charges.js': {
             daysUntilPayment: () => null, nextCardPayDate: () => '', shiftMonth: (month) => month,
         },
     };
+    const cardCharges = new SourceTextModule(
+        await readFile(new URL('../lib/card-charges.js', import.meta.url), 'utf8'),
+        { context },
+    );
+    await cardCharges.link(() => {});
+    await cardCharges.evaluate();
+    modules['../lib/card-charges.js'] = cardCharges.namespace;
     const source = await readFile(new URL(`./${screen}.js`, import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(Object.keys(modules[specifier]), function () {
@@ -113,11 +122,13 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
     await module.namespace[screen](...args);
     return {
         get page() { return displayed; },
+        get action() { return action; },
         document,
         originalFocus,
         otherFocus,
         set saveGate(value) { saveGate = value; },
         set current(value) { current = value; },
+        ledgerGates,
         save(shortcut = true) {
             displayed.form.onsubmit({
                 preventDefault() {},
@@ -127,6 +138,47 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
         },
     };
 }
+
+test('ledger ignores older responses after rapid date changes', async () => {
+    const app = await setup('ledger');
+    let finishOlder;
+    let finishNewer;
+    app.ledgerGates.set('/api/ledger?from=2026-02-01', new Promise((resolve) => { finishOlder = resolve; }));
+    app.ledgerGates.set('/api/ledger?from=2026-03-01', new Promise((resolve) => { finishNewer = resolve; }));
+    app.page.changeDate('2026-02-01');
+    const older = app.action;
+    app.page.changeDate('2026-03-01');
+    const newer = app.action;
+    finishNewer();
+    await newer;
+    const newestPage = app.page;
+    finishOlder();
+    await older;
+    assert.equal(app.page, newestPage);
+});
+
+test('card year buttons change the payment month and respect date limits', async () => {
+    const app = await setup('cards');
+    const setMonth = async (month) => {
+        const input = app.page.querySelector('#pay-month');
+        input.value = month;
+        input.onchange();
+        await app.action;
+    };
+    await setMonth('2026-02');
+    app.page.querySelector('#pay-year-previous').onclick();
+    await app.action;
+    assert.equal(app.page.querySelector('#pay-month').value, '2025-02');
+    app.page.querySelector('#pay-year-next').onclick();
+    await app.action;
+    assert.equal(app.page.querySelector('#pay-month').value, '2026-02');
+    await setMonth('0001-02');
+    assert.equal(app.page.querySelector('#pay-year-previous').disabled, true);
+    assert.equal(app.page.querySelector('#pay-month-previous').disabled, false);
+    await setMonth('9999-11');
+    assert.equal(app.page.querySelector('#pay-year-next').disabled, true);
+    assert.equal(app.page.querySelector('#pay-month-next').disabled, false);
+});
 
 for (const screen of ['ledger', 'accounts', 'cards']) {
     test(`${screen} focuses item on navigation only if focus and page remain current`, async () => {

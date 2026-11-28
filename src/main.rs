@@ -7,6 +7,8 @@ mod legacy;
 mod menu;
 mod single_instance;
 mod storage;
+#[cfg(test)]
+mod version;
 
 use crate::{
     menu::menu_text,

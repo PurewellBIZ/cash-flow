@@ -21,6 +21,12 @@ requests a source comparison or migration change.
 - Windows resources: `winresource` embeds `assets\icon.ico` in the executable
 - Required build tools: Visual Studio Build Tools Desktop C++ workload and
   WebView2 Runtime
+- Application and Windows executable versions come from the nearest reachable
+  Git tag matching `vX.Y.Z`, with the leading `v` removed. Each component
+  must fit a Windows version word (0–65535). Builds require Git and at least
+  one reachable matching tag; do not silently fall back to Cargo's package
+  version. Tag and Git reference changes must invalidate Cargo's cached build
+  script output.
 
 From PowerShell in this directory:
 
@@ -119,6 +125,25 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
 - `assets\icon.ico`: copied application icon used for the Windows executable.
 - `build-windows.ps1`: Windows x64 release build wrapper.
 - `README.md`: user-facing build and runtime information.
+- `THIRD_PARTY_NOTICES.txt`: separate Windows dependency license inventory.
+
+## Third-Party License Inventory
+
+When dependencies, features, or `Cargo.lock` change, update
+`THIRD_PARTY_NOTICES.txt` using the resolved Windows dependency tree:
+
+```powershell
+cargo tree --target x86_64-pc-windows-msvc --edges normal --prefix none --format '{p} | {l}' --offline
+```
+
+List each distinct package and version with its license expression and source
+URL. Include proc-macro packages conservatively, and check package
+`license-file` contents when the license expression is absent; `ovba` 0.7.1,
+for example, identifies MIT in its `LICENSE` file. Separately verify bundled
+native libraries such as SQLite against their bundled source and version.
+The inventory is not a substitute for checking each license's attribution,
+license-text, or source-distribution requirements before release. Verify
+other shipped assets and separately installed runtimes independently.
 
 The application menu is native Win32, not HTML. The `파일`, page, and `설정`
 menus are created in `src\menu.rs`; their commands call the JavaScript

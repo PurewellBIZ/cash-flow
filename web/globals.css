@@ -494,6 +494,16 @@ body.selecting-rows {
     background: #e4eefc
 }
 
+.selection-sum-result {
+    display: flex;
+    gap: 8px
+}
+
+.selection-sum-result input {
+    flex: 1;
+    min-width: 0
+}
+
 td.n {
     text-align: right;
     font-variant-numeric: tabular-nums
@@ -588,13 +598,17 @@ button {
     cursor: pointer
 }
 
-button.go {
-    background: #2d7be5;
-    color: #fff;
-    border-color: #1f5fb4;
+button.go,
+button.payment-method-new {
     width: 100%;
     margin-top: 8px;
     padding: 8px
+}
+
+button.go {
+    background: #2d7be5;
+    color: #fff;
+    border-color: #1f5fb4
 }
 
 button.go.edit {
@@ -650,6 +664,45 @@ button.cancel-edit {
 .modal-header p {
     margin: 5px 0 0;
     color: #526174
+}
+
+.about-dialog {
+    width: min(420px, 100%)
+}
+
+.about-dialog .modal-header {
+    align-items: flex-start
+}
+
+.about-dialog .modal-heading {
+    flex: 1;
+    min-width: 0
+}
+
+.about-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px
+}
+
+.about-heading-text {
+    flex: 1;
+    min-width: 0
+}
+
+.about-dialog .about-heading h2 {
+    font-size: calc(28px * var(--font-scale, 1))
+}
+
+.about-dialog .about-heading p {
+    text-align: right
+}
+
+.about-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 12px;
+    margin: 16px 0
 }
 
 .category-picker-back {
@@ -870,8 +923,7 @@ button.cancel-edit {
 
 .payment-method-actions {
     display: flex;
-    gap: 6px;
-    margin-top: 8px
+    gap: 6px
 }
 
 .payment-method-trigger {
@@ -911,6 +963,50 @@ button.cancel-edit {
 
 .payment-method-layout .payment-method-content {
     width: 100%
+}
+
+@media(min-width:901px) {
+    #app:has(.payment-method-page) {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh
+    }
+
+    .payment-method-page {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0
+    }
+
+    .payment-method-return {
+        align-self: flex-start
+    }
+
+    .payment-method-layout {
+        flex: 1;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr)
+    }
+
+    .account-management-list,
+    .card-management-list {
+        display: flex;
+        flex-direction: column;
+        min-height: 0
+    }
+
+    .payment-method-layout .grid {
+        flex: 1;
+        height: auto;
+        min-height: 0
+    }
+
+    .payment-method-layout .payment-method-content {
+        min-height: 0;
+        overflow-y: auto
+    }
 }
 
 .account-management-table,

@@ -1,4 +1,4 @@
-import { api, beginNavigation, setFontFamily, setFontSize, showError, runAction } from './lib.js';
+import { api, beginNavigation, cloneTemplate, loadTemplates, setFontFamily, setFontSize, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
@@ -9,6 +9,7 @@ import { categories } from './pages/categories.js';
 import { items } from './pages/items.js';
 import { search as searchPage } from './pages/search.js';
 import { openCalculator } from './components/calculator.js';
+import { createModal } from './components/modal.js';
 
 async function search(version) {
     return await searchPage(version);
@@ -40,6 +41,44 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
 }
 
 window.go = go;
+
+let openingAbout = false;
+window.openAbout = () => {
+    if (!unlocked || openingAbout || document.querySelector('.modal-backdrop:not([hidden])')) return;
+    openingAbout = true;
+    runAction(async () => {
+        try {
+            const app = document.querySelector('#app');
+            const trigger = document.activeElement;
+            const [info, templates, aboutTemplates] = await Promise.all([
+                api('/api/about'), loadTemplates('components/modal'), loadTemplates('components/about'),
+            ]);
+            if (!app.isConnected || !trigger.isConnected || document.querySelector('.modal-backdrop:not([hidden])')) return;
+            const date = new Date(Number(info.build_timestamp) * 1000);
+            if (Number.isNaN(date.getTime())) throw Error('빌드 날짜가 올바르지 않습니다.');
+            const about = cloneTemplate(aboutTemplates, 'about');
+            const heading = about.querySelector('.about-heading');
+            const content = about.querySelector('.about-content');
+            for (const [selector, value] of [
+                ['#about-name', info.name],
+                ['#about-version', info.version],
+                ['#about-build-date', date.toLocaleDateString('ko-KR')],
+                ['#about-author', info.author],
+                ['#about-copyright', info.copyright],
+            ]) {
+                about.querySelector(selector).textContent = value;
+            }
+            const modal = createModal(templates, {
+                trigger, heading, content, onClose: () => modal.element.remove(),
+            });
+            modal.dialog.classList.add('about-dialog');
+            app.append(modal.element);
+            modal.open();
+        } finally {
+            openingAbout = false;
+        }
+    });
+};
 
 function shortcutSubmit(button, shortcut, submit) {
     if (shortcut) button.dataset.shortcutSave = 'true';
@@ -117,8 +156,25 @@ export function saveActiveInput(shortcut = false) {
 window.saveActiveInput = saveActiveInput;
 
 document.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.closest?.('.modal-backdrop')) return;
+    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        const offset = !event.shiftKey && (event.key === ',' || event.code === 'Comma') ? -1
+            : !event.shiftKey && (event.key === '.' || event.code === 'Period') ? 1
+                : !event.shiftKey && event.key === '[' ? -12
+                    : !event.shiftKey && event.key === ']' ? 12 : null;
+        if (offset !== null && !document.querySelector('.modal-backdrop:not([hidden])')) {
+            const button = document.querySelector(
+                `#app .transaction-wrap .date-picker button[data-month-offset="${offset}"], ` +
+                `#app .transaction-wrap .card-month-tools button[data-month-offset="${offset}"]`,
+            );
+            if (button) {
+                event.preventDefault();
+                if (!button.disabled) button.click();
+            }
+        }
+        return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'F1') {
         event.preventDefault();
         go('ledger');

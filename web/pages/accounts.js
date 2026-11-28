@@ -281,6 +281,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             itemTemplates,
             items: items.items,
             kind: 'account_entry',
+            rowsById,
             ownerId: selectedId,
             onUpdated: () => accounts(version, selectedId),
         });

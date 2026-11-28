@@ -84,12 +84,14 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             currentPage = 1;
             runAction(() => cards(version, cardId, false));
         };
-        const previousMonth = page.querySelector('#pay-month-previous');
-        previousMonth.disabled = payMonth === '0001-01';
-        previousMonth.onclick = () => changeMonth(-1);
-        const nextMonth = page.querySelector('#pay-month-next');
-        nextMonth.disabled = payMonth === '9999-12';
-        nextMonth.onclick = () => changeMonth(1);
+        for (const [selector, offset] of [
+            ['#pay-year-previous', -12], ['#pay-month-previous', -1],
+            ['#pay-month-next', 1], ['#pay-year-next', 12],
+        ]) {
+            const button = page.querySelector(selector);
+            button.disabled = shiftMonth(payMonth, offset) === payMonth;
+            button.onclick = () => changeMonth(offset);
+        }
         page.querySelector('#pay-month-note').hidden = !selectedCard || Boolean(nextPayment);
         const payAll = page.querySelector('#pay-all');
         payAll.disabled = !selectedCard;
@@ -235,6 +237,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             itemTemplates,
             items: items.items,
             kind: 'card_charge',
+            rowsById,
             ownerId: cardId,
             onUpdated: () => cards(version, cardId, false),
             isSelectable: (category) => !String(category.code).startsWith('0'),

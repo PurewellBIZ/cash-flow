@@ -7,8 +7,8 @@ use windows::{
         UI::{
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                AppendMenuW, CreateMenu, CreatePopupMenu, SetMenu, MF_POPUP, MF_STRING, WM_COMMAND,
-                WM_NCDESTROY,
+                AppendMenuW, CreateMenu, CreatePopupMenu, SetMenu, MF_POPUP, MF_SEPARATOR,
+                MF_STRING, WM_COMMAND, WM_NCDESTROY,
             },
         },
     },
@@ -26,6 +26,7 @@ const MENU_SEARCH: usize = 1012;
 const MENU_YEAR_REPORT: usize = 1013;
 const MENU_SETTINGS: usize = 1014;
 pub(crate) const MENU_IMPORT: usize = 1015;
+const MENU_ABOUT: usize = 1016;
 
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
@@ -46,6 +47,7 @@ pub(crate) fn install_application_menu(
         let environment_text = menu_text("환경설정");
         let categories_text = menu_text("계정코드");
         let items_text = menu_text("템플릿관리");
+        let about_text = menu_text("이것은");
         AppendMenuW(file, MF_STRING, MENU_SAVE, PCWSTR(save_text.as_ptr()))?;
         AppendMenuW(file, MF_STRING, MENU_IMPORT, PCWSTR(import_text.as_ptr()))?;
         AppendMenuW(file, MF_STRING, MENU_EXIT, PCWSTR(exit_text.as_ptr()))?;
@@ -75,6 +77,8 @@ pub(crate) fn install_application_menu(
             PCWSTR(categories_text.as_ptr()),
         )?;
         AppendMenuW(settings, MF_STRING, MENU_ITEMS, PCWSTR(items_text.as_ptr()))?;
+        AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
+        AppendMenuW(settings, MF_STRING, MENU_ABOUT, PCWSTR(about_text.as_ptr()))?;
         AppendMenuW(
             menu,
             MF_POPUP,
@@ -142,6 +146,17 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
         MENU_SETTINGS => Some("go('settings')"),
         MENU_CATEGORIES => Some("go('categories')"),
         MENU_ITEMS => Some("go('items')"),
+        MENU_ABOUT => Some("window.openAbout?.()"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn about_menu_opens_modal_without_navigation() {
+        assert_eq!(menu_script(MENU_ABOUT), Some("window.openAbout?.()"));
     }
 }

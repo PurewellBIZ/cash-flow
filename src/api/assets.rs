@@ -3,7 +3,20 @@ use axum::{
     extract::Path,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
+use serde_json::json;
+
+pub(super) async fn about() -> Json<serde_json::Value> {
+    Json(json!({
+        "name": "Cash Flow",
+        "version": env!("CASHFLOW_VERSION"),
+        "build_timestamp": env!("CASHFLOW_BUILD_TIMESTAMP"),
+        "license": if env!("CARGO_PKG_LICENSE").is_empty() { "미정" } else { env!("CARGO_PKG_LICENSE") },
+        "author": env!("CARGO_PKG_AUTHORS"),
+        "copyright": env!("CARGO_PKG_AUTHORS"),
+    }))
+}
 
 pub(super) async fn index() -> Response {
     (
@@ -14,6 +27,13 @@ pub(super) async fn index() -> Response {
 }
 
 pub(super) async fn assets(Path(name): Path<String>) -> Response {
+    if name == "icon.ico" {
+        return (
+            [(header::CONTENT_TYPE, "image/x-icon")],
+            include_bytes!("../../assets/icon.ico").as_slice(),
+        )
+            .into_response();
+    }
     let (content_type, body) = match name.as_str() {
         "app.js" => (
             "text/javascript; charset=utf-8",
@@ -151,6 +171,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/html; charset=utf-8",
             include_str!("../../web/components/modal.html"),
         ),
+        "components/about.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/components/about.html"),
+        ),
         "components/calculator.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/components/calculator.html"),
@@ -182,4 +206,41 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         _ => return error("리소스를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
     };
     ([(header::CONTENT_TYPE, content_type)], body).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn about_exposes_build_metadata_and_embedded_icon() {
+        let Json(info) = about().await;
+        assert_eq!(info["version"], env!("CASHFLOW_VERSION"));
+        assert_eq!(info["author"], "NeoGenius");
+        assert_eq!(info["copyright"], "NeoGenius");
+        assert_eq!(info["license"], "미정");
+        assert!(
+            info["build_timestamp"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                > 0
+        );
+        let response = assets(Path("icon.ico".into())).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/x-icon");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], include_bytes!("../../assets/icon.ico"));
+        let response = assets(Path("components/about.html".into())).await;
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], include_bytes!("../../web/components/about.html"));
+    }
 }

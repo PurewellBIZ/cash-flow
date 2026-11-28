@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
-    './lib.js': ['api', 'beginNavigation', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
+    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
     './pages/ledger.js': ['ledger'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
@@ -12,6 +12,7 @@ const exportsByModule = {
     './pages/settings.js': ['settings'], './pages/categories.js': ['categories'],
     './pages/items.js': ['items'], './pages/search.js': ['search'],
     './components/calculator.js': ['openCalculator'],
+    './components/modal.js': ['createModal'],
 };
 
 test('F12 marks only its synchronous submit, including button and row shortcuts', async () => {
@@ -98,6 +99,67 @@ test('F8 opens the account transfer only outside a modal', async () => {
     assert.equal(clicks, 1);
 });
 
+test('date shortcuts use the current transaction screen buttons and respect modal and key state', async () => {
+    let keydown;
+    let screen = 'ledger';
+    let modal = false;
+    const clicked = [];
+    const buttons = new Map([-12, -1, 1, 12].map((offset) => [offset, { click: () => clicked.push(offset) }]));
+    const document = {
+        addEventListener(_, handler) { keydown = handler; },
+        querySelector(selector) {
+            if (selector === '.modal-backdrop:not([hidden])') return modal ? {} : null;
+            if (!selector.startsWith('#app .transaction-wrap')) return {};
+            if (screen === 'other') return null;
+            const type = screen === 'cards' ? '.card-month-tools' : '.date-picker';
+            const match = selector.match(/data-month-offset="(-?\d+)"/);
+            return selector.includes(type) && match ? buttons.get(Number(match[1])) : null;
+        },
+    };
+    const context = createContext({ document, window: {} });
+    const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            this.setExport(name, name === 'api' ? () => new Promise(() => {}) : () => {});
+        }
+    }, { context }));
+    await module.evaluate();
+    const press = (key, options = {}) => {
+        const event = {
+            key, ctrlKey: true, target: { closest() { return false; } },
+            preventDefault() { this.prevented = true; }, ...options,
+        };
+        keydown(event);
+        return event.prevented;
+    };
+    for (screen of ['ledger', 'accounts', 'cards']) {
+        for (const [key, options, offset] of [
+            [',', { code: 'Comma' }, -1], ['.', { code: 'Period' }, 1],
+            ['[', {}, -12], [']', {}, 12],
+            [',', {}, -1], ['.', {}, 1],
+        ]) {
+            assert.equal(press(key, options), true);
+            assert.equal(clicked.pop(), offset);
+        }
+    }
+    buttons.get(-12).disabled = true;
+    assert.equal(press('['), true);
+    assert.equal(clicked.length, 0);
+    for (const options of [{ isComposing: true }, { keyCode: 229 }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { defaultPrevented: true }]) {
+        assert.equal(press('[', options), undefined);
+    }
+    assert.equal(press('<', { shiftKey: true, code: 'Comma' }), undefined);
+    assert.equal(press('>', { shiftKey: true, code: 'Period' }), undefined);
+    modal = true;
+    assert.equal(press(']'), undefined);
+    modal = false;
+    assert.equal(press(']', { target: { closest: () => true } }), undefined);
+    screen = 'other';
+    assert.equal(press(']'), undefined);
+    assert.equal(clicked.length, 0);
+});
+
 test('opening transaction pages requests focus for the current navigation', async () => {
     const active = {};
     const calls = [];
@@ -124,4 +186,63 @@ test('opening transaction pages requests focus for the current navigation', asyn
     assert.equal(calls[0][1][2].active, active);
     assert.equal(calls[1][1][2].active, active);
     assert.equal(calls[2][1][3].active, active);
+});
+
+test('about menu opens one modal with build details without navigating', async () => {
+    let opened;
+    let apiCalls = 0;
+    let navigationCalls = 0;
+    const templateNames = [];
+    const fields = Object.fromEntries(['name', 'version', 'build-date', 'author', 'copyright'].map((name) => [`#about-${name}`, {}]));
+    const content = {};
+    const heading = {};
+    const about = { querySelector: (selector) => selector === '.about-heading' ? heading : selector === '.about-content' ? content : fields[selector] };
+    const app = { isConnected: true, append(element) { this.modal = element; } };
+    const trigger = { isConnected: true, focus() {} };
+    const document = {
+        activeElement: trigger,
+        addEventListener() {},
+        querySelector(selector) { return selector === '#app' ? app : null; },
+    };
+    const context = createContext({ document, window: {} });
+    const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            const value = name === 'api' ? async (url) => {
+                if (url === '/api/unlock') return { locked: false };
+                if (url === '/api/about') {
+                    apiCalls++;
+                    return { name: 'Cash Flow', version: '0.1.0', build_timestamp: '1704067200', license: '미정', author: 'NeoGenius', copyright: '권리자' };
+                }
+                return {};
+            } : name === 'beginNavigation' ? () => { navigationCalls++; return 1; }
+                : name === 'loadTemplates' ? async (name) => { templateNames.push(name); return {}; }
+                    : name === 'cloneTemplate' ? (_, id) => { assert.equal(id, 'about'); return about; }
+                    : name === 'runAction' ? (action) => action()
+                        : name === 'createModal' ? (_, options) => {
+                            opened = options;
+                            return { element: {}, dialog: { classList: { add() {} } }, open() {} };
+                        }
+                            : () => {};
+            this.setExport(name, value);
+        }
+    }, { context }));
+    await module.evaluate();
+    await new Promise((resolve) => setImmediate(resolve));
+    navigationCalls = 0;
+    context.window.openAbout();
+    context.window.openAbout();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(apiCalls, 1);
+    assert.equal(navigationCalls, 0);
+    assert.equal(opened.heading, heading);
+    assert.equal(opened.trigger, trigger);
+    assert.ok(templateNames.includes('components/about'));
+    assert.equal(opened.content, content);
+    assert.equal(fields['#about-name'].textContent, 'Cash Flow');
+    assert.equal(fields['#about-version'].textContent, '0.1.0');
+    assert.match(fields['#about-build-date'].textContent, /.+/);
+    assert.equal(fields['#about-author'].textContent, 'NeoGenius');
+    assert.equal(fields['#about-copyright'].textContent, '권리자');
 });

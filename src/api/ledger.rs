@@ -71,7 +71,7 @@ pub(super) async fn ledger(
     };
     let rows = match stmt.query_map([&query.from], |r| Ok(json!({
         "id": r.get::<_, i64>(0)?.to_string(), "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
-        "income": r.get::<_, i64>(3)?, "expense": r.get::<_, i64>(4)?,
+        "income": r.get::<_, i64>(3)?.to_string(), "expense": r.get::<_, i64>(4)?.to_string(),
         "category_code": r.get::<_, Option<String>>(5)?, "category": r.get::<_, String>(6)?,
         "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?,
         "transaction_date": r.get::<_, Option<String>>(9)?

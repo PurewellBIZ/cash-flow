@@ -2,7 +2,8 @@
 name = "cash-flow-rust"
 version = "0.1.0"
 edition = "2021"
-description = "Windows-only cash-flow desktop application built with Rust, SQLite and WebView2."
+authors = ["NeoGenius"]
+description = "Cash-flow desktop application."
 
 [dependencies]
 axum = "0.7"
@@ -28,4 +29,3 @@ winresource = "0.1"
 lto = true
 codegen-units = 1
 strip = true
-

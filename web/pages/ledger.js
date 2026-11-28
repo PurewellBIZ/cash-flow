@@ -13,6 +13,7 @@ const today = () => {
 
 const monthStart = (date) => `${date.slice(0, 7)}-01`;
 const isIncome = (code) => String(code || '').startsWith('0');
+let ledgerRequest = 0;
 const amountValue = (value) => {
     const text = String(value ?? '').replace(/,/g, '').trim();
     if (!/^\d+$/.test(text)) throw Error('금액은 0 이상의 정수로 입력해 주세요.');
@@ -38,6 +39,7 @@ function updateAmountLabel(form, amountInput, warning) {
 }
 
 export async function ledger(version, previousGrid = null, focusRequest = null) {
+    const request = ++ledgerRequest;
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, data, categories, items] = await Promise.all([
             loadTemplates('ledger'),
@@ -50,7 +52,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             api('/api/categories'),
             api('/api/items'),
         ]);
-        if (previousGrid && !previousGrid.isConnected) return;
+        if (request !== ledgerRequest || (previousGrid && !previousGrid.isConnected)) return;
         const page = cloneTemplate(templates);
         const form = page.querySelector('#ledger-form');
         const grid = page.querySelector('.grid');
@@ -133,6 +135,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             itemTemplates,
             items: items.items,
             kind: 'ledger',
+            rowsById,
             onUpdated: async () => {
                 state.edit = null;
                 state.amountChanged = false;

@@ -13,9 +13,11 @@
                 </label>
                 <div class="card-month-tools">
                     <label>결제년월
-                        <button type="button" id="pay-month-previous">&lt;한달전</button>
+                        <button type="button" id="pay-year-previous" data-month-offset="-12">&lt;1년전</button>
+                        <button type="button" id="pay-month-previous" data-month-offset="-1">&lt;한달전</button>
                         <input id="pay-month" type="month" min="0001-01" max="9999-12" required>
-                        <button type="button" id="pay-month-next">한달뒤&gt;</button>
+                        <button type="button" id="pay-month-next" data-month-offset="1">한달뒤&gt;</button>
+                        <button type="button" id="pay-year-next" data-month-offset="12">1년뒤&gt;</button>
                         까지</label>
                     <button type="button" id="pay-all">모두 결제하기</button>
                 </div>
