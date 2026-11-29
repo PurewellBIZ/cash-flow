@@ -11,7 +11,10 @@ mod version;
 
 use crate::{
     menu::menu_text,
-    storage::{application_db_path, backup_db, executable_directory, open_db},
+    storage::{
+        application_db_path, application_directories, backup_db, executable_directory, open_db,
+        StoragePaths,
+    },
 };
 use std::{
     net::SocketAddr,
@@ -53,24 +56,25 @@ fn main() {
 #[tokio::main]
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(windows))]
-    compile_error!("cash-flow-rust supports Windows only.");
+    compile_error!("cash-flow supports Windows only.");
 
-    let directory = executable_directory()?;
-    let backup_directory = directory.join("backup");
-    let path = application_db_path(&directory)?;
+    let directories = application_directories(&executable_directory()?)?;
+    let path = application_db_path(&directories)?;
+    let backup_directory = directories.backup;
     let connection =
         open_db(&path).map_err(|err| format!("데이터 열기 실패 ({}): {err}", path.display()))?;
     let unlocked = api::unlocked_on_start(&connection)
         .map_err(|err| format!("비밀번호 설정 확인 실패: {err}"))?;
     backup_db(&connection, &backup_directory)
         .map_err(|err| format!("백업 실패 ({}): {err}", backup_directory.display()))?;
+    let paths = StoragePaths::new(&path, &backup_directory)?;
     let db = Arc::new(Mutex::new(connection));
     let db_for_api = Arc::clone(&db);
-    let app = api::router(db_for_api, Arc::clone(&unlocked));
+    let app = api::router(db_for_api, Arc::clone(&unlocked)).layer(axum::Extension(paths.clone()));
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr: SocketAddr = listener.local_addr()?;
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    desktop::run(addr, db, backup_directory, unlocked)
+    desktop::run(addr, db, paths, unlocked)
 }

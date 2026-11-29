@@ -145,6 +145,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             "/api/settings",
             get(settings::settings).put(settings::update_setting),
         )
+        .route("/api/storage-paths", get(settings::storage_paths))
         .route("/api/about", get(assets::about))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
@@ -242,6 +243,44 @@ mod tests {
         let (status, body) = request_with_status(address, method, path, body);
         assert_eq!(status, 200, "{body}");
         body
+    }
+
+    #[tokio::test]
+    async fn storage_paths_require_unlock_and_report_actual_directories() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let data = std::env::current_dir().unwrap();
+        let backup = std::env::temp_dir();
+        let expected_data = crate::storage::explorer_directory(&data).unwrap();
+        let expected_backup = crate::storage::explorer_directory(&backup).unwrap();
+        let paths = crate::storage::StoragePaths { data, backup };
+        let unlocked = Arc::new(AtomicBool::new(false));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(Arc::new(Mutex::new(db)), unlocked).layer(Extension(paths)),
+            )
+            .await
+            .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request_with_status(address, "GET", "/api/storage-paths", "").0,
+                401
+            );
+            assert_eq!(
+                request(address, "POST", "/api/unlock", r#"{"password":""}"#)["ok"],
+                true
+            );
+            let result = request(address, "GET", "/api/storage-paths", "");
+            assert_eq!(result["data"], expected_data);
+            assert_eq!(result["backup"], expected_backup);
+        })
+        .await
+        .unwrap();
+        server.abort();
     }
 
     #[tokio::test]
@@ -362,6 +401,45 @@ mod tests {
             assert_eq!(
                 request(address, "GET", "/api/settings", "")["calculator_mode"],
                 "component"
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn backup_retention_can_be_saved_and_rejects_invalid_values() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["backup_retention_days"],
+                "15"
+            );
+            let body = r#"{"key":"backup_retention_days","value":"30"}"#;
+            assert_eq!(
+                request_with_status(address, "PUT", "/api/settings", body).0,
+                200
+            );
+            for value in ["", "0", "-1", "1.5", "+1", "4294967296"] {
+                let body = json!({"key":"backup_retention_days","value":value}).to_string();
+                assert_eq!(
+                    request_with_status(address, "PUT", "/api/settings", &body).0,
+                    400
+                );
+            }
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["backup_retention_days"],
+                "30"
             );
         })
         .await

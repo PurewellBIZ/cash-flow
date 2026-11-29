@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Cash Flow Rust is a Korean-language Windows-only household accounting desktop
+Cash Flow is a Korean-language Windows-only household accounting desktop
 application. The main executable contains an Axum localhost API, SQLite storage,
 and a WebView2 user interface. Legacy MDB import is a separate executable.
 
@@ -19,8 +19,8 @@ requests a source comparison or migration change.
 - Local API: Axum and Tokio, bound to an ephemeral `127.0.0.1` port
 - Database: SQLite through `rusqlite` with the bundled SQLite library
 - Windows resources: `winresource` embeds `assets\icon.ico` in the executable
-- Required build tools: Visual Studio Build Tools Desktop C++ workload and
-  WebView2 Runtime
+- Required build tools: Visual Studio Build Tools Desktop C++ workload,
+  Windows SDK MakeAppx and SignTool, and WebView2 Runtime
 - Application and Windows executable versions come from the nearest reachable
   Git tag matching `vX.Y.Z`, with the leading `v` removed. Each component
   must fit a Windows version word (0–65535). Builds require Git and at least
@@ -37,8 +37,10 @@ From PowerShell in this directory:
 The release executables are written to `target\x86_64-pc-windows-msvc\release`
 as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both and
 `THIRD_PARTY_NOTICES.txt` to `dist` without touching existing data or backups.
-Keep the executables in the same folder; default data and backup locations are
-relative to the folder from which each executable is run.
+It also builds a signed MSIX package and exports its public certificate there.
+Keep the portable executables in the same folder; absent `cash-flow.ini`, the
+folder containing the executable must be writable and holds its data and
+backups. Running from `dist` and `target` therefore uses different data.
 
 Equivalent direct commands are:
 
@@ -57,6 +59,35 @@ cargo test --target x86_64-pc-windows-msvc imports_example_databases -- --ignore
 The MSVC environment must be available when running Cargo. If it is not
 available in the current shell, run Cargo from a Visual Studio Developer
 PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
+
+For VS Code, install the Microsoft C/C++ and rust-analyzer extensions.
+`Ctrl+Shift+B` runs the debug build (the release task is also available),
+`F5` starts debugging, and `Ctrl+F5` runs without debugging. Select either
+`Cash Flow (Windows)` or `Cash Flow Import (Windows)` in the run configuration.
+The debug executables share their executable-directory database and lock.
+
+## MSIX Packaging
+
+`build-msix.ps1` builds `dist\cash-flow-<version>-x64.msix` and exports the
+public certificate as `dist\cash-flow-msix.cer`. It generates
+`target\msix\AppxManifest.xml` from `AppxManifest.in.xml`. Run
+`.\build-msix.ps1` to package an existing release executable; if it is absent,
+the script runs `build-windows.ps1`. Run `build-windows.ps1` to incorporate
+source changes even when an existing release executable is present.
+
+The package is signed with a self-signed certificate in the current user's
+certificate store. On the installation machine, trust the public certificate
+only if appropriate by running this in an administrator PowerShell:
+
+```powershell
+Import-Certificate -FilePath .\dist\cash-flow-msix.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+```
+
+Self-signing does not replace a publicly trusted release signature. The old
+`CashFlowRust` MSIX has a different identity and certificate and installs as a
+separate app; back up its data before removal and move it to the new app
+manually, and trust the new public certificate. The MSIX does not include
+`cash-flow-import.exe`.
 
 ## Repository Layout
 
@@ -128,7 +159,8 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
 - `build.rs`: Windows resource compilation, including the application icon.
 - `assets\icon.ico`: copied application icon used for the Windows executable.
 - `build-windows.ps1`: Windows x64 release build wrapper.
-- `README.md`: user-facing build and runtime information.
+- `build-msix.ps1` and `AppxManifest.in.xml`: MSIX packaging and manifest template.
+- `README.md`: user-facing overview and build instructions.
 - `THIRD_PARTY_NOTICES.txt`: separate Windows dependency license inventory.
 
 ## Third-Party License Inventory
@@ -149,8 +181,8 @@ The inventory is not a substitute for checking each license's attribution,
 license-text, or source-distribution requirements before release. Verify
 other shipped assets and separately installed runtimes independently.
 
-The application menu is native Win32, not HTML. The `파일`, page, and `설정`
-menus are created in `src\menu.rs`; their commands call the JavaScript
+On Windows the application menu is native Win32, not HTML. The `파일`, page,
+and `설정` menus are created in `src\menu.rs`; their commands call the JavaScript
 `go(...)` function through the WebView2 script evaluation API. Keep navigation
 entries in the native menu and do not reintroduce a web navigation bar unless
 explicitly requested.
@@ -174,18 +206,40 @@ SQLite databases inside the project directory may be reset and reimported
 as needed. Example MDB import data is in the project's `example` directory.
 Do not reset databases outside the project directory without explicit approval.
 
-The default database path is:
+Without `cash-flow.ini`, the default database path is:
 
 ```text
 <executable directory>\data\cashflow.sqlite
 ```
 
-On first use, the previous `%APPDATA%\CashFlowRust\cashflow.sqlite` is copied
-if present. Startup and confirmed normal exit update `cashflow-YYYYMMDD.sqlite`
-in the executable directory's `backup` folder. Pre-import snapshots use
+The MSIX includes `cash-flow.ini` next to the executable:
+
+```ini
+[main]
+install_method=[misx]
+data_path=%LOCALDATA%\cash-flow\data
+backup_path=%LOCALDATA%\cash-flow\backup
+```
+
+`%LOCALDATA%` resolves to the current user's local app data folder. INI paths
+must be absolute or start with `%LOCALDATA%`. `CASHFLOW_DB_PATH` overrides
+only the database file path, not the backup directory. The importer and main
+application use the same INI and override policy.
+
+If the target database does not exist, the application copies previous local
+installed data when available, or `%APPDATA%\CashFlowRust\cashflow.sqlite`.
+Existing document-folder backups are left unchanged. Previous MSIX package
+data may not be migrated automatically across package identities. Removing an
+MSIX can delete both its data and backups, so keep separate backups.
+
+Startup and confirmed normal exit update `cashflow-YYYYMMDD.sqlite` in the
+configured backup folder (the executable directory's `backup` without INI).
+Pre-import snapshots use
 `cashflow-import-YYYYMMDD.sqlite` and are updated on repeated imports that day;
-together with older automatic backups, only the newest 15 are
-retained. Do not apply retention to migration temporary files or unrelated
+together with older automatic backups, are retained for the configured
+`backup_retention_days` (default 15, counting today). Remove expired backups
+after a successful backup; there is no file-count limit. Do not apply retention
+to the live database, migration temporary files, or unrelated
 files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
 `gagyebu\data\cashflow.sqlite` file. The schema preserves the original
 application's main tables:
@@ -223,19 +277,28 @@ The standalone `cash-flow-import.exe` opens a folder picker, requires MDB
 files, creates a backup, then imports the legacy
 `homemaster.mdb` and `asset.mdb` tables in one transaction. The importer uses
 the pure-Rust `jetdb` reader embedded in the importer; no mdbtools command or
-other external MDB process is required. Import errors are shown in a native
+other external MDB process is required. A progress window reports completed
+stages and the current operation; it cannot be closed during import, and only
+reaches completion after the transaction commits. The window uses the same
+single-instance marker and lock as the main application. Import errors are shown in a native
 message box and leave the existing database unchanged when the transaction
 rolls back. Unreadable MDB rows also abort the import, and card tables are
 recreated within the same transaction. Card account references use the
 legacy account serial number and must resolve; expiry indices add 2001 to
 the year and 1 to the month. Only verified previous-month billing period
-codes are converted. The importer and main application share the executable-
-directory and `CASHFLOW_DB_PATH` policy and cannot run simultaneously.
+codes are converted. The importer and main application cannot run simultaneously.
+
+The settings screen displays the actual database parent and backup directories
+as read-only paths below the editable settings with a blank gap. Its open buttons use fixed native IPC commands to open
+those directories in File Explorer, including `CASHFLOW_DB_PATH` overrides.
 
 When adding a route, keep SQL parameterized with rusqlite parameters. Do not
 interpolate request values into SQL.
 
 ## Account and Card Workflows
+
+Shortcut names in this section describe current Windows behavior and the
+planned Linux behavior; macOS uses the cross-platform rules below.
 
 - Account and card selectors support wheel navigation and must ignore stale
   responses after a newer selection. Their management screens persist ordering
@@ -311,17 +374,120 @@ interpolate request values into SQL.
   reopening the graph reset these exclusions. Use `BigInt` for exact
   aggregation and formatted amounts; SVG coordinates use `Number`.
 
+## Cross-Platform Target Rules
+
+These are requirements for the planned macOS and Linux port; the current code
+and build commands above remain Windows-only until that port is implemented.
+
+- Support the main application on Windows, macOS, and Linux with the smallest
+  practical changes. Reuse the Rust API, SQLite schema, and embedded web UI;
+  isolate only platform-specific integration. Preserve existing Windows builds,
+  portable and MSIX behavior, and the Windows-only MDB importer. macOS and
+  Linux must not build or require the importer or its MDB dependencies.
+- Keep Tao and Wry, using each platform's native webview and native application
+  menu. Define application menu items and dispatch once for all three platforms;
+  limit platform-specific code to native menu attachment and unavoidable
+  platform behavior. Do not introduce an external browser, separate server, or
+  web navigation bar. Keep navigation and UI commands on the event-loop thread.
+- Linux shortcuts follow Windows. On macOS replace Ctrl with Command in the
+  Windows shortcuts; keep other keys and modifiers unchanged, including function
+  keys. Update menu labels, on-screen hints, handlers, and tests together.
+  Preserve IME, modal, and input behavior; verify and report OS shortcut conflicts
+  rather than silently remapping them.
+- Preserve the unlock gate, local IPC origin validation, error reporting, exit
+  confirmation, backups, and single-instance protection on every platform.
+  Never replace single-instance locking with a no-op; account for second-launch
+  activation and report platform limitations explicitly.
+- Preserve Windows paths and migration behavior. Define writable macOS and
+  Linux data and backup locations before implementation, respecting
+  `CASHFLOW_DB_PATH` and avoiding implicit overwrite or migration of existing
+  databases. Preserve atomic backup replacement and no-overwrite migration
+  semantics, including error handling and retention exclusions.
+- Adapt native dialogs, directory opening, window mode, calculator selection,
+  font fallbacks, and webview storage to each platform without exposing
+  nonfunctional Windows-only options. Preserve built-in calculator availability.
+- Gate Windows dependencies, APIs, resources, and importer at the appropriate
+  target boundary. Build-script host configuration is not the same as the
+  Cargo target; check the target when compiling platform resources. Keep Git
+  tag versioning and embedded assets on all platforms.
+- Document platform prerequisites, build commands, shortcuts, storage paths,
+  and any limitations in `README.md`. Update dependency notices for every
+  shipped platform when the resolved dependencies change.
+- Verify native builds and tests on Windows, macOS, and Linux; cross-compilation
+  or JavaScript tests alone do not prove native runtime behavior. Exercise
+  startup, unlock, menus and shortcuts, save, backup and exit, single instance,
+  settings, and directory opening. Report platforms that cannot be tested.
+
+## Platform-Specific Components
+
+This is an inventory for the port, not a claim that macOS or Linux support is
+already implemented. Alternatives below are candidates; verify API availability
+and native behavior before choosing dependencies or implementations.
+
+| Component | Windows (existing) | macOS (planned) | Linux (planned) |
+| --- | --- | --- | --- |
+| Window and webview | Tao + Wry/WebView2; Windows controller hooks | Tao + Wry/WKWebView | Tao + Wry/WebKitGTK and GTK |
+| Application menu | Currently Win32 in `src\menu.rs`; planned shared menu with native Windows backend | Shared menu with native macOS backend | Shared menu with native GTK backend |
+| Shortcuts | Existing Ctrl and function keys | Command replaces Ctrl; other keys unchanged | Same as Windows |
+| Browser keys | WebView2 handler blocks F5 and handles F11 | Implement equivalent app behavior with platform APIs; verify OS conflicts | Implement equivalent app behavior with platform APIs |
+| Dialogs | Win32 message boxes and WebView2 script-dialog hook | Native dialogs or webview support, verified for alert/confirm and focus | Native dialogs or webview support, verified for alert/confirm and focus |
+| Single instance | Named mutex and Win32 window activation in `src\single_instance.rs`; shared with importer | OS-supported exclusive lock and second-launch activation | OS-supported exclusive lock and second-launch activation; verify X11/Wayland behavior |
+| Data and backups | Executable directory or INI paths; Windows-specific migration | Writable per-user locations to be decided | Writable per-user locations to be decided |
+| Backup publication | `MoveFileExW` replaces backups; `MoveFileW` publishes migrations without overwrite | Atomic replacement and no-overwrite publication with equivalent failure handling | Atomic replacement and no-overwrite publication with equivalent failure handling |
+| Open directories | `ShellExecuteW` and Windows path normalization | Native Finder integration, e.g. `open` | Desktop integration, e.g. `xdg-open` |
+| Calculator | Windows calculator or shared built-in calculator | Built-in calculator; decide separately whether to offer a system calculator | Built-in calculator; decide separately whether to offer a system calculator |
+| Fonts | Windows font options and `Malgun Gothic` default | Available Korean-capable system font fallback | Available Korean-capable system font fallback |
+| Icons and packaging | `winresource`, ICO, portable executables and MSIX | Platform icon and packaging approach to be decided | Platform icon and packaging approach to be decided |
+| MDB import | Separate `cash-flow-import.exe`, `jetdb` and import UI | Not built or shipped | Not built or shipped |
+| Prerequisites | MSVC, Windows SDK, WebView2 Runtime | Rust, Git and native macOS build tools | Rust, Git and GTK/WebKitGTK development and runtime dependencies |
+
+`src\desktop.rs`, `src\menu.rs`, `src\single_instance.rs`, `src\storage.rs`,
+`src\main.rs`, `build.rs`, and `Cargo.toml` contain the principal native
+boundaries. Calculator and font choices also affect `schema.sql`,
+`src\api\settings.rs`, `web\pages\settings.*`, and
+`web\components\calculator.js`: handle existing stored Windows values
+explicitly on other platforms without silently rewriting user settings.
+Keep the Axum API, SQLite data model, embedded pages, and shared calculator
+independent of these platform integrations where possible.
+
+## Shared Native Menu Plan
+
+- Replace the existing Windows-only menu construction with one shared
+  definition of labels, commands, and dispatch. Evaluate `muda` as a native
+  menu backend for Windows, macOS, and GTK 3; verify its version and GTK types
+  against the existing Tao/Wry versions before adding it. Do not add a separate
+  menu framework alongside it or a custom abstraction unless needed.
+- Attach the menu using each backend's native window or application integration.
+  Create and operate macOS menus on the main thread. Forward menu events through
+  Tao's event-loop proxy and retain the existing command behavior, unlock gate,
+  exit confirmation, backup, and error reporting.
+- Preserve the existing Windows menu layout and direct navigation commands.
+  `muda` allows only submenus at the macOS menu root, while the current Windows
+  menu has direct top-level navigation items. Decide the macOS presentation
+  before implementation rather than assuming an identical native layout.
+- Avoid duplicate shortcuts between menu accelerators and the webview. Verify
+  F1/F2/F3/F12, modal and IME behavior, and macOS Command substitutions;
+  `muda` documents an additional Windows message-loop requirement for native
+  accelerators, so verify integration before using them.
+- `src\menu.rs` currently removes the Windows single-instance window marker
+  during window destruction. If its subclass hook is removed, preserve marker
+  cleanup independently; do not alter the importer's existing lock behavior.
+- Validate menu clicks, keyboard navigation, locked-state blocking, save, and
+  exit on all three platforms. If dependencies change, update `Cargo.lock`,
+  platform prerequisites, and the third-party license inventory.
+
 ## Windows and Native UI Rules
 
-- Keep the crate Windows-only. The source deliberately emits a compile error
-  for non-Windows builds.
+- The current source deliberately emits a compile error for non-Windows builds;
+  remove that restriction only as part of the planned cross-platform port.
 - Preserve `#![cfg_attr(windows, windows_subsystem = "windows")]` so the
   packaged application does not open a console window.
-- Use the native Win32 menu for application-level navigation.
-- Use the existing menu command IDs and message hook pattern when extending
-  menu behavior. Menu commands must be handled on the Tao event-loop thread.
-- Keep WebView2 as the rendering engine; do not replace it with a browser
-  process or a separate development server.
+- Use the native Win32 menu for application-level navigation on Windows.
+- Until the shared menu is implemented, use the existing menu command IDs and
+  message hook pattern when extending Windows menu behavior. Afterwards, retain
+  equivalent commands and event-loop-thread handling.
+- Keep WebView2 as the Windows rendering engine; do not replace it with a
+  browser process or a separate development server.
 - Keep the executable self-contained. SQLite is bundled; Web UI assets are
   compiled into the executable with `include_str!`.
 - Preserve the application icon pipeline: update `assets\icon.ico` and let
@@ -337,6 +503,9 @@ interpolate request values into SQL.
   copying/pasting decimal numbers up to 30 digits.
 
 ## Transaction Entry Forms
+
+Shortcut names in this section describe current Windows behavior and the
+planned Linux behavior; macOS uses the platform-specific mapping above.
 
 - Keep the ledger, account, and card forms consistent: date, item, category,
   amount, and optional memo. Dates default to today; date, item, category, and

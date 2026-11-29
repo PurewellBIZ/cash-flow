@@ -275,7 +275,12 @@ fn legacy_card_account(value: &str, account_ids: &HashSet<i64>) -> Result<Option
     Ok(Some(id))
 }
 
-pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn import_legacy(
+    folder: &FsPath,
+    db: &Db,
+    progress: &mut impl FnMut(u8, &'static str),
+) -> Result<(), Box<dyn std::error::Error>> {
+    progress(2, "계정분류 읽는 중");
     let groups = mdb_rows(folder, "homemaster.mdb", "계정분류")?
         .into_iter()
         .map(|r| {
@@ -285,6 +290,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
             ))
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    progress(3, "계정과목 읽는 중");
     let categories = mdb_rows(folder, "homemaster.mdb", "계정과목")?
         .into_iter()
         .map(|r| {
@@ -295,6 +301,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
 
+    progress(4, "가계부 거래 읽는 중");
     let mut ledger = mdb_rows(folder, "homemaster.mdb", "내역")?
         .into_iter()
         .map(|r| {
@@ -319,6 +326,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     remap_legacy_ids(&mut ledger, "ledger")?;
 
+    progress(5, "통장 정보 읽는 중");
     let accounts = mdb_rows(folder, "asset.mdb", "통장정보")?
         .into_iter()
         .map(|r| {
@@ -345,6 +353,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
 
+    progress(6, "통장 거래 읽는 중");
     let mut entries = mdb_rows(folder, "asset.mdb", "통장거래")?
         .into_iter()
         .map(|r| {
@@ -376,6 +385,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     remap_legacy_ids(&mut entries, "account_entries")?;
 
+    progress(7, "카드 정보 읽는 중");
     let mut cards = mdb_rows(folder, "asset.mdb", "카드정보")?
         .into_iter()
         .map(|r| {
@@ -430,6 +440,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
 
+    progress(8, "카드 거래 읽는 중");
     let mut charges = mdb_rows(folder, "asset.mdb", "카드거래")?
         .into_iter()
         .map(|r| {
@@ -474,6 +485,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     remap_legacy_ids(&mut charges, "card_charges")?;
 
+    progress(9, "거래와 계정 연결 중");
     let account_ids = accounts
         .iter()
         .map(|account| account[0].trim().parse::<i64>())
@@ -511,6 +523,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         }
     }
 
+    progress(10, "데이터 교체 준비 중");
     let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
     let tx = db.transaction()?;
     reset_card_tables_for_import(&tx)?;
@@ -531,6 +544,7 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
         "DELETE FROM sqlite_sequence WHERE name IN ('ledger','account_entries','card_charges')",
         [],
     )?;
+    progress(11, "계정분류와 계정과목 저장 중");
     for (code, name) in groups {
         tx.execute(
             "INSERT INTO category_groups(code,name) VALUES (?,?)",
@@ -543,21 +557,27 @@ pub(crate) fn import_legacy(folder: &FsPath, db: &Db) -> Result<(), Box<dyn std:
             params![code, name],
         )?;
     }
+    progress(12, "가계부 거래 저장 중");
     for row in ledger {
         tx.execute("INSERT INTO ledger(id,date,title,income,expense,category_code,memo) VALUES (?,?,?,?,?,?,?)", params![row[0].parse::<i64>()?, row[1], row[2], row[3].parse::<i64>()?, row[4].parse::<i64>()?, if row[5].is_empty() { None } else { Some(row[5].clone()) }, if row[6].is_empty() { None } else { Some(row[6].clone()) }])?;
     }
+    progress(13, "통장 정보 저장 중");
     for row in accounts {
         tx.execute("INSERT INTO accounts(id,bank,name,owner,init_balance,account_number,issued_date,maturity_date,memo,legacy_number,s1,s2,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", params![row[0].parse::<i64>()?, row[1], row[2], row[3], row[4].parse::<i64>()?, row[5], row[6], row[7], row[8], row[9].parse::<i64>().ok(), row[10], row[11], legacy_account_active(&row[12])?])?;
     }
+    progress(14, "통장 거래 저장 중");
     for row in entries {
         tx.execute("INSERT INTO account_entries(id,account_id,date,title,deposit,withdrawal,memo) VALUES (?,?,?,?,?,?,?)", params![row[0].parse::<i64>()?, row[1].parse::<i64>()?, row[2], row[3], row[4].parse::<i64>()?, row[5].parse::<i64>()?, if row[6].is_empty() { None } else { Some(row[6].clone()) }])?;
     }
+    progress(15, "카드 정보 저장 중");
     for row in cards {
         tx.execute("INSERT INTO cards(id,company,name,pay_day,card_number,expiry_year,expiry_month,cycle_number,account_number,credit_limit,cash_service_limit,loan_limit,issued_at,memo,legacy_number,payment_period_1,payment_period_2,payment_period_3,payment_period_4,cash_period_1,cash_period_2,cash_period_3,cash_period_4,s1,s2,account_id,billing_start_month,billing_start_day,billing_end_month,billing_end_day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rusqlite::params_from_iter(row.iter().map(|v| if v.is_empty() { None } else { Some(v.as_str()) })))?;
     }
+    progress(16, "카드 거래 저장 중");
     for row in charges {
         tx.execute("INSERT INTO card_charges(id,card_id,used_date,title,amount,fee,installments,paid,pay_date,memo,category_code) VALUES (?,?,?,?,?,?,?,?,?,?,?)", params![row[0].parse::<i64>()?, row[1].parse::<i64>()?, row[2], row[3], row[4].parse::<i64>()?, row[5].parse::<i64>()?, row[6].parse::<i64>().unwrap_or(0), row[7].parse::<i64>()?, row[8], if row[9].is_empty() { None } else { Some(row[9].clone()) }, if row[10].is_empty() { None } else { Some(row[10].clone()) }])?;
     }
+    progress(17, "변경 사항 확정 중");
     tx.commit()?;
     Ok(())
 }
@@ -741,7 +761,7 @@ mod tests {
              BEGIN SELECT RAISE(FAIL,'test import failure'); END;",
         )?;
         let db = Arc::new(Mutex::new(connection));
-        assert!(import_legacy(&folder, &db).is_err());
+        assert!(import_legacy(&folder, &db, &mut |_, _| {}).is_err());
         {
             let connection = db.lock().map_err(|_| "database lock failed")?;
             assert_eq!(
@@ -785,7 +805,7 @@ mod tests {
             assert!(!exists);
             connection.execute_batch("DROP TRIGGER reject_import")?;
         }
-        import_legacy(&folder, &db)?;
+        import_legacy(&folder, &db, &mut |_, _| {})?;
 
         let connection = db.lock().map_err(|_| "database lock failed")?;
         assert_eq!(

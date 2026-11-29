@@ -413,7 +413,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cash-flow-rust"
+name = "cash-flow"
 version = "0.1.0"
 dependencies = [
  "axum",

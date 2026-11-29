@@ -1,9 +1,10 @@
 use super::{error, lock_db, AppState};
+use crate::storage::{explorer_directory, parse_backup_retention_days, StoragePaths};
 use axum::{
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
+    Extension, Json,
 };
 use rusqlite::params;
 use serde::Deserialize;
@@ -78,6 +79,28 @@ pub(super) async fn settings(State(state): State<AppState>) -> Response {
     Json(Value::Object(result)).into_response()
 }
 
+pub(super) async fn storage_paths(Extension(paths): Extension<StoragePaths>) -> Response {
+    let data = match explorer_directory(&paths.data) {
+        Ok(path) => path,
+        Err(err) => {
+            return error(
+                format!("데이터 폴더 확인 실패: {err}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+        }
+    };
+    let backup = match explorer_directory(&paths.backup) {
+        Ok(path) => path,
+        Err(err) => {
+            return error(
+                format!("백업 폴더 확인 실패: {err}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+        }
+    };
+    Json(json!({ "data": data, "backup": backup })).into_response()
+}
+
 pub(super) async fn update_setting(
     State(state): State<AppState>,
     Json(input): Json<SettingInput>,
@@ -99,6 +122,12 @@ pub(super) async fn update_setting(
             .is_none()
     {
         return error("결산일은 1~28 사이여야 합니다.", StatusCode::BAD_REQUEST);
+    }
+    if input.key == "backup_retention_days" && parse_backup_retention_days(&input.value).is_none() {
+        return error(
+            "백업 보관 일수는 1~4294967295 사이의 정수여야 합니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if input.key == "calculator_mode" && !matches!(input.value.as_str(), "windows" | "component") {
         return error("계산기 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);

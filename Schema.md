@@ -184,7 +184,7 @@
 | `setting_value` | TEXT | NOT NULL | 설정값 |
 | `updated_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 마지막 갱신 시각 |
 
-초기 설정: `settle_day`(결산일, `25`), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `windows`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
+초기 설정: `settle_day`(결산일, `25`), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `windows`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
 
 ## 스키마 버전
 

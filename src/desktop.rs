@@ -1,7 +1,7 @@
 use crate::{
     menu::{install_application_menu, install_menu_handler, menu_script, menu_text, MENU_EXIT},
     single_instance,
-    storage::{backup_db, Db},
+    storage::{backup_db, explorer_directory, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rusqlite::{params, OptionalExtension};
@@ -38,8 +38,10 @@ use windows::{
     Win32::{
         Foundation::HWND,
         UI::Input::KeyboardAndMouse::{VK_F11, VK_F5},
+        UI::Shell::ShellExecuteW,
         UI::WindowsAndMessaging::{
             MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_YESNO,
+            SW_SHOWNORMAL,
         },
     },
 };
@@ -50,6 +52,8 @@ const OPEN_SCRIPT_DIALOG: usize = 2001;
 const SET_WINDOW_NORMAL: usize = 2002;
 const SET_WINDOW_FULLSCREEN: usize = 2003;
 const TOGGLE_WINDOW_MODE: usize = 2004;
+const OPEN_DATA_DIRECTORY: usize = 2005;
+const OPEN_BACKUP_DIRECTORY: usize = 2006;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WindowMode {
@@ -271,7 +275,7 @@ fn backup_on_exit(db: &Db, directory: &FsPath, hwnd: HWND) -> bool {
 pub(crate) fn run(
     addr: SocketAddr,
     db: Db,
-    backup_directory: PathBuf,
+    paths: StoragePaths,
     unlocked: Arc<AtomicBool>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoopBuilder::<usize>::with_user_event().build();
@@ -321,6 +325,8 @@ pub(crate) fn run(
                     "open-calculator" => Some(OPEN_CALCULATOR),
                     "window-mode:normal" => Some(SET_WINDOW_NORMAL),
                     "window-mode:fullscreen" => Some(SET_WINDOW_FULLSCREEN),
+                    "open-data-directory" => Some(OPEN_DATA_DIRECTORY),
+                    "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
                     _ => None,
                 }
             } else {
@@ -330,8 +336,10 @@ pub(crate) fn run(
                 if let Err(err) = proxy.send_event(command) {
                     let (message, title) = if command == OPEN_CALCULATOR {
                         ("계산기 실행 요청에 실패했습니다", "계산기 오류")
-                    } else {
+                    } else if command == SET_WINDOW_NORMAL || command == SET_WINDOW_FULLSCREEN {
                         ("창 모드 변경 요청에 실패했습니다", "창 모드 오류")
+                    } else {
+                        ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
                     };
                     let text = menu_text(&format!("{message}: {err}"));
                     let title = menu_text(title);
@@ -410,7 +418,7 @@ pub(crate) fn run(
                     eprintln!("창 크기 저장 실패: {err}");
                 }
                 *control_flow =
-                    if confirm_exit(&db, hwnd) && backup_on_exit(&db, &backup_directory, hwnd) {
+                    if confirm_exit(&db, hwnd) && backup_on_exit(&db, &paths.backup, hwnd) {
                         ControlFlow::Exit
                     } else {
                         ControlFlow::Wait
@@ -454,7 +462,7 @@ pub(crate) fn run(
                         eprintln!("창 크기 저장 실패: {err}");
                     }
                     *control_flow = if confirm_exit(&db, hwnd)
-                        && backup_on_exit(&db, &backup_directory, hwnd)
+                        && backup_on_exit(&db, &paths.backup, hwnd)
                     {
                         ControlFlow::Exit
                     } else {
@@ -507,6 +515,32 @@ pub(crate) fn run(
                                 PCWSTR(title.as_ptr()),
                                 MB_ICONERROR | MB_OK,
                             );
+                        }
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == OPEN_DATA_DIRECTORY || command == OPEN_BACKUP_DIRECTORY {
+                    let path = if command == OPEN_DATA_DIRECTORY {
+                        &paths.data
+                    } else {
+                        &paths.backup
+                    };
+                    let result = explorer_directory(path).and_then(|path| {
+                        let path = menu_text(&path);
+                        let operation = menu_text("open");
+                        let result = unsafe {
+                            ShellExecuteW(hwnd, PCWSTR(operation.as_ptr()), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL)
+                        };
+                        let code = result.0 as isize;
+                        if code <= 32 {
+                            return Err(format!("Windows 오류 코드: {code}").into());
+                        }
+                        Ok(())
+                    });
+                    if let Err(err) = result {
+                        let text = menu_text(&format!("폴더를 열지 못했습니다: {err}"));
+                        let title = menu_text("폴더 열기 오류");
+                        unsafe {
+                            MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK);
                         }
                     }
                     *control_flow = ControlFlow::Wait;

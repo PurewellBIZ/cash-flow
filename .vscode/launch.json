@@ -8,6 +8,14 @@
             "program": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\cash-flow.exe",
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "cargo build"
+        },
+        {
+            "name": "Cash Flow Import (Windows)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\cash-flow-import.exe",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "cargo build"
         }
     ]
 }

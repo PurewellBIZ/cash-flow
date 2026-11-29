@@ -20,6 +20,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $releaseDirectory $name) -Destination (Join-Path $distDirectory $name) -Force
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD_PARTY_NOTICES.txt') -Destination (Join-Path $distDirectory 'THIRD_PARTY_NOTICES.txt') -Force
+    & (Join-Path $PSScriptRoot 'build-msix.ps1') -Executable (Join-Path $releaseDirectory 'cash-flow.exe')
     Write-Host "Built and copied to $distDirectory"
 } finally {
     Pop-Location

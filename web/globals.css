@@ -1405,6 +1405,17 @@ button.cancel-edit {
     min-width: 0
 }
 
+.settings-table .settings-path {
+    width: 100%
+}
+
+.settings-table .settings-spacer td {
+    height: 1.5em;
+    padding: 0;
+    border: 0;
+    background: transparent
+}
+
 .settings-table p {
     margin: 4px 0 0
 }

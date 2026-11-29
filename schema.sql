@@ -155,6 +155,7 @@ VALUES
     ('font_family', 'Malgun Gothic'),
     ('font_size', '14'),
     ('confirm_exit', 'yes'),
+    ('backup_retention_days', '15'),
     ('window_width', '1280'),
     ('window_height', '800'),
     ('window_mode', 'normal');

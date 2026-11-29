@@ -14,7 +14,160 @@ use windows::{
 };
 
 pub(crate) type Db = Arc<Mutex<Connection>>;
-const BACKUP_LIMIT: usize = 15;
+pub(crate) fn parse_backup_retention_days(value: &str) -> Option<u32> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse::<u32>().ok().filter(|days| *days > 0)
+}
+
+pub(crate) struct ApplicationDirectories {
+    pub(crate) data: PathBuf,
+    pub(crate) backup: PathBuf,
+    previous_installed_data: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+pub(crate) struct StoragePaths {
+    pub(crate) data: PathBuf,
+    pub(crate) backup: PathBuf,
+}
+
+impl StoragePaths {
+    pub(crate) fn new(
+        db_path: &FsPath,
+        backup: &FsPath,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let db_path = std::path::absolute(db_path)?;
+        let data = db_path
+            .parent()
+            .ok_or("데이터 파일의 상위 폴더를 찾을 수 없습니다.")?
+            .to_path_buf();
+        Ok(Self {
+            data,
+            backup: std::path::absolute(backup)?,
+        })
+    }
+}
+
+pub(crate) fn explorer_directory(path: &FsPath) -> Result<String, Box<dyn std::error::Error>> {
+    let path = fs::canonicalize(path)?;
+    if !path.is_dir() {
+        return Err(format!("폴더가 아닙니다: {}", path.display()).into());
+    }
+    let text = path.to_str().ok_or("폴더 경로를 표시할 수 없습니다.")?;
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        Ok(format!(r"\\{unc}"))
+    } else if let Some(disk) = text
+        .strip_prefix(r"\\?\")
+        .filter(|p| p.as_bytes().get(1) == Some(&b':') && p.as_bytes().get(2) == Some(&b'\\'))
+    {
+        Ok(disk.to_owned())
+    } else {
+        Ok(text.to_owned())
+    }
+}
+
+pub(crate) fn application_directories(
+    executable: &FsPath,
+) -> Result<ApplicationDirectories, Box<dyn std::error::Error>> {
+    let path = executable.join("cash-flow.ini");
+    let config = match fs::read_to_string(&path) {
+        Ok(config) => config,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ApplicationDirectories {
+                data: executable.join("data"),
+                backup: executable.join("backup"),
+                previous_installed_data: None,
+            });
+        }
+        Err(error) => {
+            return Err(format!("설정 파일 읽기 실패 ({}): {error}", path.display()).into())
+        }
+    };
+    let local = dirs::data_local_dir();
+    let (data, backup, installed) = parse_application_directories(&config, local.as_deref())
+        .map_err(|error| format!("설정 파일 오류 ({}): {error}", path.display()))?;
+    Ok(ApplicationDirectories {
+        data,
+        backup,
+        previous_installed_data: local.filter(|_| installed).map(|path| {
+            path.join("CashFlowRust")
+                .join("data")
+                .join("cashflow.sqlite")
+        }),
+    })
+}
+
+fn parse_application_directories(
+    config: &str,
+    local_data: Option<&FsPath>,
+) -> Result<(PathBuf, PathBuf, bool), String> {
+    let mut in_main = false;
+    let mut main_seen = false;
+    let (mut method, mut data, mut backup) = (None, None, None);
+    for line in config.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_main = line[1..line.len() - 1].trim().eq_ignore_ascii_case("main");
+            if in_main && std::mem::replace(&mut main_seen, true) {
+                return Err("[main] 섹션이 중복되었습니다.".into());
+            }
+            continue;
+        }
+        let (key, value) = line
+            .split_once('=')
+            .ok_or_else(|| format!("잘못된 설정: {line}"))?;
+        if !in_main {
+            continue;
+        }
+        let target = match key.trim() {
+            "install_method" => &mut method,
+            "data_path" => &mut data,
+            "backup_path" => &mut backup,
+            _ => continue,
+        };
+        let value = value.trim();
+        if value.is_empty() || target.replace(value).is_some() {
+            return Err(format!("설정이 비어 있거나 중복되었습니다: {}", key.trim()));
+        }
+    }
+    let method = method.ok_or("[main] install_method가 없습니다.")?;
+    let path = |value: Option<&str>, name: &str| -> Result<PathBuf, String> {
+        let value = value.ok_or_else(|| format!("[main] {name}가 없습니다."))?;
+        let path = if let Some(suffix) = value.strip_prefix("%LOCALDATA%") {
+            if !suffix.is_empty() && !suffix.starts_with('\\') && !suffix.starts_with('/') {
+                return Err(format!(
+                    "{name}: %LOCALDATA% 뒤에는 경로 구분자가 필요합니다."
+                ));
+            }
+            let local = local_data.ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+            local.join(suffix.trim_start_matches(['\\', '/']))
+        } else {
+            PathBuf::from(value)
+        };
+        if !path.is_absolute() || value.contains('%') && !value.starts_with("%LOCALDATA%") {
+            return Err(format!(
+                "{name}: 절대 경로 또는 %LOCALDATA% 경로가 필요합니다."
+            ));
+        }
+        if value
+            .strip_prefix("%LOCALDATA%")
+            .is_some_and(|suffix| suffix.contains('%'))
+        {
+            return Err(format!("{name}: 알 수 없는 환경 변수가 있습니다."));
+        }
+        Ok(path)
+    };
+    Ok((
+        path(data, "data_path")?,
+        path(backup, "backup_path")?,
+        method == "[misx]",
+    ))
+}
 
 pub(crate) fn executable_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
@@ -25,16 +178,22 @@ pub(crate) fn executable_directory() -> Result<PathBuf, Box<dyn std::error::Erro
 }
 
 pub(crate) fn application_db_path(
-    directory: &FsPath,
+    directories: &ApplicationDirectories,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let override_path = std::env::var_os("CASHFLOW_DB_PATH");
     let legacy = dirs::data_dir().map(|path| path.join("CashFlowRust").join("cashflow.sqlite"));
-    resolve_db_path(directory, override_path, legacy.as_deref())
+    resolve_db_path(
+        &directories.data,
+        override_path,
+        directories.previous_installed_data.as_deref(),
+        legacy.as_deref(),
+    )
 }
 
 fn resolve_db_path(
-    directory: &FsPath,
+    data_directory: &FsPath,
     override_path: Option<std::ffi::OsString>,
+    previous_installed_data: Option<&FsPath>,
     legacy: Option<&FsPath>,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     if let Some(path) = override_path {
@@ -43,7 +202,11 @@ fn resolve_db_path(
         }
         return Ok(PathBuf::from(path));
     }
-    let path = directory.join("data").join("cashflow.sqlite");
+    let path = data_directory.join("cashflow.sqlite");
+    if let Some(previous) = previous_installed_data {
+        migrate_legacy_db(&path, previous)
+            .map_err(|err| format!("기존 설치판 데이터 복사 실패: {err}"))?;
+    }
     if let Some(legacy) = legacy {
         migrate_legacy_db(&path, legacy).map_err(|err| format!("기존 데이터 복사 실패: {err}"))?;
     }
@@ -74,6 +237,7 @@ fn backup_import(
         db,
         directory,
         &format!("cashflow-import-{}.sqlite", date.format("%Y%m%d")),
+        date,
     )
 }
 
@@ -86,6 +250,7 @@ fn backup_daily(
         db,
         directory,
         &format!("cashflow-{}.sqlite", date.format("%Y%m%d")),
+        date,
     )
 }
 
@@ -116,9 +281,27 @@ fn publish_backup(
     db: &Connection,
     directory: &FsPath,
     name: &str,
+    date: NaiveDate,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let temporary = temporary_snapshot(db, directory)?;
+    let value: String = db.query_row(
+        "SELECT setting_value FROM settings WHERE setting_key='backup_retention_days'",
+        [],
+        |row| row.get(0),
+    )?;
+    let days =
+        parse_backup_retention_days(&value).ok_or("백업 보관 일수 설정이 올바르지 않습니다.")?;
+    let live_db = db
+        .path()
+        .filter(|path| !path.is_empty())
+        .map(fs::canonicalize)
+        .transpose()?;
     let path = directory.join(name);
+    if let Some(live_db) = &live_db {
+        if path.try_exists()? && fs::canonicalize(&path)? == *live_db {
+            return Err("백업 경로가 사용 중인 데이터베이스와 같습니다.".into());
+        }
+    }
+    let temporary = temporary_snapshot(db, directory)?;
     let from: Vec<u16> = temporary.as_os_str().encode_wide().chain(Some(0)).collect();
     let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let result = unsafe {
@@ -134,7 +317,7 @@ fn publish_backup(
         })?;
         return Err(err.into());
     }
-    prune_backups(directory, &path)?;
+    prune_backups(directory, &path, live_db.as_deref(), date, days)?;
     Ok(path)
 }
 
@@ -163,26 +346,31 @@ fn backup_date(name: &str) -> Option<NaiveDate> {
         .map(|date| date.date_naive())
 }
 
-fn prune_backups(directory: &FsPath, current: &FsPath) -> Result<(), Box<dyn std::error::Error>> {
-    let mut backups = Vec::new();
+fn prune_backups(
+    directory: &FsPath,
+    current: &FsPath,
+    live_db: Option<&FsPath>,
+    today: NaiveDate,
+    days: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(date) = name.to_str().and_then(backup_date) else {
             continue;
         };
-        if !entry.file_type()?.is_file() {
+        if !entry.file_type()?.is_file()
+            || today.signed_duration_since(date).num_days() < i64::from(days)
+            || entry.path() == current
+        {
             continue;
         }
-        backups.push((date, entry.metadata()?.modified()?, entry.path()));
-    }
-    backups.sort();
-    let excess = backups.len().saturating_sub(BACKUP_LIMIT);
-    for (_, _, path) in backups
-        .into_iter()
-        .filter(|(_, _, path)| path != current)
-        .take(excess)
-    {
+        let path = entry.path();
+        if let Some(live_db) = live_db {
+            if fs::canonicalize(&path)? == live_db {
+                continue;
+            }
+        }
         fs::remove_file(&path)
             .map_err(|err| format!("오래된 백업 삭제 실패 ({}): {err}", path.display()))?;
     }
@@ -519,7 +707,20 @@ mod tests {
             [],
         )?;
 
-        migrate_legacy_db(&data_path, &legacy_path)?;
+        assert_eq!(
+            resolve_db_path(
+                &root.join("data"),
+                Some(root.join("override.sqlite").into_os_string()),
+                Some(&legacy_path),
+                None,
+            )?,
+            root.join("override.sqlite")
+        );
+        assert!(!data_path.exists());
+        assert_eq!(
+            resolve_db_path(&root.join("data"), None, Some(&legacy_path), None)?,
+            data_path
+        );
         let db = open_db(&data_path)?;
         assert_eq!(
             db.query_row("SELECT income FROM ledger WHERE title='legacy'", [], |r| {
@@ -569,16 +770,103 @@ mod tests {
 
     #[test]
     fn database_path_uses_executable_directory_or_override() {
-        let directory = FsPath::new(r"C:\cash-flow");
+        let directory = FsPath::new(r"C:\cash-flow\data");
         assert_eq!(
-            resolve_db_path(directory, None, None).unwrap(),
-            directory.join("data").join("cashflow.sqlite")
+            resolve_db_path(directory, None, None, None).unwrap(),
+            directory.join("cashflow.sqlite")
         );
         assert_eq!(
-            resolve_db_path(directory, Some(r"D:\custom.sqlite".into()), None).unwrap(),
+            resolve_db_path(directory, Some(r"D:\custom.sqlite".into()), None, None).unwrap(),
             PathBuf::from(r"D:\custom.sqlite")
         );
-        assert!(resolve_db_path(directory, Some("".into()), None).is_err());
+        assert!(resolve_db_path(directory, Some("".into()), None, None).is_err());
+    }
+
+    #[test]
+    fn storage_paths_follow_the_actual_database_parent() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-paths-test-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        let data = root.join("custom data");
+        let backup = root.join("backup");
+        fs::create_dir_all(&data)?;
+        fs::create_dir_all(&backup)?;
+        let db_path = resolve_db_path(
+            &root.join("default-data"),
+            Some(data.join("custom.sqlite").into_os_string()),
+            None,
+            None,
+        )?;
+        fs::write(&db_path, b"test")?;
+        let paths = StoragePaths::new(&db_path, &backup)?;
+        assert_eq!(paths.data, data);
+        assert_eq!(paths.backup, backup);
+        assert!(explorer_directory(&paths.data)?.ends_with("custom data"));
+        assert!(explorer_directory(&paths.backup)?.ends_with("backup"));
+        assert!(explorer_directory(&db_path).is_err());
+        assert!(explorer_directory(&root.join("missing")).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn ini_paths_require_valid_configuration() {
+        let local = FsPath::new(r"C:\Users\user\AppData\Local");
+        let config = "[main]\ninstall_method=[misx]\ndata_path=%LOCALDATA%\\cash-flow\\data\nbackup_path=%LOCALDATA%\\cash-flow\\backup\n";
+        assert_eq!(
+            parse_application_directories(config, Some(local)).unwrap(),
+            (
+                local.join("cash-flow").join("data"),
+                local.join("cash-flow").join("backup"),
+                true
+            )
+        );
+        assert!(parse_application_directories(config, None).is_err());
+        assert!(parse_application_directories(
+            &config.replace("backup_path=", "other="),
+            Some(local)
+        )
+        .is_err());
+        assert!(parse_application_directories(
+            &config.replace("%LOCALDATA%", "%UNKNOWN%"),
+            Some(local)
+        )
+        .is_err());
+        assert!(parse_application_directories(
+            &config.replace("%LOCALDATA%\\cash-flow\\data", "relative"),
+            Some(local)
+        )
+        .is_err());
+        assert!(parse_application_directories(
+            &format!("{config}data_path=C:\\other\n"),
+            Some(local)
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn missing_ini_preserves_portable_directories() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-ini-test-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let directories = application_directories(&root)?;
+        assert_eq!(directories.data, root.join("data"));
+        assert_eq!(directories.backup, root.join("backup"));
+        let config = "[main]\ninstall_method=[misx]\ndata_path=%LOCALDATA%\\cash-flow\\data\nbackup_path=%LOCALDATA%\\cash-flow\\backup\n";
+        fs::write(root.join("cash-flow.ini"), config)?;
+        let directories = application_directories(&root)?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        assert_eq!(directories.data, local.join("cash-flow").join("data"));
+        assert_eq!(directories.backup, local.join("cash-flow").join("backup"));
+        fs::write(root.join("cash-flow.ini"), "[main]\n")?;
+        assert!(application_directories(&root).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]
@@ -590,6 +878,7 @@ mod tests {
         ));
         fs::create_dir(&root)?;
         let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(1);")?;
         let date = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
         let daily = backup_daily(&db, &root, date)?;
@@ -614,8 +903,8 @@ mod tests {
     }
 
     #[test]
-    fn daily_backups_prune_only_recognized_oldest_files() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn backup_retention_uses_calendar_days_for_both_backup_types(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let root = std::env::temp_dir().join(format!(
             "cash-flow-retention-test-{}-{timestamp}",
@@ -623,6 +912,7 @@ mod tests {
         ));
         fs::create_dir(&root)?;
         let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(42);")?;
         let legacy = root.join("cashflow-1600000000000000000-1.sqlite");
         let import_time = Local
@@ -634,22 +924,33 @@ mod tests {
         let import = root.join(format!("cashflow-import-{import_time}-1.sqlite"));
         let daily_import = root.join("cashflow-import-20261010.sqlite");
         let old_daily = root.join("cashflow-2026-09-30.sqlite");
+        let future = root.join("cashflow-20261017.sqlite");
         let unrelated = root.join("cashflow-not-a-backup.sqlite");
         fs::write(&legacy, b"old backup")?;
         fs::write(&import, b"pre-import backup")?;
         fs::write(&daily_import, b"new pre-import backup")?;
         fs::write(&old_daily, b"old daily backup")?;
+        fs::write(&future, b"future backup")?;
         fs::write(&unrelated, b"keep")?;
         let first = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        db.execute(
+            "UPDATE settings SET setting_value='0' WHERE setting_key='backup_retention_days'",
+            [],
+        )?;
+        assert!(backup_daily(&db, &root, first).is_err());
+        assert!(legacy.exists());
+        db.execute(
+            "UPDATE settings SET setting_value='15' WHERE setting_key='backup_retention_days'",
+            [],
+        )?;
         for day in 0..16 {
             backup_daily(&db, &root, first + chrono::Duration::days(day))?;
         }
         assert!(!legacy.exists());
         assert!(!old_daily.exists());
         assert!(!root.join("cashflow-20261001.sqlite").exists());
-        assert!(!root.join("cashflow-20261002.sqlite").exists());
-        assert!(!root.join("cashflow-20261003.sqlite").exists());
-        assert!(root.join("cashflow-20261004.sqlite").is_file());
+        assert!(root.join("cashflow-20261002.sqlite").is_file());
+        assert!(root.join("cashflow-20261003.sqlite").is_file());
         assert!(root.join("cashflow-20261016.sqlite").is_file());
         assert!(import.is_file());
         assert!(daily_import.is_file());
@@ -658,16 +959,45 @@ mod tests {
             .filter_map(Result::ok)
             .filter(|entry| entry.file_name().to_str().and_then(backup_date).is_some())
             .count();
-        assert_eq!(backups, BACKUP_LIMIT);
+        assert_eq!(backups, 18);
         let snapshot = Connection::open(root.join("cashflow-20261016.sqlite"))?;
         assert_eq!(
             snapshot.query_row("SELECT value FROM sample", [], |r| r.get::<_, i64>(0))?,
             42
         );
         drop(snapshot);
-        let current = backup_daily(&db, &root, first - chrono::Duration::days(1))?;
+        db.execute(
+            "UPDATE settings SET setting_value='1' WHERE setting_key='backup_retention_days'",
+            [],
+        )?;
+        let current = backup_import(&db, &root, first + chrono::Duration::days(15))?;
         assert!(current.is_file());
-        assert!(!root.join("cashflow-20261004.sqlite").exists());
+        assert!(root.join("cashflow-20261016.sqlite").is_file());
+        assert!(future.is_file());
+        assert!(!import.exists());
+        assert!(!daily_import.exists());
+        assert!(!root.join("cashflow-20261015.sqlite").exists());
+        drop(db);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn retention_never_deletes_or_overwrites_the_live_database(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-live-db-test-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let path = root.join("cashflow-20200101.sqlite");
+        let db = open_db(&path)?;
+        let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        backup_daily(&db, &root, today)?;
+        assert!(path.is_file());
+        assert!(backup_daily(&db, &root, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).is_err());
+        assert!(path.is_file());
         drop(db);
         fs::remove_dir_all(root)?;
         Ok(())

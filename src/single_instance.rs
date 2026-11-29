@@ -19,6 +19,7 @@ use windows::{
 };
 
 const WINDOW_MARKER: windows::core::PCWSTR = w!("CashFlowRust.SingleInstance.Window");
+const INSTANCE_NAME: windows::core::PCWSTR = w!("Local\\CashFlowRust.SingleInstance");
 
 pub(crate) struct Instance {
     handle: HANDLE,
@@ -85,11 +86,11 @@ fn try_acquire_named(name: PCWSTR) -> Result<Option<Instance>, Box<dyn Error>> {
 
 #[allow(dead_code)]
 pub(crate) fn try_acquire() -> Result<Option<Instance>, Box<dyn Error>> {
-    try_acquire_named(w!("Local\\CashFlowRust.SingleInstance"))
+    try_acquire_named(INSTANCE_NAME)
 }
 
 pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
-    let mut instance = new_instance(w!("Local\\CashFlowRust.SingleInstance"))?;
+    let mut instance = new_instance(INSTANCE_NAME)?;
     let handle = instance.handle;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
