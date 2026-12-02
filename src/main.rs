@@ -4,8 +4,13 @@
 mod api;
 mod desktop;
 mod menu;
+#[cfg(windows)]
+mod single_instance;
+#[cfg(not(windows))]
+#[path = "single_instance_unix.rs"]
 mod single_instance;
 mod storage;
+mod system_calculator;
 #[cfg(test)]
 mod version;
 
@@ -34,7 +39,7 @@ pub(crate) const MIN_WINDOW_HEIGHT: u32 = 800;
 
 fn main() {
     let result = match single_instance::acquire() {
-        Ok(Some(_instance)) => run(),
+        Ok(Some(mut instance)) => run(&mut instance),
         Ok(None) => return,
         Err(err) => Err(err),
     };
@@ -54,10 +59,7 @@ fn main() {
 }
 
 #[tokio::main]
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(not(windows))]
-    compile_error!("cash-flow supports Windows only.");
-
+async fn run(instance: &mut single_instance::Instance) -> Result<(), Box<dyn std::error::Error>> {
     let directories = application_directories(&executable_directory()?)?;
     let path = application_db_path(&directories)?;
     let backup_directory = directories.backup;
@@ -76,5 +78,5 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    desktop::run(addr, db, paths, unlocked)
+    desktop::run(addr, db, paths, unlocked, instance)
 }

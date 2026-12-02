@@ -1,17 +1,15 @@
-import { api, cloneTemplate, loadTemplates } from '../lib.js';
+import { api, calculatorMode, cloneTemplate, loadTemplates } from '../lib.js';
 import { createModal } from './modal.js';
 import { calculate, format, fraction, groupDigits, parsePastedNumber } from './calculator-math.mjs';
 
 export async function openCalculator(trigger) {
     const settings = await api('/api/settings');
     if (!trigger.isConnected) return;
-    const mode = settings.calculator_mode ?? 'windows';
-    if (mode === 'windows') {
-        if (!window.ipc?.postMessage) throw Error('Windows 계산기를 실행할 수 없습니다.');
+    if (calculatorMode(settings.calculator_mode) === 'system') {
+        if (!window.ipc?.postMessage) throw Error('시스템 계산기를 실행할 수 없습니다.');
         window.ipc.postMessage('open-calculator');
         return;
     }
-    if (mode !== 'component') throw Error('계산기 설정이 올바르지 않습니다.');
 
     const [templates, modalTemplates] = await Promise.all([
         loadTemplates('components/calculator'),

@@ -129,13 +129,13 @@ pub(super) async fn update_setting(
             StatusCode::BAD_REQUEST,
         );
     }
-    if input.key == "calculator_mode" && !matches!(input.value.as_str(), "windows" | "component") {
+    if input.key == "calculator_mode" && !matches!(input.value.as_str(), "system" | "component") {
         return error("계산기 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "font_family"
         && !matches!(
             input.value.as_str(),
-            "Malgun Gothic" | "Gulim" | "Dotum" | "Batang" | "Gungsuh"
+            "Malgun Gothic" | "Gulim" | "Dotum" | "Batang" | "Gungsuh" | "system-ui"
         )
     {
         return error("글꼴 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);

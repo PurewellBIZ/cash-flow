@@ -1,4 +1,4 @@
-import { api, attachEnterNavigation, attachSelectWheel, cloneTemplate, loadTemplates, money, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
+import { api, attachEnterNavigation, attachSelectWheel, cloneTemplate, loadTemplates, money, monthShortcutTitle, runAction, setNavigationGuard, shell, shortDate, showAlert, showError } from '../lib.js';
 import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
@@ -89,6 +89,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             ['#pay-month-next', 1], ['#pay-year-next', 12],
         ]) {
             const button = page.querySelector(selector);
+            button.title = monthShortcutTitle(offset);
             button.disabled = shiftMonth(payMonth, offset) === payMonth;
             button.onclick = () => changeMonth(offset);
         }

@@ -1,5 +1,5 @@
 use crate::{
-    menu::{install_application_menu, install_menu_handler, menu_script, menu_text, MENU_EXIT},
+    menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
     single_instance,
     storage::{backup_db, explorer_directory, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
@@ -9,7 +9,7 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     net::SocketAddr,
-    path::{Path as FsPath, PathBuf},
+    path::Path as FsPath,
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -54,6 +54,8 @@ const SET_WINDOW_FULLSCREEN: usize = 2003;
 const TOGGLE_WINDOW_MODE: usize = 2004;
 const OPEN_DATA_DIRECTORY: usize = 2005;
 const OPEN_BACKUP_DIRECTORY: usize = 2006;
+#[cfg(not(windows))]
+const ACTIVATE_WINDOW: usize = 2007;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WindowMode {
@@ -277,6 +279,7 @@ pub(crate) fn run(
     db: Db,
     paths: StoragePaths,
     unlocked: Arc<AtomicBool>,
+    _instance: &mut single_instance::Instance,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoopBuilder::<usize>::with_user_event().build();
     let window_settings = load_window_settings(&db)?;
@@ -299,8 +302,16 @@ pub(crate) fn run(
         window_builder = window_builder.with_fullscreen(Some(Fullscreen::Borderless(None)));
     }
     let window = window_builder.build(&event_loop)?;
-    install_application_menu(&window)?;
-    install_menu_handler(&window, event_loop.create_proxy())?;
+    #[cfg(not(windows))]
+    {
+        let proxy = event_loop.create_proxy();
+        _instance.start_activation(move || {
+            proxy
+                .send_event(ACTIVATE_WINDOW)
+                .map_err(|err| err.to_string())
+        })?;
+    }
+    let menu = install_application_menu(&window, event_loop.create_proxy())?;
     let hwnd = HWND(window.hwnd() as *mut _);
     single_instance::mark_window(hwnd)?;
     let url = format!("http://{addr}/");
@@ -325,6 +336,7 @@ pub(crate) fn run(
                     "open-calculator" => Some(OPEN_CALCULATOR),
                     "window-mode:normal" => Some(SET_WINDOW_NORMAL),
                     "window-mode:fullscreen" => Some(SET_WINDOW_FULLSCREEN),
+                    "window-mode:toggle" => Some(TOGGLE_WINDOW_MODE),
                     "open-data-directory" => Some(OPEN_DATA_DIRECTORY),
                     "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
                     _ => None,
@@ -409,7 +421,11 @@ pub(crate) fn run(
     }
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
+        let _ = &menu;
         match event {
+            Event::LoopDestroyed => {
+                single_instance::unmark_window(hwnd);
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
@@ -425,6 +441,14 @@ pub(crate) fn run(
                     };
             }
             Event::UserEvent(command) => {
+                #[cfg(not(windows))]
+                if command == ACTIVATE_WINDOW {
+                    window.set_minimized(false);
+                    window.set_focus();
+                    window.request_user_attention(Some(tao::window::UserAttentionType::Informational));
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 let mode = match command {
                     SET_WINDOW_NORMAL => Some(WindowMode::Normal),
                     SET_WINDOW_FULLSCREEN => Some(WindowMode::Fullscreen),
@@ -495,17 +519,7 @@ pub(crate) fn run(
                     }
                     *control_flow = ControlFlow::Wait;
                 } else if command == OPEN_CALCULATOR {
-                    let result = std::env::var_os("SystemRoot")
-                        .ok_or_else(|| {
-                            std::io::Error::other("Windows 시스템 경로를 찾을 수 없습니다.")
-                        })
-                        .and_then(|root| {
-                            std::process::Command::new(
-                                PathBuf::from(root).join("System32").join("calc.exe"),
-                            )
-                            .spawn()
-                        });
-                    if let Err(err) = result {
+                    if let Err(err) = crate::system_calculator::open() {
                         let text = menu_text(&format!("계산기를 실행하지 못했습니다: {err}"));
                         let title = menu_text("계산기 오류");
                         unsafe {

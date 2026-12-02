@@ -1,4 +1,4 @@
-import { cloneTemplate } from '../lib.js';
+import { cloneTemplate, monthShortcutTitle } from '../lib.js';
 
 function shiftDate(value, monthOffset) {
     const [year, month, day] = value.split('-').map(Number);
@@ -38,6 +38,7 @@ export function attachDatePicker(page, templates, {
         else input.value = current;
     };
     for (const button of component.querySelectorAll('[data-month-offset]')) {
+        button.title = monthShortcutTitle(button.dataset.monthOffset);
         button.onclick = () => {
             const nextValue = shiftDate(input.value, Number(button.dataset.monthOffset));
             if (nextValue !== input.value) setValue(nextValue);

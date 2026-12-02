@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
-    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
+    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
     './pages/ledger.js': ['ledger'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
@@ -45,7 +45,9 @@ test('F12 marks only its synchronous submit, including button and row shortcuts'
     await module.link((specifier) => {
         const names = exportsByModule[specifier];
         return new SyntheticModule(names, function () {
-            for (const name of names) this.setExport(name, name === 'api' ? () => new Promise(() => {}) : () => {});
+            for (const name of names) this.setExport(name, name === 'api' ? () => new Promise(() => {}) :
+                name === 'platform' ? () => 'windows' :
+                    name === 'primaryModifier' ? (event) => event.ctrlKey && !event.metaKey : () => {});
         }, { context });
     });
     await module.evaluate();
@@ -79,7 +81,9 @@ test('F8 opens the account transfer only outside a modal', async () => {
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
         for (const name of exportsByModule[specifier]) {
-            this.setExport(name, name === 'api' ? () => new Promise(() => {}) : () => {});
+            this.setExport(name, name === 'api' ? () => new Promise(() => {}) :
+                name === 'platform' ? () => 'windows' :
+                    name === 'primaryModifier' ? (event) => event.ctrlKey && !event.metaKey : () => {});
         }
     }, { context }));
     await module.evaluate();
@@ -99,9 +103,41 @@ test('F8 opens the account transfer only outside a modal', async () => {
     assert.equal(clicks, 1);
 });
 
+test('non-Windows F5 and F11 honor IME and request the native window toggle', async () => {
+    let keydown;
+    const messages = [];
+    let system = 'linux';
+    const document = { addEventListener(_, handler) { keydown = handler; }, querySelector() { return {}; } };
+    const context = createContext({ document, window: { ipc: { postMessage: (value) => messages.push(value) } } });
+    const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            this.setExport(name, name === 'api' ? () => new Promise(() => {}) :
+                name === 'platform' ? () => system :
+                    name === 'runAction' ? (action) => action() : () => {});
+        }
+    }, { context }));
+    await module.evaluate();
+    const press = (key, extra = {}) => {
+        const event = { key, target: { closest() { return false; } },
+            preventDefault() { this.prevented = true; }, ...extra };
+        keydown(event);
+        return event.prevented;
+    };
+    for (system of ['linux', 'macos']) {
+        assert.equal(press('F5'), true);
+        assert.equal(press('F11'), true);
+        assert.equal(press('F11', { isComposing: true }), undefined);
+        assert.equal(press('F11', { ctrlKey: true }), undefined);
+    }
+    assert.deepEqual(messages, ['window-mode:toggle', 'window-mode:toggle']);
+});
+
 test('date shortcuts use the current transaction screen buttons and respect modal and key state', async () => {
     let keydown;
     let screen = 'ledger';
+    let system = 'windows';
     let modal = false;
     const clicked = [];
     const buttons = new Map([-12, -1, 1, 12].map((offset) => [offset, { click: () => clicked.push(offset) }]));
@@ -121,7 +157,10 @@ test('date shortcuts use the current transaction screen buttons and respect moda
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
         for (const name of exportsByModule[specifier]) {
-            this.setExport(name, name === 'api' ? () => new Promise(() => {}) : () => {});
+            this.setExport(name, name === 'api' ? () => new Promise(() => {}) :
+                name === 'platform' ? () => system :
+                    name === 'primaryModifier' ? (event) => system === 'macos'
+                        ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey : () => {});
         }
     }, { context }));
     await module.evaluate();
@@ -158,6 +197,15 @@ test('date shortcuts use the current transaction screen buttons and respect moda
     screen = 'other';
     assert.equal(press(']'), undefined);
     assert.equal(clicked.length, 0);
+    screen = 'ledger';
+    system = 'macos';
+    assert.equal(press(',', { ctrlKey: false, metaKey: true }), true);
+    assert.equal(clicked.pop(), -1);
+    assert.equal(press(','), undefined);
+    system = 'linux';
+    assert.equal(press(',', { ctrlKey: false, metaKey: true }), undefined);
+    assert.equal(press(','), true);
+    assert.equal(clicked.pop(), -1);
 });
 
 test('opening transaction pages requests focus for the current navigation', async () => {

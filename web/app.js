@@ -1,4 +1,4 @@
-import { api, beginNavigation, cloneTemplate, loadTemplates, setFontFamily, setFontSize, showError, runAction } from './lib.js';
+import { api, beginNavigation, cloneTemplate, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
@@ -156,8 +156,23 @@ export function saveActiveInput(shortcut = false) {
 window.saveActiveInput = saveActiveInput;
 
 document.addEventListener('keydown', (event) => {
+    if (platform() !== 'windows' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        if (event.key === 'F5') {
+            event.preventDefault();
+            return;
+        }
+        if (event.key === 'F11') {
+            event.preventDefault();
+            runAction(async () => {
+                if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.');
+                window.ipc.postMessage('window-mode:toggle');
+            });
+            return;
+        }
+    }
     if (event.target.closest?.('.modal-backdrop')) return;
-    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+    if (primaryModifier(event) && !event.altKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
         const offset = !event.shiftKey && (event.key === ',' || event.code === 'Comma') ? -1
             : !event.shiftKey && (event.key === '.' || event.code === 'Period') ? 1
                 : !event.shiftKey && event.key === '[' ? -12
@@ -175,6 +190,7 @@ document.addEventListener('keydown', (event) => {
         return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'F1') {
         event.preventDefault();
         go('ledger');

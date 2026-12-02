@@ -67,6 +67,7 @@ inout 0.1.4 | MIT OR Apache-2.0 | https://crates.io/crates/inout/0.1.4
 instant 0.1.13 | BSD-3-Clause | https://crates.io/crates/instant/0.1.13
 itoa 1.0.19 | MIT OR Apache-2.0 | https://crates.io/crates/itoa/1.0.19
 jetdb 0.4.0 | MIT OR Apache-2.0 | https://crates.io/crates/jetdb/0.4.0
+keyboard-types 0.7.0 | MIT OR Apache-2.0 | https://crates.io/crates/keyboard-types/0.7.0
 lazy_static 1.5.1 | MIT OR Apache-2.0 | https://crates.io/crates/lazy_static/1.5.1
 libc 0.2.191 | MIT OR Apache-2.0 | https://crates.io/crates/libc/0.2.191
 libsqlite3-sys 0.30.1 | MIT | https://crates.io/crates/libsqlite3-sys/0.30.1
@@ -79,6 +80,7 @@ mime 0.3.18 | MIT OR Apache-2.0 | https://crates.io/crates/mime/0.3.18
 minimal-lexical 0.2.1 | MIT/Apache-2.0 | https://crates.io/crates/minimal-lexical/0.2.1
 miniz_oxide 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://crates.io/crates/miniz_oxide/0.9.1
 mio 1.2.5 | MIT | https://crates.io/crates/mio/1.2.5
+muda 0.15.3 | Apache-2.0 OR MIT | https://crates.io/crates/muda/0.15.3
 multiversion_no_op 1.0.0 | Apache-2.0 OR MIT | https://crates.io/crates/multiversion_no_op/1.0.0
 nom 7.1.3 | MIT | https://crates.io/crates/nom/7.1.3
 num-traits 0.2.19 | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19

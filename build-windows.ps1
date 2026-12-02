@@ -10,7 +10,7 @@ try {
     $releaseDirectory = Join-Path $targetDirectory 'x86_64-pc-windows-msvc\release'
     $distDirectory = Join-Path $PSScriptRoot 'dist'
 
-    cargo build --release --target x86_64-pc-windows-msvc --target-dir $targetDirectory
+    cargo build --release --features legacy-import --target x86_64-pc-windows-msvc --target-dir $targetDirectory
     if ($LASTEXITCODE -ne 0) {
         throw "Cargo build failed with exit code $LASTEXITCODE."
     }

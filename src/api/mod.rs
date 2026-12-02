@@ -376,7 +376,7 @@ mod tests {
         tokio::task::spawn_blocking(move || {
             assert_eq!(
                 request(address, "GET", "/api/settings", "")["calculator_mode"],
-                "windows"
+                "system"
             );
             request(
                 address,
@@ -388,19 +388,31 @@ mod tests {
                 request(address, "GET", "/api/settings", "")["calculator_mode"],
                 "component"
             );
-            assert_eq!(
-                request_with_status(
-                    address,
-                    "PUT",
-                    "/api/settings",
-                    r#"{"key":"calculator_mode","value":"invalid"}"#
-                )
-                .0,
-                400
-            );
+            for value in ["windows", "invalid", ""] {
+                assert_eq!(
+                    request_with_status(
+                        address,
+                        "PUT",
+                        "/api/settings",
+                        &format!(r#"{{"key":"calculator_mode","value":"{value}"}}"#)
+                    )
+                    .0,
+                    400
+                );
+            }
             assert_eq!(
                 request(address, "GET", "/api/settings", "")["calculator_mode"],
                 "component"
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"calculator_mode","value":"system"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["calculator_mode"],
+                "system"
             );
         })
         .await
@@ -522,6 +534,16 @@ mod tests {
                 request(address, "GET", "/api/settings", "")["font_family"],
                 "Gulim"
             );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"font_family","value":"system-ui"}"#,
+            );
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["font_family"],
+                "system-ui"
+            );
             assert_eq!(
                 request_with_status(
                     address,
@@ -534,7 +556,7 @@ mod tests {
             );
             assert_eq!(
                 request(address, "GET", "/api/settings", "")["font_family"],
-                "Gulim"
+                "system-ui"
             );
         })
         .await

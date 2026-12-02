@@ -8,7 +8,7 @@ async function loadSelection(globals = {}, dependencies = {}) {
     const source = await readFile(new URL('./row-selection.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(
-        specifier === '../lib.js' ? ['api', 'money', 'runAction'] :
+        specifier === '../lib.js' ? ['api', 'money', 'primaryModifier', 'runAction'] :
             specifier === './category-picker.js' ? ['openCategoryPicker'] :
                 specifier === './item-autocomplete.js' ? ['attachItemAutocomplete'] : ['createModal'],
         function () {
@@ -98,7 +98,7 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
                     copied = value;
                 } } } },
             {
-                '../lib.js': { money: (value) => value.toLocaleString('ko-KR'), runAction: (action) => action() },
+                '../lib.js': { money: (value) => value.toLocaleString('ko-KR'), primaryModifier: (event) => event.ctrlKey && !event.metaKey, runAction: (action) => action() },
                 './modal.js': { createModal: (_, options) => {
                     opened = options;
                     return { element: new Element(), open() {} };

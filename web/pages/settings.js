@@ -1,4 +1,4 @@
-import { api, cloneTemplate, loadTemplates, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
+import { api, calculatorMode, cloneTemplate, loadTemplates, platform, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
 
 export async function settings(version) {
     const [templates, data, paths] = await Promise.all([
@@ -24,51 +24,83 @@ export async function settings(version) {
     const windowMode = page.querySelector('#window-mode');
     const backupRetention = page.querySelector('#backup-retention-days');
     day.value = data.settle_day || '';
-    calculator.value = data.calculator_mode ?? 'windows';
-    fontFamily.value = data.font_family ?? 'Malgun Gothic';
-    setFontFamily(fontFamily.value);
+    const storedFont = data.font_family ?? 'Malgun Gothic';
+    if (platform() !== 'windows') {
+        for (const option of [...fontFamily.options]) {
+            if (option.value !== 'system-ui') option.remove();
+        }
+        if (storedFont !== 'system-ui') {
+            const note = page.querySelector('#font-platform-note');
+            note.textContent = 'Windows 글꼴 설정은 유지하며 이 플랫폼에서는 시스템 글꼴을 사용합니다.';
+            note.hidden = false;
+        }
+    }
+    calculator.value = calculatorMode(data.calculator_mode);
+    fontFamily.value = platform() !== 'windows' ? 'system-ui' : storedFont;
+    setFontFamily(storedFont);
     fontSize.value = data.font_size ?? '14';
     setFontSize(fontSize.value);
     confirmExit.value = data.confirm_exit ?? 'yes';
     windowMode.value = data.window_mode ?? 'normal';
     backupRetention.value = data.backup_retention_days;
-    page.querySelector('#password-status').textContent = data.app_password
-        ? '현재 비밀번호가 설정되어 있습니다.' : '비밀번호가 설정되지 않았습니다.';
-    page.querySelector('#save-settle').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'settle_day', value: day.value }) });
-        await settings(version);
+    const passwordStatus = page.querySelector('#password-status');
+    const clearPassword = page.querySelector('#clear-password');
+    const updatePasswordStatus = (hasPassword) => {
+        passwordStatus.textContent = hasPassword
+            ? '현재 비밀번호가 설정되어 있습니다.' : '비밀번호가 설정되지 않았습니다.';
+        clearPassword.hidden = !hasPassword;
+    };
+    updatePasswordStatus(Boolean(data.app_password));
+
+    const saveOnChange = (control, key, { beforeSave = () => {}, afterSave = () => {}, secret = false } = {}) => {
+        let savedValue = control.value;
+        let pending = Promise.resolve();
+        let revision = 0;
+        const save = (value) => {
+            const current = ++revision;
+            const action = pending.then(async () => {
+                try {
+                    beforeSave();
+                    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key, value }) });
+                } catch (error) {
+                    if (revision === current && control.value === value) control.value = savedValue;
+                    throw error;
+                }
+                savedValue = secret ? '' : value;
+                if (secret && revision === current && control.value === value) control.value = '';
+                afterSave(value);
+            });
+            pending = action.catch(() => {});
+            return runAction(() => action);
+        };
+        control.onchange = () => save(control.value);
+        return save;
+    };
+
+    saveOnChange(day, 'settle_day');
+    const savePassword = saveOnChange(password, 'app_password', {
+        secret: true, afterSave: (value) => updatePasswordStatus(Boolean(value)),
     });
-    page.querySelector('#save-password').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'app_password', value: password.value }) });
-        await settings(version);
+    clearPassword.onclick = () => {
+        password.value = '';
+        return savePassword('');
+    };
+    saveOnChange(calculator, 'calculator_mode');
+    saveOnChange(fontFamily, 'font_family', { afterSave: setFontFamily });
+    saveOnChange(fontSize, 'font_size', { afterSave: setFontSize });
+    saveOnChange(confirmExit, 'confirm_exit');
+    saveOnChange(windowMode, 'window_mode', {
+        beforeSave: () => { if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.'); },
+        afterSave: (value) => window.ipc.postMessage(`window-mode:${value}`),
     });
-    page.querySelector('#save-calculator').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'calculator_mode', value: calculator.value }) });
-        await settings(version);
-    });
-    page.querySelector('#save-font-family').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'font_family', value: fontFamily.value }) });
-        setFontFamily(fontFamily.value);
-        await settings(version);
-    });
-    page.querySelector('#save-font-size').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'font_size', value: fontSize.value }) });
-        setFontSize(fontSize.value);
-        await settings(version);
-    });
-    page.querySelector('#save-confirm-exit').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'confirm_exit', value: confirmExit.value }) });
-        await settings(version);
-    });
-    page.querySelector('#save-window-mode').onclick = () => runAction(async () => {
-        if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.');
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'window_mode', value: windowMode.value }) });
-        window.ipc.postMessage(`window-mode:${windowMode.value}`);
-        await settings(version);
-    });
-    page.querySelector('#save-backup-retention').onclick = () => runAction(async () => {
-        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ key: 'backup_retention_days', value: backupRetention.value }) });
-        await settings(version);
-    });
+    saveOnChange(backupRetention, 'backup_retention_days');
+    for (const input of [day, password, backupRetention]) {
+        input.onkeydown = (event) => {
+            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                input.blur();
+            }
+        };
+    }
     shell('설정', page, version);
 }

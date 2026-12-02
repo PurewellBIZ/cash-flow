@@ -21,7 +21,7 @@ pub(super) async fn about() -> Json<serde_json::Value> {
 pub(super) async fn index() -> Response {
     (
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        include_str!("../../web/index.html"),
+        include_str!("../../web/index.html").replace("__CASHFLOW_PLATFORM__", std::env::consts::OS),
     )
         .into_response()
 }
@@ -211,6 +211,16 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn index_identifies_the_compiled_platform() {
+        let body = axum::body::to_bytes(index().await.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains(&format!("data-platform=\"{}\"", std::env::consts::OS)));
+        assert!(!html.contains("__CASHFLOW_PLATFORM__"));
+    }
 
     #[tokio::test]
     async fn about_exposes_build_metadata_and_embedded_icon() {

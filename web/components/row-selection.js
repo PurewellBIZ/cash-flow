@@ -1,4 +1,4 @@
-import { api, money, runAction } from '../lib.js';
+import { api, money, primaryModifier, runAction } from '../lib.js';
 import { openCategoryPicker } from './category-picker.js';
 import { attachItemAutocomplete } from './item-autocomplete.js';
 import { createModal } from './modal.js';
@@ -282,7 +282,7 @@ export function attachRowSelection(body, {
             return;
         }
         const index = rowIndexes.get(row);
-        const control = event.ctrlKey || event.metaKey;
+        const control = primaryModifier(event);
         const shift = event.shiftKey;
         selected = nextSelection(selected, index, anchor, { control, shift });
         anchor = shift ? anchor ?? index : index;

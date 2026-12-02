@@ -1,13 +1,15 @@
 use chrono::{Local, NaiveDate, TimeZone};
 use rusqlite::{Connection, DatabaseName, OpenFlags, Transaction};
 use serde::Deserialize;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
 use std::{
     fs,
-    os::windows::ffi::OsStrExt,
     path::{Path as FsPath, PathBuf},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use windows::{
     core::PCWSTR,
     Win32::Storage::FileSystem::{MoveFileExW, MoveFileW, MOVEFILE_REPLACE_EXISTING},
@@ -71,34 +73,55 @@ pub(crate) fn explorer_directory(path: &FsPath) -> Result<String, Box<dyn std::e
 pub(crate) fn application_directories(
     executable: &FsPath,
 ) -> Result<ApplicationDirectories, Box<dyn std::error::Error>> {
-    let path = executable.join("cash-flow.ini");
-    let config = match fs::read_to_string(&path) {
-        Ok(config) => config,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(ApplicationDirectories {
-                data: executable.join("data"),
-                backup: executable.join("backup"),
-                previous_installed_data: None,
-            });
-        }
-        Err(error) => {
-            return Err(format!("설정 파일 읽기 실패 ({}): {error}", path.display()).into())
-        }
-    };
-    let local = dirs::data_local_dir();
-    let (data, backup, installed) = parse_application_directories(&config, local.as_deref())
-        .map_err(|error| format!("설정 파일 오류 ({}): {error}", path.display()))?;
-    Ok(ApplicationDirectories {
-        data,
-        backup,
-        previous_installed_data: local.filter(|_| installed).map(|path| {
-            path.join("CashFlowRust")
-                .join("data")
-                .join("cashflow.sqlite")
-        }),
-    })
+    #[cfg(not(windows))]
+    {
+        let _ = executable;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        return Ok(user_directories(&local));
+    }
+
+    #[cfg(windows)]
+    {
+        let path = executable.join("cash-flow.ini");
+        let config = match fs::read_to_string(&path) {
+            Ok(config) => config,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(ApplicationDirectories {
+                    data: executable.join("data"),
+                    backup: executable.join("backup"),
+                    previous_installed_data: None,
+                });
+            }
+            Err(error) => {
+                return Err(format!("설정 파일 읽기 실패 ({}): {error}", path.display()).into())
+            }
+        };
+        let local = dirs::data_local_dir();
+        let (data, backup, installed) = parse_application_directories(&config, local.as_deref())
+            .map_err(|error| format!("설정 파일 오류 ({}): {error}", path.display()))?;
+        Ok(ApplicationDirectories {
+            data,
+            backup,
+            previous_installed_data: local.filter(|_| installed).map(|path| {
+                path.join("CashFlowRust")
+                    .join("data")
+                    .join("cashflow.sqlite")
+            }),
+        })
+    }
 }
 
+#[cfg(not(windows))]
+fn user_directories(local: &FsPath) -> ApplicationDirectories {
+    let root = local.join("cash-flow");
+    ApplicationDirectories {
+        data: root.join("data"),
+        backup: root.join("backup"),
+        previous_installed_data: None,
+    }
+}
+
+#[cfg(windows)]
 fn parse_application_directories(
     config: &str,
     local_data: Option<&FsPath>,
@@ -181,7 +204,10 @@ pub(crate) fn application_db_path(
     directories: &ApplicationDirectories,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let override_path = std::env::var_os("CASHFLOW_DB_PATH");
+    #[cfg(windows)]
     let legacy = dirs::data_dir().map(|path| path.join("CashFlowRust").join("cashflow.sqlite"));
+    #[cfg(not(windows))]
+    let legacy: Option<PathBuf> = None;
     resolve_db_path(
         &directories.data,
         override_path,
@@ -302,15 +328,7 @@ fn publish_backup(
         }
     }
     let temporary = temporary_snapshot(db, directory)?;
-    let from: Vec<u16> = temporary.as_os_str().encode_wide().chain(Some(0)).collect();
-    let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let result = unsafe {
-        MoveFileExW(
-            PCWSTR(from.as_ptr()),
-            PCWSTR(to.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING,
-        )
-    };
+    let result = replace_backup(&temporary, &path);
     if let Err(err) = result {
         fs::remove_file(&temporary).map_err(|cleanup| {
             format!("백업 파일 교체 실패: {err}; 임시 백업 삭제 실패: {cleanup}")
@@ -319,6 +337,26 @@ fn publish_backup(
     }
     prune_backups(directory, &path, live_db.as_deref(), date, days)?;
     Ok(path)
+}
+
+#[cfg(windows)]
+fn replace_backup(from: &FsPath, to: &FsPath) -> Result<(), Box<dyn std::error::Error>> {
+    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        MoveFileExW(
+            PCWSTR(from.as_ptr()),
+            PCWSTR(to.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING,
+        )?
+    };
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_backup(from: &FsPath, to: &FsPath) -> Result<(), Box<dyn std::error::Error>> {
+    fs::rename(from, to)?;
+    Ok(())
 }
 
 fn backup_date(name: &str) -> Option<NaiveDate> {
@@ -388,15 +426,41 @@ pub(crate) fn migrate_legacy_db(
     let source = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     source.busy_timeout(std::time::Duration::from_secs(5))?;
     let temporary = temporary_snapshot(&source, parent)?;
+    publish_migration(&temporary, path)
+}
+
+#[cfg(windows)]
+fn publish_migration(temporary: &FsPath, path: &FsPath) -> Result<(), Box<dyn std::error::Error>> {
     let from: Vec<u16> = temporary.as_os_str().encode_wide().chain(Some(0)).collect();
     let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let result = unsafe { MoveFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr())) };
-    if let Err(err) = result {
-        std::fs::remove_file(&temporary)?;
+    if let Err(err) = unsafe { MoveFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr())) } {
+        std::fs::remove_file(&temporary).map_err(|cleanup| {
+            format!("기존 데이터 복사 실패: {err}; 임시 파일 삭제 실패: {cleanup}")
+        })?;
         if !path.try_exists()? {
             return Err(err.into());
         }
     }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn publish_migration(temporary: &FsPath, path: &FsPath) -> Result<(), Box<dyn std::error::Error>> {
+    if let Err(err) = fs::hard_link(temporary, path) {
+        fs::remove_file(temporary).map_err(|cleanup| {
+            format!("기존 데이터 복사 실패: {err}; 임시 파일 삭제 실패: {cleanup}")
+        })?;
+        if err.kind() == std::io::ErrorKind::AlreadyExists && path.try_exists()? {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+    fs::remove_file(temporary).map_err(|err| {
+        format!(
+            "기존 데이터 복사 후 임시 파일 삭제 실패 ({}): {err}",
+            temporary.display()
+        )
+    })?;
     Ok(())
 }
 
@@ -762,6 +826,18 @@ mod tests {
         let invalid_directory = root.join("not-a-directory");
         std::fs::write(&invalid_directory, b"")?;
         assert!(backup_db(&db, &invalid_directory).is_err());
+        let blocked_backup = root.join("blocked-backup");
+        let blocked_path = blocked_backup.join("cashflow-20260101.sqlite");
+        fs::create_dir_all(&blocked_path)?;
+        fs::write(blocked_path.join("keep"), b"existing")?;
+        assert!(backup_daily(
+            &db,
+            &blocked_backup,
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()
+        )
+        .is_err());
+        assert_eq!(fs::read(blocked_path.join("keep"))?, b"existing");
+        assert_eq!(fs::read_dir(&blocked_backup)?.count(), 1);
         drop(db);
         drop(legacy);
         std::fs::remove_dir_all(root)?;
@@ -811,6 +887,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(windows)]
     #[test]
     fn ini_paths_require_valid_configuration() {
         let local = FsPath::new(r"C:\Users\user\AppData\Local");
@@ -846,6 +923,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn missing_ini_preserves_portable_directories() -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!(
@@ -865,6 +943,52 @@ mod tests {
         assert_eq!(directories.backup, local.join("cash-flow").join("backup"));
         fs::write(root.join("cash-flow.ini"), "[main]\n")?;
         assert!(application_directories(&root).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn user_paths_do_not_use_executable_directory_or_migrate_legacy_data(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        let directories = application_directories(FsPath::new("/unused-executable"))?;
+        assert_eq!(directories.data, local.join("cash-flow").join("data"));
+        assert_eq!(directories.backup, local.join("cash-flow").join("backup"));
+        assert!(directories.previous_installed_data.is_none());
+        assert_eq!(
+            resolve_db_path(
+                &directories.data,
+                Some("/custom/cashflow.sqlite".into()),
+                None,
+                None,
+            )?,
+            FsPath::new("/custom/cashflow.sqlite")
+        );
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn migration_publication_never_replaces_existing_file() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-publish-test-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let temporary = root.join("snapshot");
+        let destination = root.join("existing");
+        fs::write(&temporary, b"new")?;
+        fs::write(&destination, b"existing")?;
+        publish_migration(&temporary, &destination)?;
+        assert_eq!(fs::read(&destination)?, b"existing");
+        assert!(!temporary.exists());
+        fs::write(&temporary, b"new")?;
+        assert!(publish_migration(&temporary, &root.join("missing").join("file")).is_err());
+        assert!(!temporary.exists());
+        assert_eq!(fs::read(&destination)?, b"existing");
         fs::remove_dir_all(root)?;
         Ok(())
     }

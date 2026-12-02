@@ -1391,8 +1391,7 @@ button.cancel-edit {
     overflow: auto
 }
 
-.settings-table td:first-child,
-.settings-table td:last-child {
+.settings-table td:first-child {
     width: 1%
 }
 
@@ -1406,7 +1405,26 @@ button.cancel-edit {
 }
 
 .settings-table .settings-path {
-    width: 100%
+    flex: 1
+}
+
+.settings-table .settings-value {
+    display: flex;
+    align-items: center;
+    gap: 6px
+}
+
+.settings-table .settings-value button {
+    flex-shrink: 0;
+    white-space: nowrap
+}
+
+.settings-table .settings-password {
+    flex-wrap: wrap
+}
+
+.settings-table .settings-password input {
+    flex: 1 1 10rem
 }
 
 .settings-table .settings-spacer td {

@@ -70,7 +70,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
     };
     const modules = {
         '../lib.js': {
-            api, cloneTemplate: makePage, loadTemplates: async () => ({}), money: String,
+            api, cloneTemplate: makePage, loadTemplates: async () => ({}), money: String, monthShortcutTitle: () => '',
             runAction(fn) { action = fn(); return action; },
             shell(_, page) {
                 if (!current) return false;

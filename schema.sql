@@ -151,7 +151,7 @@ OR IGNORE INTO settings (setting_key, setting_value)
 VALUES
     ('settle_day', '25'),
     ('app_password', ''),
-    ('calculator_mode', 'windows'),
+    ('calculator_mode', 'system'),
     ('font_family', 'Malgun Gothic'),
     ('font_size', '14'),
     ('confirm_exit', 'yes'),

@@ -3,6 +3,28 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+test('platform shortcuts and stored font fallback follow the actual OS', async () => {
+    const document = { documentElement: { dataset: { platform: 'windows' } }, body: { style: {} } };
+    const context = createContext({ document });
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }, { context }));
+    await module.evaluate();
+    const { primaryModifier, monthShortcutTitle, setFontFamily } = module.namespace;
+    for (const os of ['windows', 'linux', 'macos']) {
+        document.documentElement.dataset.platform = os;
+        const mac = os === 'macos';
+        assert.equal(Boolean(primaryModifier({ ctrlKey: !mac, metaKey: mac })), true);
+        assert.equal(Boolean(primaryModifier({ ctrlKey: mac, metaKey: !mac })), false);
+        assert.equal(monthShortcutTitle(-1), `${mac ? '⌘' : 'Ctrl'}+,`);
+        setFontFamily('Gulim');
+        assert.equal(document.body.style.fontFamily.startsWith(mac || os === 'linux' ? 'system-ui' : '"Gulim"'), true);
+    }
+    assert.throws(() => setFontFamily('invalid'), /글꼴/);
+});
+
 test('wheel changes the hovered select once per event and stops at the ends', async () => {
     const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
     const context = createContext({ Event: class { constructor(type, options) { this.type = type; this.bubbles = options.bubbles; } } });

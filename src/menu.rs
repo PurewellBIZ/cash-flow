@@ -1,18 +1,9 @@
-use crate::single_instance;
-use tao::{event_loop::EventLoopProxy, platform::windows::WindowExtWindows};
-use windows::{
-    core::PCWSTR,
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        UI::{
-            Shell::{DefSubclassProc, SetWindowSubclass},
-            WindowsAndMessaging::{
-                AppendMenuW, CreateMenu, CreatePopupMenu, SetMenu, MF_POPUP, MF_SEPARATOR,
-                MF_STRING, WM_COMMAND, WM_NCDESTROY,
-            },
-        },
-    },
-};
+use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(target_os = "linux")]
+use tao::platform::unix::WindowExtUnix;
+#[cfg(windows)]
+use tao::platform::windows::WindowExtWindows;
+use tao::{event_loop::EventLoopProxy, window::Window};
 
 const MENU_LEDGER: usize = 1001;
 const MENU_ACCOUNTS: usize = 1002;
@@ -27,108 +18,89 @@ const MENU_YEAR_REPORT: usize = 1013;
 const MENU_SETTINGS: usize = 1014;
 const MENU_ABOUT: usize = 1016;
 
+#[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub(crate) fn install_application_menu(
-    window: &tao::window::Window,
-) -> Result<(), Box<dyn std::error::Error>> {
-    unsafe {
-        let menu = CreateMenu()?;
-        let file = CreatePopupMenu()?;
-        let settings = CreatePopupMenu()?;
-        let file_text = menu_text("파일");
-        let settings_text = menu_text("설정");
-        let save_text = menu_text("저장 (F12)");
-        let exit_text = menu_text("종료");
-        let environment_text = menu_text("환경설정");
-        let categories_text = menu_text("계정코드");
-        let items_text = menu_text("템플릿관리");
-        let about_text = menu_text("이것은");
-        AppendMenuW(file, MF_STRING, MENU_SAVE, PCWSTR(save_text.as_ptr()))?;
-        AppendMenuW(file, MF_STRING, MENU_EXIT, PCWSTR(exit_text.as_ptr()))?;
-        AppendMenuW(menu, MF_POPUP, file.0 as usize, PCWSTR(file_text.as_ptr()))?;
-        let entries = [
-            (MENU_LEDGER, "가계부 (F1)"),
-            (MENU_SEARCH, "검색"),
-            (MENU_ACCOUNTS, "통장 (F2)"),
-            (MENU_CARDS, "카드 (F3)"),
-            (MENU_REPORT, "월결산"),
-            (MENU_YEAR_REPORT, "연결산"),
-        ];
-        for (id, label) in entries {
-            let text = menu_text(label);
-            AppendMenuW(menu, MF_STRING, id, PCWSTR(text.as_ptr()))?;
-        }
-        AppendMenuW(
-            settings,
-            MF_STRING,
-            MENU_SETTINGS,
-            PCWSTR(environment_text.as_ptr()),
-        )?;
-        AppendMenuW(
-            settings,
-            MF_STRING,
-            MENU_CATEGORIES,
-            PCWSTR(categories_text.as_ptr()),
-        )?;
-        AppendMenuW(settings, MF_STRING, MENU_ITEMS, PCWSTR(items_text.as_ptr()))?;
-        AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
-        AppendMenuW(settings, MF_STRING, MENU_ABOUT, PCWSTR(about_text.as_ptr()))?;
-        AppendMenuW(
-            menu,
-            MF_POPUP,
-            settings.0 as usize,
-            PCWSTR(settings_text.as_ptr()),
-        )?;
-        SetMenu(HWND(window.hwnd() as *mut _), menu)?;
-    }
-    Ok(())
+fn item(command: usize, label: &str) -> MenuItem {
+    MenuItem::with_id(command.to_string(), label, true, None)
 }
 
-unsafe extern "system" fn menu_window_proc(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _subclass_id: usize,
-    data: usize,
-) -> LRESULT {
-    if message == WM_COMMAND && wparam.0 >> 16 == 0 && lparam.0 == 0 {
-        let command = wparam.0 & 0xffff;
-        if menu_script(command).is_some() || command == MENU_EXIT {
-            let proxy = &*(data as *const EventLoopProxy<usize>);
+pub(crate) fn install_application_menu(
+    window: &Window,
+    proxy: EventLoopProxy<usize>,
+) -> Result<Menu, Box<dyn std::error::Error>> {
+    let menu = application_menu()?;
+    #[cfg(windows)]
+    unsafe {
+        menu.init_for_hwnd(window.hwnd() as isize)?;
+        let hwnd = windows::Win32::Foundation::HWND(window.hwnd() as *mut _);
+        if windows::Win32::UI::WindowsAndMessaging::GetMenu(hwnd).is_invalid() {
+            return Err("네이티브 메뉴를 창에 연결하지 못했습니다.".into());
+        }
+    }
+    #[cfg(target_os = "linux")]
+    menu.init_for_gtk_window(window.gtk_window(), window.default_vbox())?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window;
+        menu.init_for_nsapp();
+    }
+
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        if let Ok(command) = event.id.0.parse::<usize>() {
+            if menu_script(command).is_none() && command != MENU_EXIT {
+                eprintln!("알 수 없는 메뉴 명령: {command}");
+                return;
+            }
             if let Err(err) = proxy.send_event(command) {
                 eprintln!("메뉴 이벤트 전달 실패: {err}");
             }
-            return LRESULT(0);
+        } else {
+            eprintln!("잘못된 메뉴 명령: {}", event.id.0);
         }
-    } else if message == WM_NCDESTROY {
-        single_instance::unmark_window(hwnd);
-        drop(Box::from_raw(data as *mut EventLoopProxy<usize>));
-    }
-    DefSubclassProc(hwnd, message, wparam, lparam)
+    }));
+    Ok(menu)
 }
 
-pub(crate) fn install_menu_handler(
-    window: &tao::window::Window,
-    proxy: EventLoopProxy<usize>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let proxy = Box::into_raw(Box::new(proxy));
-    let installed = unsafe {
-        SetWindowSubclass(
-            HWND(window.hwnd() as *mut _),
-            Some(menu_window_proc),
-            1,
-            proxy as usize,
-        )
-    };
-    if !installed.as_bool() {
-        unsafe { drop(Box::from_raw(proxy)) };
-        return Err(std::io::Error::last_os_error().into());
+fn application_menu() -> Result<Menu, muda::Error> {
+    let menu = Menu::new();
+    #[cfg(target_os = "macos")]
+    {
+        let app = Submenu::new("Cash Flow", true);
+        app.append_items(&[
+            &item(MENU_ABOUT, "이것은"),
+            &PredefinedMenuItem::separator(),
+            &item(MENU_EXIT, "종료"),
+        ])?;
+        menu.append(&app)?;
     }
-    Ok(())
+    let file = Submenu::new("파일", true);
+    file.append_items(&[&item(MENU_SAVE, "저장 (F12)"), &item(MENU_EXIT, "종료")])?;
+    let assets = Submenu::new("자산관리", true);
+    assets.append_items(&[
+        &item(MENU_LEDGER, "가계부 (F1)"),
+        &item(MENU_ACCOUNTS, "통장 (F2)"),
+        &item(MENU_CARDS, "카드 (F3)"),
+        &PredefinedMenuItem::separator(),
+        &item(MENU_SEARCH, "검색"),
+    ])?;
+    let reports = Submenu::new("결산", true);
+    reports.append_items(&[
+        &item(MENU_REPORT, "월결산"),
+        &item(MENU_YEAR_REPORT, "연결산"),
+    ])?;
+    let settings = Submenu::new("설정", true);
+    settings.append_items(&[
+        &item(MENU_SETTINGS, "환경설정"),
+        &item(MENU_CATEGORIES, "계정코드"),
+        &item(MENU_ITEMS, "템플릿관리"),
+        &PredefinedMenuItem::separator(),
+        &item(MENU_ABOUT, "이것은"),
+    ])?;
+    menu.append_items(&[&file, &assets, &reports, &settings])?;
+    Ok(menu)
 }
 
 pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
@@ -151,6 +123,110 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn menus_group_navigation_and_dispatch_all_commands() {
+        let menu = application_menu().unwrap();
+        let groups = menu.items();
+        let groups: Vec<_> = groups
+            .iter()
+            .map(|entry| entry.as_submenu().unwrap())
+            .collect();
+        assert_eq!(
+            groups.iter().map(|group| group.text()).collect::<Vec<_>>(),
+            ["파일", "자산관리", "결산", "설정"]
+        );
+        let assets = groups[1].items();
+        assert_eq!(
+            assets
+                .iter()
+                .map(|entry| entry.as_menuitem().map(|item| item.text()))
+                .collect::<Vec<_>>(),
+            [
+                Some("가계부 (F1)".to_owned()),
+                Some("통장 (F2)".to_owned()),
+                Some("카드 (F3)".to_owned()),
+                None,
+                Some("검색".to_owned()),
+            ]
+        );
+        assert!(assets[3].as_predefined_menuitem().is_some());
+        let reports = groups[2].items();
+        assert_eq!(
+            reports
+                .iter()
+                .map(|entry| entry.as_menuitem().unwrap().text())
+                .collect::<Vec<_>>(),
+            ["월결산", "연결산"]
+        );
+        for group in groups {
+            for entry in group.items() {
+                if let Some(item) = entry.as_menuitem() {
+                    let command = item.id().0.parse::<usize>().unwrap();
+                    assert!(command == MENU_EXIT || menu_script(command).is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn native_menu_selection_emits_the_command() {
+        use windows::{
+            core::w,
+            Win32::{
+                Foundation::{LPARAM, WPARAM},
+                UI::WindowsAndMessaging::{
+                    CreateWindowExW, DestroyWindow, GetMenu, GetMenuItemID, GetSubMenu,
+                    SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
+                },
+            },
+        };
+
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let menu = application_menu().unwrap();
+            menu.init_for_hwnd(window.0 as isize).unwrap();
+            for (group, index, command) in [
+                (0, 0, MENU_SAVE),
+                (0, 1, MENU_EXIT),
+                (1, 0, MENU_LEDGER),
+                (1, 1, MENU_ACCOUNTS),
+                (1, 2, MENU_CARDS),
+                (1, 4, MENU_SEARCH),
+                (2, 0, MENU_REPORT),
+                (2, 1, MENU_YEAR_REPORT),
+                (3, 0, MENU_SETTINGS),
+                (3, 1, MENU_CATEGORIES),
+                (3, 2, MENU_ITEMS),
+                (3, 4, MENU_ABOUT),
+            ] {
+                let submenu = GetSubMenu(GetMenu(window), group);
+                let id = GetMenuItemID(submenu, index);
+                assert_ne!(id, u32::MAX);
+                SendMessageW(window, WM_COMMAND, WPARAM(id as usize), LPARAM(0));
+                let event = MenuEvent::receiver().try_recv().unwrap();
+                assert_eq!(event.id.0, command.to_string());
+            }
+            menu.remove_for_hwnd(window.0 as isize).unwrap();
+            DestroyWindow(window).unwrap();
+        }
+    }
 
     #[test]
     fn about_menu_opens_modal_without_navigation() {

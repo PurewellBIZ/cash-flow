@@ -23,7 +23,8 @@ fn main() {
         .expect("system clock is before the Unix epoch")
         .as_secs();
     println!("cargo:rustc-env=CASHFLOW_BUILD_TIMESTAMP={built_at}");
-    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo 타깃 OS를 확인할 수 없습니다")
+        == "windows"
     {
         let parts: Vec<u16> = version
             .split('.')
