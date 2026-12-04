@@ -199,7 +199,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             runAction(() => cards(version, cardId, false));
         };
 
-        page.querySelector('.payment-method-trigger').onclick = () => window.go('cards-manage', cardId);
+        page.querySelector('.payment-method-trigger').onclick = () => window.go('cards-manage');
 
         const itemInput = attachItemAutocomplete(page, itemTemplates, {
             required: true,

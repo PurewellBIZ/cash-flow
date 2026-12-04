@@ -69,7 +69,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             },
         });
 
-        page.querySelector('.payment-method-trigger').onclick = () => window.go('accounts-manage', selectedId);
+        page.querySelector('.payment-method-trigger').onclick = () => window.go('accounts-manage');
         const transferTrigger = page.querySelector('#account-transfer-trigger');
         transferTrigger.onclick = () => {
             const content = cloneTemplate(templates, 'transfer').firstElementChild;

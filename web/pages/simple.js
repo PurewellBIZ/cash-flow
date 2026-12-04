@@ -23,7 +23,7 @@ export async function simple(version, title, url, columns, managerType = '') {
     if (managerType) {
         const button = document.createElement('button');
         button.textContent = `${managerType === 'accounts' ? '통장' : '카드'} 관리`;
-        button.onclick = () => window.go(`${managerType}-manage`, String(rows[0]?.id || ''));
+        button.onclick = () => window.go(`${managerType}-manage`);
         page.querySelector('#payment-method-manager').append(button);
     }
     shell(title, page, version);
