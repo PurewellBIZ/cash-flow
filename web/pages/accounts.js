@@ -166,6 +166,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         };
 
         let edit = null;
+        let sourceCategory = null;
         let amounts = { amount: '', originalAmounts: null, changed: false };
         const itemInput = attachItemAutocomplete(page, itemTemplates, {
             required: true,
@@ -178,16 +179,19 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             onChange: (value) => {
                 amounts.amount = value;
                 amounts.changed = true;
+                form.querySelector('#account-entry-warning').hidden = true;
             },
         });
         const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, '', (code) => {
-            if (edit && (edit.category_code || '') !== code) amounts.changed = true;
+            if (sourceCategory !== null && sourceCategory !== code) amounts.changed = true;
             amountInput.setLabel(code ? (isDeposit(code) ? '입금액' : '출금액') : '금액');
+            form.querySelector('#account-entry-warning').hidden = !amounts.originalAmounts || amounts.changed;
         }, { openOnTab: true });
         attachEnterNavigation(form, categoryPicker);
 
         const reset = () => {
             edit = null;
+            sourceCategory = null;
             amounts = { amount: '', originalAmounts: null, changed: false };
             form.reset();
             form.elements.namedItem('date').value = today();
@@ -200,15 +204,16 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             amountInput.setLabel('금액');
             categoryPicker.setValue('');
         };
-        const selectRow = (row) => {
-            edit = row;
+        const selectRow = (row, duplicate = false) => {
+            edit = duplicate ? null : row;
+            sourceCategory = row.category_code || '';
             amounts = { ...amountFromRow(row), changed: false };
-            form.elements.namedItem('id').value = row.id;
-            form.elements.namedItem('date').value = row.date;
+            form.elements.namedItem('id').value = duplicate ? '' : row.id;
+            form.elements.namedItem('date').value = duplicate ? today() : row.date;
             form.elements.namedItem('memo').value = row.memo || '';
-            form.querySelector('#account-entry-id-field').hidden = false;
+            form.querySelector('#account-entry-id-field').hidden = duplicate;
             form.querySelector('#account-entry-cancel').hidden = false;
-            form.querySelector('.go').textContent = '수정하기 (F12)';
+            form.querySelector('.go').textContent = duplicate ? '저장하기 (F12)' : '수정하기 (F12)';
             itemInput.setValue(row.title || '');
             amountInput.setValue(amounts.amount);
             categoryPicker.setValue(row.category_code || '');
@@ -275,6 +280,10 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
         attachRowSelection(rowsBody, {
             onSingleSelect: (element) => selectRow(rowsById.get(element.dataset.id)),
+            onDuplicate: (row) => {
+                selectRow(row, true);
+                itemInput.input.focus();
+            },
             categories,
             categoryTemplates,
             modalTemplates,

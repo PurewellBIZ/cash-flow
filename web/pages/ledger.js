@@ -57,7 +57,8 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
         const form = page.querySelector('#ledger-form');
         const grid = page.querySelector('.grid');
         const edit = state.edit;
-        const amounts = edit ? amountFromRow(edit) : { amount: '', originalAmounts: null };
+        let amounts = edit ? amountFromRow(edit) : { amount: '', originalAmounts: null };
+        let sourceCategory = edit ? edit.category_code || '' : null;
         const amountChanged = Boolean(state.amountChanged);
 
         attachDatePicker(page, datePickerTemplates, {
@@ -86,15 +87,15 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             required: true,
             onChange: () => {
                 state.amountChanged = true;
-                updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && state.amountChanged));
+                updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && !state.amountChanged));
             },
         });
         const categoryPicker = attachCategoryPicker(page, categoryTemplates, modalTemplates, categories, edit?.category_code || '', (code) => {
-            if (edit) state.amountChanged = state.amountChanged || edit.category_code !== code;
-            updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && state.amountChanged));
+            if (sourceCategory !== null) state.amountChanged = state.amountChanged || sourceCategory !== code;
+            updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && !state.amountChanged));
         }, { openOnTab: true });
         attachEnterNavigation(form, categoryPicker);
-        updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && amountChanged));
+        updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && !amountChanged));
 
         const body = page.querySelector('tbody');
         const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
@@ -128,6 +129,22 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
                 state.edit = rowsById.get(element.dataset.id);
                 state.amountChanged = false;
                 runAction(() => ledger(version, grid));
+            },
+            onDuplicate: (row) => {
+                state.edit = null;
+                state.amountChanged = false;
+                sourceCategory = row.category_code || '';
+                amounts = amountFromRow(row);
+                form.elements.namedItem('id').value = '';
+                form.elements.namedItem('date').value = today();
+                form.elements.namedItem('memo').value = row.memo || '';
+                form.querySelector('#id-field').hidden = true;
+                form.querySelector('#cancel').hidden = false;
+                form.querySelector('.go').textContent = '저장하기 (F12)';
+                itemInput.setValue(row.title || '');
+                amountInput.setValue(amounts.amount);
+                categoryPicker.setValue(sourceCategory);
+                itemInput.input.focus();
             },
             categories,
             categoryTemplates,

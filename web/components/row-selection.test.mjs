@@ -85,6 +85,7 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
         let opened;
         let copied;
         let copyError;
+        let duplicated;
         const document = {
             createElement: () => new Element(),
             querySelector: () => app,
@@ -108,10 +109,16 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
         attachRowSelection(body, {
             kind, rowsById: new Map(data.map((row, index) => [String(index), row])),
             onSingleSelect() {},
+            onDuplicate(row) { duplicated = row; },
         });
         body.click({ target: rows[0], ctrlKey: true });
         body.click({ target: rows[1], ctrlKey: true });
         const menu = wrap.children[0];
+        body.contextmenu({ target: rows[0], preventDefault() {}, clientX: 0, clientY: 0 });
+        const duplicate = menu.children.find((item) => item.textContent === '새 거래로 복제');
+        assert.equal(duplicate.hidden, true);
+        duplicate.onclick();
+        assert.equal(duplicated, undefined);
         for (const [label, amount] of expected) {
             body.contextmenu({ target: rows[0], preventDefault() {}, clientX: 0, clientY: 0 });
             const button = menu.children.find((item) => item.textContent === label);
@@ -135,6 +142,10 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
         }
         const sumButtons = menu.children.filter((item) => item.textContent.includes('합산'));
         assert.equal(sumButtons.length, expected.length);
+        body.contextmenu({ target: rows[2], preventDefault() {}, clientX: 0, clientY: 0 });
+        assert.equal(duplicate.hidden, false);
+        duplicate.onclick();
+        assert.equal(duplicated, data[2]);
         body.contextmenu({ target: rows[2], preventDefault() {}, clientX: 0, clientY: 0 });
         await sumButtons.at(-1).onclick();
         assert.equal(opened.content.children[0].textContent, '1개 항목');

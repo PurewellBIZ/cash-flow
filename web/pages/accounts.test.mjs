@@ -102,7 +102,10 @@ async function setup(rows = [], fetchAccount = null) {
                 },
             },
             '../components/item-autocomplete.js': {
-                attachItemAutocomplete: () => ({ setTemplates() {}, setValue() {} }),
+                attachItemAutocomplete: () => ({
+                    input: { focus() {} }, setTemplates() {},
+                    setValue(value) { page.form.fields.title.value = value; },
+                }),
             },
             '../components/date-picker.js': { attachDatePicker() {} },
             '../components/row-selection.js': { attachRowSelection: (_, options) => { selection = options; } },
@@ -120,6 +123,7 @@ async function setup(rows = [], fetchAccount = null) {
         calls,
         open(id) { return module.namespace.accounts(1, id); },
         select(row) { selection.onSingleSelect({ dataset: { id: String(row.id) } }); },
+        duplicate(row) { selection.onDuplicate(row); },
         async save() {
             page.form.onsubmit({ preventDefault() {} });
             await action;
@@ -202,6 +206,30 @@ test('editing a mismatched withdrawal displays it and applies the category when 
     assert.equal(app.page.form.fields.amount.value, '200');
     app.page.changeAmount('300');
     const call = await app.save();
+    assert.equal(call.body.deposit, '300');
+    assert.equal(call.body.withdrawal, '0');
+});
+
+test('duplicate creates a new entry and preserves mismatched amounts unless changed', async () => {
+    const row = { id: 8, date: '2020-01-01', title: '기존', deposit: '0', withdrawal: '200', category_code: '01', memo: '메모' };
+    const app = await setup([row]);
+    app.select(row);
+    app.duplicate(row);
+    assert.equal(app.calls.length, 0);
+    assert.equal(app.page.form.fields.id.value, '');
+    assert.notEqual(app.page.form.fields.date.value, row.date);
+    assert.equal(app.page.form.fields.title.value, row.title);
+    assert.equal(app.page.form.fields.memo.value, row.memo);
+    assert.equal(app.page.form.querySelector('#account-entry-warning').hidden, false);
+    let call = await app.save();
+    assert.equal(call.method, 'POST');
+    assert.equal(call.url, '/api/accounts/1');
+    assert.equal(call.body.deposit, '0');
+    assert.equal(call.body.withdrawal, '200');
+
+    app.duplicate(row);
+    app.page.changeAmount('300');
+    call = await app.save();
     assert.equal(call.body.deposit, '300');
     assert.equal(call.body.withdrawal, '0');
 });

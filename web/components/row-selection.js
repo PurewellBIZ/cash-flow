@@ -91,6 +91,7 @@ export function attachRowSelection(body, {
     onUpdated,
     isSelectable,
     contextAction = null,
+    onDuplicate = null,
 }) {
     const rows = [...body.querySelectorAll('tr.ledger-row')];
     const rowIndexes = new Map(rows.map((row, index) => [row, index]));
@@ -186,6 +187,13 @@ export function attachRowSelection(body, {
         actionItem.textContent = contextAction.label;
         menu.append(actionItem);
     }
+    const duplicateItem = onDuplicate && document.createElement('button');
+    if (duplicateItem) {
+        duplicateItem.type = 'button';
+        duplicateItem.setAttribute('role', 'menuitem');
+        duplicateItem.textContent = '새 거래로 복제';
+        menu.append(duplicateItem);
+    }
     body.closest('.transaction-wrap').append(menu);
 
     const selectedIds = () => [...selected].sort((a, b) => a - b).map((index) => rows[index].dataset.id);
@@ -271,6 +279,13 @@ export function attachRowSelection(body, {
             if (ids.length && contextAction.enabled(ids)) runAction(() => contextAction.run(ids));
         };
     }
+    if (duplicateItem) {
+        duplicateItem.onclick = () => {
+            const ids = selectedIds();
+            closeMenu();
+            if (ids.length === 1) onDuplicate(rowsById.get(ids[0]));
+        };
+    }
     body.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : event.target.parentElement;
         const row = target?.closest('tr.ledger-row');
@@ -339,6 +354,7 @@ export function attachRowSelection(body, {
         row.tabIndex = -1;
         menuTarget = row;
         if (actionItem) actionItem.hidden = !contextAction.enabled(selectedIds());
+        if (duplicateItem) duplicateItem.hidden = selectedIds().length !== 1;
         menu.hidden = false;
         const bounds = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(0, Math.min(event.clientX, window.innerWidth - bounds.width))}px`;

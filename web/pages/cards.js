@@ -243,6 +243,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             form.elements.namedItem('used_date').value = today();
             form.querySelector('#card-entry-id-field').hidden = true;
             form.querySelector('#card-charge-cancel').hidden = true;
+            form.querySelector('#card-duplicate-note').hidden = true;
             form.querySelector('.go').textContent = '저장하기 (F12)';
             form.elements.namedItem('installments').disabled = false;
             form.querySelector('#pay-date-label').textContent = '첫 결제일';
@@ -266,6 +267,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             form.elements.namedItem('category_code').value = row.category_code || '';
             form.querySelector('#card-entry-id-field').hidden = false;
             form.querySelector('#card-charge-cancel').hidden = false;
+            form.querySelector('#card-duplicate-note').hidden = true;
             form.querySelector('.go').textContent = '수정하기 (F12)';
             form.querySelector('#pay-date-label').textContent = '결제일';
             itemInput.setValue(row.title || '');
@@ -303,6 +305,20 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         const rowsById = new Map(result.rows.map((row) => [String(row.id), row]));
         attachRowSelection(body, {
             onSingleSelect: (element) => selectRow(rowsById.get(element.dataset.id)),
+            onDuplicate: (row) => {
+                reset();
+                amount = String(row.amount ?? 0);
+                fee = String(row.fee ?? 0);
+                form.elements.namedItem('installments').value = '0';
+                form.elements.namedItem('memo').value = row.memo || '';
+                form.querySelector('#card-charge-cancel').hidden = false;
+                form.querySelector('#card-duplicate-note').hidden = !(row.installments > 0);
+                itemInput.setValue(row.title || '');
+                amountInput.setValue(amount);
+                feeInput.setValue(fee);
+                categoryPicker.setValue(row.category_code || '');
+                itemInput.input.focus();
+            },
             categories,
             categoryTemplates,
             modalTemplates,
