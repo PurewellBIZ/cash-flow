@@ -142,6 +142,7 @@ webview2-com 0.33.0 | MIT | https://crates.io/crates/webview2-com/0.33.0
 webview2-com-macros 0.8.1 | MIT | https://crates.io/crates/webview2-com-macros/0.8.1
 webview2-com-sys 0.33.0 | MIT | https://crates.io/crates/webview2-com-sys/0.33.0
 windows 0.58.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows/0.58.0
+  Windows 저장 대화상자 기능을 포함함.
 windows-core 0.58.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-core/0.58.0
 windows-implement 0.58.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-implement/0.58.0
 windows-interface 0.58.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-interface/0.58.0

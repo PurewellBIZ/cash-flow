@@ -102,6 +102,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             put(ledger::update_ledger).delete(ledger::delete_ledger),
         )
         .route("/api/ledger/search", get(search::search))
+        .route("/api/ledger/search.csv", get(search::export))
         .route("/api/cards/schedule", get(card_schedule::schedule))
         .route("/api/dashboard", get(dashboard::dashboard))
         .route("/api/categories", get(categories::categories))
@@ -313,6 +314,7 @@ mod tests {
             assert_eq!(request(address, "GET", "/api/unlock", "")["locked"], true);
             for path in [
                 "/api/ledger?from=2026-01-01",
+                "/api/ledger/search.csv",
                 "/api/settings",
                 "/api/cards",
                 "/api/about",

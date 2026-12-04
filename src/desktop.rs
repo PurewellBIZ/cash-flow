@@ -9,7 +9,8 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     net::SocketAddr,
-    path::Path as FsPath,
+    os::windows::{ffi::OsStringExt, io::AsRawHandle},
+    path::{Path as FsPath, PathBuf},
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -36,7 +37,12 @@ use webview2_com::{
 use windows::{
     core::{PCWSTR, PWSTR},
     Win32::{
-        Foundation::HWND,
+        Foundation::{HANDLE, HWND},
+        Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
+        UI::Controls::Dialogs::{
+            CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR,
+            OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+        },
         UI::Input::KeyboardAndMouse::{VK_F11, VK_F5},
         UI::Shell::ShellExecuteW,
         UI::WindowsAndMessaging::{
@@ -54,6 +60,8 @@ const SET_WINDOW_FULLSCREEN: usize = 2003;
 const TOGGLE_WINDOW_MODE: usize = 2004;
 const OPEN_DATA_DIRECTORY: usize = 2005;
 const OPEN_BACKUP_DIRECTORY: usize = 2006;
+const SAVE_SEARCH_CSV: usize = 2008;
+const SEARCH_CSV_FINISHED: usize = 2009;
 #[cfg(not(windows))]
 const ACTIVATE_WINDOW: usize = 2007;
 
@@ -61,6 +69,63 @@ const ACTIVATE_WINDOW: usize = 2007;
 enum WindowMode {
     Normal,
     Fullscreen,
+}
+
+fn csv_default_filename(now: chrono::NaiveDateTime) -> String {
+    format!("cashflow-{}.csv", now.format("%Y%m%d-%H"))
+}
+
+fn choose_csv_path(hwnd: HWND) -> Result<Option<PathBuf>, String> {
+    let mut filename = vec![0u16; 32768];
+    let default = menu_text(&csv_default_filename(chrono::Local::now().naive_local()));
+    filename[..default.len()].copy_from_slice(&default);
+    let filter = menu_text("CSV 파일\0*.csv\0");
+    let extension = menu_text("csv");
+    let title = menu_text("검색 결과 CSV 저장");
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        nFilterIndex: 1,
+        lpstrFile: PWSTR(filename.as_mut_ptr()),
+        nMaxFile: filename.len() as u32,
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        lpstrDefExt: PCWSTR(extension.as_ptr()),
+        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    if !unsafe { GetSaveFileNameW(&mut dialog) }.as_bool() {
+        let error = unsafe { CommDlgExtendedError() }.0;
+        return if error == 0 {
+            Ok(None)
+        } else {
+            Err(format!("저장 대화상자 오류: {error}"))
+        };
+    }
+    let length = filename
+        .iter()
+        .position(|&value| value == 0)
+        .ok_or("저장 경로가 올바르지 않습니다.")?;
+    Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &filename[..length],
+    ))))
+}
+
+fn same_file(first: &FsPath, second: &FsPath) -> Result<bool, String> {
+    let identity = |path: &FsPath| -> Result<(u32, u32, u32), String> {
+        let file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe {
+            GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)
+                .map_err(|err| err.to_string())?;
+        }
+        Ok((
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow,
+        ))
+    };
+    Ok(identity(first)? == identity(second)?)
 }
 
 struct WindowSettings {
@@ -323,6 +388,12 @@ pub(crate) fn run(
     let proxy = event_loop.create_proxy();
     let window_mode_proxy = event_loop.create_proxy();
     let ipc_authority = addr.to_string();
+    let download_origin = format!("blob:http://{addr}/");
+    let csv_destination = Rc::new(RefCell::new(None::<PathBuf>));
+    let download_destination = Rc::clone(&csv_destination);
+    let csv_results = Rc::new(RefCell::new(VecDeque::<bool>::new()));
+    let download_results = Rc::clone(&csv_results);
+    let download_proxy = event_loop.create_proxy();
     let webview = WebViewBuilder::new(&window)
         .with_web_context(&mut web_context)
         .with_url(&url)
@@ -339,6 +410,7 @@ pub(crate) fn run(
                     "window-mode:toggle" => Some(TOGGLE_WINDOW_MODE),
                     "open-data-directory" => Some(OPEN_DATA_DIRECTORY),
                     "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
+                    "save-search-csv" => Some(SAVE_SEARCH_CSV),
                     _ => None,
                 }
             } else {
@@ -350,6 +422,8 @@ pub(crate) fn run(
                         ("계산기 실행 요청에 실패했습니다", "계산기 오류")
                     } else if command == SET_WINDOW_NORMAL || command == SET_WINDOW_FULLSCREEN {
                         ("창 모드 변경 요청에 실패했습니다", "창 모드 오류")
+                    } else if command == SAVE_SEARCH_CSV {
+                        ("CSV 저장 요청에 실패했습니다", "CSV 저장 오류")
                     } else {
                         ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
                     };
@@ -364,6 +438,23 @@ pub(crate) fn run(
                         );
                     }
                 }
+            }
+        })
+        .with_download_started_handler(move |uri, path| {
+            if !uri.starts_with(&download_origin) {
+                return false;
+            }
+            if let Some(destination) = download_destination.borrow_mut().take() {
+                *path = destination;
+                true
+            } else {
+                false
+            }
+        })
+        .with_download_completed_handler(move |_, _, success| {
+            download_results.borrow_mut().push_back(success);
+            if let Err(err) = download_proxy.send_event(SEARCH_CSV_FINISHED) {
+                eprintln!("CSV 저장 결과 전달 실패: {err}");
             }
         })
         .build()?;
@@ -518,6 +609,49 @@ pub(crate) fn run(
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
                     }
                     *control_flow = ControlFlow::Wait;
+                } else if command == SAVE_SEARCH_CSV {
+                    let result = choose_csv_path(hwnd).and_then(|path| {
+                        if let Some(path) = &path {
+                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_string())?;
+                            if let Some(live) = connection.path() {
+                                if path.try_exists().map_err(|err| err.to_string())?
+                                    && same_file(path, FsPath::new(live))? {
+                                    return Err("사용 중인 데이터베이스에는 저장할 수 없습니다.".to_string());
+                                }
+                            }
+                        }
+                        Ok(path)
+                    });
+                    let (event, detail) = match result {
+                        Ok(Some(path)) => {
+                            *csv_destination.borrow_mut() = Some(path);
+                            ("cashflow-csv-ready", "")
+                        }
+                        Ok(None) => ("cashflow-csv-done", "cancelled"),
+                        Err(err) => {
+                            let text = menu_text(&format!("CSV 저장을 시작할 수 없습니다: {err}"));
+                            let title = menu_text("CSV 저장 오류");
+                            unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK); }
+                            ("cashflow-csv-done", "cancelled")
+                        }
+                    };
+                    let script = format!("window.dispatchEvent(new CustomEvent('{event}', {{detail:'{detail}'}}))");
+                    if let Err(err) = webview.evaluate_script(&script) {
+                        *csv_destination.borrow_mut() = None;
+                        eprintln!("CSV 저장 화면 알림 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == SEARCH_CSV_FINISHED {
+                    if let Some(success) = csv_results.borrow_mut().pop_front() {
+                        let detail = if success { "saved" } else { "failed" };
+                        let script = format!("window.dispatchEvent(new CustomEvent('cashflow-csv-done', {{detail:'{detail}'}}))");
+                        if let Err(err) = webview.evaluate_script(&script) {
+                            let text = menu_text(&format!("CSV 저장 결과를 표시할 수 없습니다: {err}"));
+                            let title = menu_text("CSV 저장 오류");
+                            unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK); }
+                        }
+                    }
+                    *control_flow = ControlFlow::Wait;
                 } else if command == OPEN_CALCULATOR {
                     if let Err(err) = crate::system_calculator::open() {
                         let text = menu_text(&format!("계산기를 실행하지 못했습니다: {err}"));
@@ -574,6 +708,41 @@ pub(crate) fn run(
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn csv_default_filename_uses_local_date_and_hour() {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 1, 2)
+            .unwrap()
+            .and_hms_opt(3, 45, 59)
+            .unwrap();
+        assert_eq!(csv_default_filename(now), "cashflow-20260102-03.csv");
+    }
+
+    #[test]
+    fn csv_destination_detects_hard_link_to_live_database() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let directory = std::env::temp_dir().join(format!(
+            "cash-flow-csv-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory)?;
+        let live = directory.join("live.sqlite");
+        let alias = directory.join("alias.csv");
+        let other = directory.join("other.csv");
+        std::fs::write(&live, b"database")?;
+        std::fs::hard_link(&live, &alias)?;
+        std::fs::write(&other, b"other")?;
+        assert!(same_file(&live, &alias)?);
+        assert!(!same_file(&live, &other)?);
+        std::fs::remove_file(alias)?;
+        std::fs::remove_file(other)?;
+        std::fs::remove_file(live)?;
+        std::fs::remove_dir(directory)?;
+        Ok(())
+    }
 
     #[test]
     fn window_settings_enforce_minimum_dimensions() -> Result<(), Box<dyn std::error::Error>> {

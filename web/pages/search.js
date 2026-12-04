@@ -33,7 +33,7 @@ function setForm(form, criteria) {
     form.elements.namedItem('to').disabled = !criteria.dateEnabled;
 }
 
-async function requestSearch(criteria, page) {
+function searchParams(criteria, page) {
     const params = new URLSearchParams({
         title: criteria.title, codes: criteria.codes, type: criteria.type,
         amount: criteria.amount, comparison: criteria.comparison, memo: criteria.memo,
@@ -43,7 +43,11 @@ async function requestSearch(criteria, page) {
         params.set('from', criteria.from);
         params.set('to', criteria.to);
     }
-    return api('/api/ledger/search?' + params);
+    return params;
+}
+
+async function requestSearch(criteria, page) {
+    return api('/api/ledger/search?' + searchParams(criteria, page));
 }
 
 export async function search(version) {
@@ -85,10 +89,12 @@ export async function search(version) {
     const previous = page.querySelector('#previous-page');
     const next = page.querySelector('#next-page');
     const error = page.querySelector('#search-error');
+    const exportButton = page.querySelector('#export-search');
     let submitted = null;
     let currentPage = 1;
     let result = null;
     let loading = false;
+    let exporting = false;
 
     const render = () => {
         resultBody.replaceChildren();
@@ -125,6 +131,7 @@ export async function search(version) {
         previous.disabled = loading || currentPage === 1;
         next.disabled = loading || !result?.has_more;
         form.querySelector('.go').disabled = loading;
+        exportButton.disabled = loading || exporting || !submitted;
         form.querySelector('.go').textContent = loading ? '검색 중...' : '검색하기';
     };
     const runSearch = async (criteria, pageNumberValue) => {
@@ -154,5 +161,56 @@ export async function search(version) {
     };
     previous.onclick = () => runSearch(submitted, currentPage - 1);
     next.onclick = () => runSearch(submitted, currentPage + 1);
+    exportButton.onclick = async () => {
+        if (!submitted || loading || exporting) return;
+        exporting = true;
+        error.hidden = true;
+        render();
+        let url;
+        let cleanup = () => {};
+        try {
+            if (!window.ipc?.postMessage) throw Error('CSV 저장 기능을 사용할 수 없습니다.');
+            const response = await fetch('/api/ledger/search.csv?' + searchParams(submitted, 1));
+            if (!response.ok) {
+                const data = await response.json();
+                throw Error(data.error || 'CSV를 생성하지 못했습니다.');
+            }
+            const blob = await response.blob();
+            if (!form.isConnected) return;
+            url = URL.createObjectURL(blob);
+            await new Promise((resolve, reject) => {
+                const onReady = () => {
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = 'cashflow-search.csv';
+                    link.click();
+                };
+                const onDone = (event) => {
+                    if (event.detail === 'failed') reject(Error('CSV 저장에 실패했습니다.'));
+                    else resolve();
+                };
+                cleanup = () => {
+                    window.removeEventListener('cashflow-csv-ready', onReady);
+                    window.removeEventListener('cashflow-csv-done', onDone);
+                };
+                window.addEventListener('cashflow-csv-ready', onReady, { once: true });
+                window.addEventListener('cashflow-csv-done', onDone, { once: true });
+                try {
+                    window.ipc.postMessage('save-search-csv');
+                } catch (reason) {
+                    cleanup();
+                    reject(reason);
+                }
+            });
+        } catch (reason) {
+            error.textContent = reason.message;
+            error.hidden = false;
+        } finally {
+            cleanup();
+            if (url) URL.revokeObjectURL(url);
+            exporting = false;
+            render();
+        }
+    };
     shell('검색', page, version);
 }
