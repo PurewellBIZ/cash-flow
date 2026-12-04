@@ -6,11 +6,36 @@ use axum::{
     Json,
 };
 use chrono::NaiveDate;
-use rusqlite::{params_from_iter, types::Value as SqlValue};
+use rusqlite::{functions::FunctionFlags, params_from_iter, types::Value as SqlValue, Connection};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const PAGE_SIZE: i64 = 100;
+
+fn tags(memo: &str) -> impl Iterator<Item = &str> {
+    memo.split_whitespace().filter_map(|word| {
+        let word = word.strip_prefix('#')?;
+        let end = word
+            .find(|character: char| !character.is_alphanumeric() && character != '_')
+            .unwrap_or(word.len());
+        (end > 0).then_some(&word[..end])
+    })
+}
+
+fn register_tag_search(db: &Connection) -> rusqlite::Result<()> {
+    db.create_scalar_function(
+        "cashflow_has_tag",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let memo: Option<String> = context.get(0)?;
+            let tag: String = context.get(1)?;
+            Ok(memo
+                .as_deref()
+                .is_some_and(|memo| tags(memo).any(|found| found == tag)))
+        },
+    )
+}
 
 struct SearchQuery {
     where_clause: String,
@@ -47,6 +72,19 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             conditions.push(format!("instr(COALESCE({column},''), ?) > 0"));
             values.push(SqlValue::Text(text.to_owned()));
         }
+    }
+
+    let tag = query.get("tag").map(|value| value.trim()).unwrap_or("");
+    if !tag.is_empty() {
+        let name = tag.strip_prefix('#').unwrap_or(tag);
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return Err(error(
+                "태그는 문자, 숫자와 밑줄만 입력해 주세요.",
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+        conditions.push("cashflow_has_tag(l.memo, ?)".to_owned());
+        values.push(SqlValue::Text(name.to_owned()));
     }
 
     let codes = query.get("codes").map(|value| value.trim()).unwrap_or("");
@@ -202,6 +240,12 @@ pub(super) async fn search(
         Ok(db) => db,
         Err(response) => return response,
     };
+    if let Err(err) = register_tag_search(&db) {
+        return error(
+            format!("태그 검색을 준비할 수 없습니다: {err}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    }
     let (total_count, total_income, total_expense): (i64, i64, i64) =
         match db.query_row(&summary_sql, params_from_iter(values.clone()), |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -219,6 +263,15 @@ pub(super) async fn search(
         None => {
             return error(
                 "검색 결과 순수지 계산 중 정수 오버플로가 발생했습니다.",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+        }
+    };
+    let tag_summary = match summarize_tags(&db, &where_clause, &values) {
+        Ok(summary) => summary,
+        Err(err) => {
+            return error(
+                format!("태그 집계를 계산할 수 없습니다: {err}"),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
@@ -275,8 +328,43 @@ pub(super) async fn search(
         "total_income": total_income.to_string(),
         "total_expense": total_expense.to_string(),
         "net_amount": net_amount.to_string(),
+        "tags": tag_summary,
     }))
     .into_response()
+}
+
+fn summarize_tags(
+    db: &Connection,
+    where_clause: &str,
+    values: &[SqlValue],
+) -> Result<Vec<serde_json::Value>, String> {
+    let sql = format!("SELECT l.memo,l.income,l.expense FROM ledger l {where_clause}");
+    let mut statement = db.prepare(&sql).map_err(|err| err.to_string())?;
+    let mut rows = statement
+        .query(params_from_iter(values))
+        .map_err(|err| err.to_string())?;
+    let mut totals: BTreeMap<String, (i64, i64, i64)> = BTreeMap::new();
+    while let Some(row) = rows.next().map_err(|err| err.to_string())? {
+        let memo: Option<String> = row.get(0).map_err(|err| err.to_string())?;
+        let income: i64 = row.get(1).map_err(|err| err.to_string())?;
+        let expense: i64 = row.get(2).map_err(|err| err.to_string())?;
+        for tag in tags(memo.as_deref().unwrap_or("")).collect::<HashSet<_>>() {
+            let total = totals.entry(tag.to_owned()).or_default();
+            total.0 = total.0.checked_add(1).ok_or("정수 오버플로")?;
+            total.1 = total.1.checked_add(income).ok_or("정수 오버플로")?;
+            total.2 = total.2.checked_add(expense).ok_or("정수 오버플로")?;
+        }
+    }
+    totals
+        .into_iter()
+        .map(|(tag, (count, income, expense))| {
+            let net = income.checked_sub(expense).ok_or("정수 오버플로")?;
+            Ok(json!({
+                "tag": tag, "count": count, "income": income.to_string(),
+                "expense": expense.to_string(), "net": net.to_string(),
+            }))
+        })
+        .collect()
 }
 
 fn csv_text(value: &str) -> String {
@@ -305,6 +393,12 @@ pub(super) async fn export(
         Ok(db) => db,
         Err(response) => return response,
     };
+    if let Err(err) = register_tag_search(&db) {
+        return error(
+            format!("태그 검색을 준비할 수 없습니다: {err}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    }
     let sql = format!(
         "SELECT l.date,l.title,l.income,l.expense,l.category_code,
                 COALESCE(c.name,''),l.transaction_date,COALESCE(l.memo,'')
@@ -358,6 +452,123 @@ pub(super) async fn export(
 mod tests {
     use super::*;
     use std::sync::{atomic::AtomicBool, Arc, Mutex};
+
+    #[test]
+    fn tags_respect_boundaries_and_exact_characters() {
+        assert_eq!(
+            tags("#여행 #여행2 #여행 #A_1, #a_1 x#무시 ##무시 # #한글-뒤\n#끝").collect::<Vec<_>>(),
+            vec!["여행", "여행2", "여행", "A_1", "a_1", "한글", "끝"]
+        );
+    }
+
+    #[tokio::test]
+    async fn tags_aggregate_filtered_rows_and_export_exact_matches() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        for _ in 0..101 {
+            db.execute(
+                "INSERT INTO ledger(date,title,income,expense,memo) VALUES('2026-01-02','일치',2,3,'#여행 #여행 #행사')",
+                [],
+            ).unwrap();
+        }
+        db.execute(
+            "INSERT INTO ledger(date,title,income,expense,memo) VALUES('2026-01-03','큰 금액',?1,-5,'#여행2')",
+            [9_007_199_254_740_993_i64],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO ledger(date,title,income,expense,memo) VALUES('2026-01-01','기간 밖',10,0,'#여행')",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO ledger(date,title,income,expense,memo) VALUES('2026-01-03','경계',10,0,'x#여행')",
+            [],
+        ).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id) VALUES(1);
+             INSERT INTO account_entries(account_id,date,withdrawal,memo) VALUES(1,'2026-01-02',3,'#여행');
+             INSERT INTO cards(id) VALUES(1);
+             INSERT INTO card_charges(card_id,used_date,amount,memo) VALUES(1,'2026-01-02',3,'#여행');",
+        ).unwrap();
+        let state = AppState {
+            db: Arc::new(Mutex::new(db)),
+            unlocked: Arc::new(AtomicBool::new(true)),
+        };
+        let query = HashMap::from([
+            ("from".into(), "2026-01-02".into()),
+            ("to".into(), "2026-01-03".into()),
+            ("page".into(), "2".into()),
+        ]);
+        let response = search(State(state.clone()), Query(query.clone())).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["total_count"], 103);
+        let summaries = body["tags"].as_array().unwrap();
+        let travel = summaries.iter().find(|row| row["tag"] == "여행").unwrap();
+        assert_eq!(travel["count"], 101);
+        assert_eq!(travel["income"], "202");
+        assert_eq!(travel["expense"], "303");
+        assert_eq!(travel["net"], "-101");
+        let other = summaries.iter().find(|row| row["tag"] == "여행2").unwrap();
+        assert_eq!(other["income"], "9007199254740993");
+        assert_eq!(other["expense"], "-5");
+        assert_eq!(other["net"], "9007199254740998");
+        assert_eq!(
+            summaries.iter().find(|row| row["tag"] == "행사").unwrap()["count"],
+            101
+        );
+
+        let mut tagged = query;
+        tagged.insert("tag".into(), "#여행".into());
+        let response = search(State(state.clone()), Query(tagged.clone())).await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["total_count"], 101);
+        assert_eq!(body["rows"].as_array().unwrap().len(), 1);
+        let csv = export(State(state.clone()), Query(tagged)).await;
+        let csv = axum::body::to_bytes(csv.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let csv = std::str::from_utf8(&csv).unwrap();
+        assert_eq!(csv.lines().count(), 102);
+        assert!(!csv.contains("큰 금액"));
+        let invalid = search(
+            State(state),
+            Query(HashMap::from([("tag".into(), "#여행-2".into())])),
+        )
+        .await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn tag_aggregate_reports_overflow_even_when_global_sum_fits() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger(date,title,income,memo) VALUES
+             ('2026-01-01','one',9223372036854775807,'#a'),
+             ('2026-01-01','two',-9223372036854775807,'#b'),
+             ('2026-01-01','three',1,'#a');",
+        )
+        .unwrap();
+        assert!(summarize_tags(&db, "", &[])
+            .unwrap_err()
+            .contains("오버플로"));
+        db.execute_batch(
+            "DELETE FROM ledger;
+             INSERT INTO ledger(date,title,income,expense,memo) VALUES
+             ('2026-01-01','one',9223372036854775807,-1,'#a'),
+             ('2026-01-01','two',0,1,'#b');",
+        )
+        .unwrap();
+        assert!(summarize_tags(&db, "", &[])
+            .unwrap_err()
+            .contains("오버플로"));
+    }
 
     #[tokio::test]
     async fn csv_exports_all_filtered_rows_exactly_and_escapes_text() {

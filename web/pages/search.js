@@ -4,7 +4,7 @@ import { attachCategoryPicker } from '../components/category-picker.js';
 
 const initialForm = {
     dateEnabled: false, from: '', to: '', title: '', codes: '', type: 'either',
-    amount: '', comparison: 'equal', memo: '', sort: 'date', direction: 'desc',
+    amount: '', comparison: 'equal', memo: '', tag: '', sort: 'date', direction: 'desc',
 };
 
 function criteriaFromForm(form) {
@@ -19,6 +19,7 @@ function criteriaFromForm(form) {
         amount: data.get('amount')?.replace(/,/g, '') || '',
         comparison: data.get('comparison') || 'equal',
         memo: data.get('memo')?.trim() || '',
+        tag: data.get('tag')?.trim() || '',
         sort: data.get('sort') || 'date',
         direction: data.get('direction') || 'desc',
     };
@@ -26,7 +27,7 @@ function criteriaFromForm(form) {
 
 function setForm(form, criteria) {
     form.elements.namedItem('dateEnabled').checked = criteria.dateEnabled;
-    for (const key of ['from', 'to', 'title', 'codes', 'memo', 'sort', 'direction', 'type', 'comparison']) {
+    for (const key of ['from', 'to', 'title', 'codes', 'memo', 'tag', 'sort', 'direction', 'type', 'comparison']) {
         form.elements.namedItem(key).value = criteria[key];
     }
     form.elements.namedItem('from').disabled = !criteria.dateEnabled;
@@ -36,7 +37,7 @@ function setForm(form, criteria) {
 function searchParams(criteria, page) {
     const params = new URLSearchParams({
         title: criteria.title, codes: criteria.codes, type: criteria.type,
-        amount: criteria.amount, comparison: criteria.comparison, memo: criteria.memo,
+        amount: criteria.amount, comparison: criteria.comparison, memo: criteria.memo, tag: criteria.tag,
         sort: criteria.sort, direction: criteria.direction, page: String(page),
     });
     if (criteria.dateEnabled) {
@@ -84,6 +85,9 @@ export async function search(version) {
     const summaryIncome = page.querySelector('#summary-income');
     const summaryExpense = page.querySelector('#summary-expense');
     const summaryNet = page.querySelector('#summary-net');
+    const tagSummary = page.querySelector('#tag-summary');
+    const tagSummaryBody = page.querySelector('#tag-summary-body');
+    const tagSummaryEmpty = page.querySelector('#tag-summary-empty');
     const pagination = page.querySelector('.search-pagination');
     const pageNumber = page.querySelector('#page-number');
     const previous = page.querySelector('#previous-page');
@@ -124,6 +128,32 @@ export async function search(version) {
             summaryExpense.textContent = `지출 ${money(result.total_expense)}원`;
             summaryNet.textContent = `순수지 ${money(netAmount)}원`;
             summaryNet.classList.toggle('red', netAmount < 0n);
+        }
+        tagSummary.hidden = !result;
+        tagSummaryEmpty.hidden = !result || result.tags.length > 0;
+        tagSummaryBody.replaceChildren();
+        if (result) {
+            for (const tag of result.tags) {
+                const row = document.createElement('tr');
+                const name = document.createElement('td');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = `#${tag.tag}`;
+                button.disabled = loading;
+                button.onclick = () => {
+                    form.elements.namedItem('tag').value = `#${tag.tag}`;
+                    runSearch({ ...submitted, tag: tag.tag }, 1);
+                };
+                name.append(button);
+                row.append(name);
+                for (const value of [tag.count, tag.income, tag.expense, tag.net]) {
+                    const cell = document.createElement('td');
+                    cell.className = 'n';
+                    cell.textContent = money(value);
+                    row.append(cell);
+                }
+                tagSummaryBody.append(row);
+            }
         }
         status.textContent = result ? `${currentPage}페이지 · 현재 ${result.rows.length}건` : '';
         pagination.hidden = !result;

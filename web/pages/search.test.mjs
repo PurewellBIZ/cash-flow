@@ -5,11 +5,14 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 test('CSV export uses the last successful search and handles cancel and errors', async () => {
     const node = () => ({
+        children: [],
         value: '', checked: false, disabled: false, hidden: false, isConnected: true,
-        textContent: '', classList: { toggle() {} }, append() {}, replaceChildren() {},
+        textContent: '', classList: { toggle() {} },
+        append(...children) { this.children.push(...children); },
+        replaceChildren(...children) { this.children = children; },
     });
     const fields = Object.fromEntries(['dateEnabled', 'from', 'to', 'title', 'codes', 'memo',
-        'sort', 'direction', 'type', 'comparison', 'amount'].map((name) => [name, node()]));
+        'tag', 'sort', 'direction', 'type', 'comparison', 'amount'].map((name) => [name, node()]));
     const controls = new Map();
     const form = {
         isConnected: true, elements: { namedItem: (name) => fields[name] },
@@ -29,6 +32,7 @@ test('CSV export uses the last successful search and handles cancel and errors',
     let downloadClicked = false;
     let posted;
     let fetchUrl;
+    let searchUrl;
     let fail = false;
     const window = {
         ipc: { postMessage(value) { posted = value; } },
@@ -40,7 +44,7 @@ test('CSV export uses the last successful search and handles cancel and errors',
     Params.revokeObjectURL = () => {};
     const context = createContext({
         URLSearchParams: Params, URL: Params, window,
-        document: { createElement: () => ({ click() { downloadClicked = true; } }) },
+        document: { createElement: () => ({ ...node(), click() { downloadClicked = true; } }) },
         FormData: class {
             get(name) { return name === 'dateEnabled' ? (fields[name].checked ? 'on' : null) : fields[name].value; }
         },
@@ -54,8 +58,13 @@ test('CSV export uses the last successful search and handles cancel and errors',
     const module = new SourceTextModule(source, { context });
     const deps = {
         '../lib.js': {
-            api: async (url) => url === '/api/categories' ? [] : {
-                rows: [], total_count: 0, total_income: '0', total_expense: '0', net_amount: '0', has_more: false,
+            api: async (url) => {
+                if (url === '/api/categories') return [];
+                searchUrl = url;
+                return {
+                    rows: [], total_count: 1, total_income: '9007199254740993', total_expense: '1', net_amount: '9007199254740992', has_more: false,
+                    tags: [{ tag: '여행', count: 1, income: '9007199254740993', expense: '1', net: '9007199254740992' }],
+                };
             },
             cloneTemplate: () => page, loadTemplates: async () => ({}), money: String, shell() {}, shortDate: String,
         },
@@ -100,4 +109,17 @@ test('CSV export uses the last successful search and handles cancel and errors',
     await button.onclick();
     assert.equal(nodes.get('#search-error').textContent, '생성 실패');
     assert.equal(nodes.get('#search-error').hidden, false);
+    const tagRow = nodes.get('#tag-summary-body').children[0];
+    assert.equal(tagRow.children[1].textContent, '1');
+    assert.equal(tagRow.children[2].textContent, '9007199254740993');
+    tagRow.children[0].children[0].onclick();
+    await new Promise(setImmediate);
+    assert.equal(fields.tag.value, '#여행');
+    assert.equal(new URLSearchParams(searchUrl.split('?')[1]).get('tag'), '여행');
+    fail = false;
+    const taggedExport = button.onclick();
+    await new Promise(setImmediate);
+    assert.equal(new URLSearchParams(fetchUrl.split('?')[1]).get('tag'), '여행');
+    listeners.get('cashflow-csv-done')({ detail: 'cancelled' });
+    await taggedExport;
 });

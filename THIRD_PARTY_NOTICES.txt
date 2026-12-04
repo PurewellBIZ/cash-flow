@@ -2,6 +2,7 @@
 
 SQLite 3.46.0 | Public Domain | https://www.sqlite.org/copyright.html
   rusqlite의 bundled 기능을 통해 libsqlite3-sys 0.30.1에 포함됨.
+  rusqlite의 functions 기능을 사용해 태그 검색 함수를 등록함.
 
 Rust 패키지 (이름 버전 | 라이선스 | 출처)
 adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://crates.io/crates/adler2/2.0.1

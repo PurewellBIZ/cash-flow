@@ -31,6 +31,58 @@ test('row selection supports modifier toggles and inclusive shift ranges', async
     assert.deepEqual([...selected], [1]);
 });
 
+test('bulk ledger memo replacement warns that tags may be lost', async () => {
+    class Element {
+        constructor() {
+            this.children = [];
+            this.dataset = {};
+            this.style = {};
+            this.classList = { contains: () => false, toggle() {} };
+        }
+        append(...children) { this.children.push(...children); }
+        setAttribute() {}
+        addEventListener(type, handler) { this[type] = handler; }
+        closest(selector) { return selector === 'tr.ledger-row' ? this : null; }
+        getBoundingClientRect() { return { width: 100, height: 100 }; }
+        focus() {}
+        remove() {}
+    }
+    const row = new Element();
+    row.dataset.id = '1';
+    const body = new Element();
+    const wrap = new Element();
+    body.querySelectorAll = () => [row];
+    body.closest = () => wrap;
+    body.contains = (target) => target === row;
+    let modalOptions;
+    let confirmation;
+    const document = {
+        createElement: () => new Element(),
+        querySelector: () => new Element(),
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    const { attachRowSelection } = await loadSelection(
+        { document, Element, window: { innerWidth: 1000, innerHeight: 1000 },
+            confirm(message) { confirmation = message; return false; } },
+        {
+            '../lib.js': { primaryModifier: () => false, runAction: (action) => action() },
+            './modal.js': { createModal: (_, options) => {
+                modalOptions = options;
+                return { element: new Element(), open() {}, close() { options.onClose(); } };
+            } },
+        },
+    );
+    attachRowSelection(body, { kind: 'ledger', rowsById: new Map([['1', {}]]) });
+    body.contextmenu({ target: row, preventDefault() {}, clientX: 0, clientY: 0 });
+    wrap.children[0].children.find((item) => item.textContent === '메모 한 번에 바꾸기').onclick();
+    const form = modalOptions.content;
+    form.children[0].children[0].value = '새 메모';
+    form.onsubmit({ preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.match(confirmation, /기존 #태그가 삭제될 수 있습니다/);
+});
+
 test('context menu totals the selected rows exactly and opens a modal', async () => {
     for (const [kind, data, expected] of [
         ['ledger', [

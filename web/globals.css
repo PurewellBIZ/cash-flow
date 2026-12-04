@@ -187,6 +187,15 @@ nav {
     margin-bottom: 6px
 }
 
+.tag-summary-grid {
+    max-height: 160px;
+    overflow: auto
+}
+
+.tag-summary-grid table {
+    width: 100%
+}
+
 .search-empty {
     padding: 10px
 }

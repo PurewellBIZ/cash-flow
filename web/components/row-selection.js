@@ -257,7 +257,9 @@ export function attachRowSelection(body, {
                 const value = await openTextEditor(field, trigger, modalTemplates, itemTemplates, items);
                 if (value === null) return;
                 const label = field === 'memo' ? '메모를' : '품목을';
-                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 하겠습니까?`)) return;
+                const warning = field === 'memo' && kind === 'ledger'
+                    ? '\n기존 메모 전체가 바뀌며 기존 #태그가 삭제될 수 있습니다.' : '';
+                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 하겠습니까?${warning}`)) return;
                 await api('/api/transactions/assign-text', {
                     method: 'PUT',
                     body: JSON.stringify({
