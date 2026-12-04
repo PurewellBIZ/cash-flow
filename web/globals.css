@@ -1505,6 +1505,11 @@ button.cancel-edit {
     margin: 4px 0 0
 }
 
+#manual-backup-status,
+#manual-backup-error {
+    overflow-wrap: anywhere
+}
+
 .settings-table small {
     display: block;
     margin-top: 4px

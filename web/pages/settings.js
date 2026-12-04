@@ -23,6 +23,25 @@ export async function settings(version) {
     const confirmExit = page.querySelector('#confirm-exit');
     const windowMode = page.querySelector('#window-mode');
     const backupRetention = page.querySelector('#backup-retention-days');
+    const manualBackup = page.querySelector('#manual-backup');
+    const backupStatus = page.querySelector('#manual-backup-status');
+    const backupError = page.querySelector('#manual-backup-error');
+    manualBackup.onclick = async () => {
+        if (manualBackup.disabled) return;
+        manualBackup.disabled = true;
+        backupStatus.textContent = '백업 중...';
+        backupError.hidden = true;
+        try {
+            const result = await api('/api/backups/manual', { method: 'POST' });
+            backupStatus.textContent = `백업 완료: ${result.path}`;
+        } catch (error) {
+            backupStatus.textContent = '';
+            backupError.textContent = `백업 실패: ${error.message}`;
+            backupError.hidden = false;
+        } finally {
+            manualBackup.disabled = false;
+        }
+    };
     day.value = data.settle_day || '';
     const storedFont = data.font_family ?? 'Malgun Gothic';
     if (platform() !== 'windows') {

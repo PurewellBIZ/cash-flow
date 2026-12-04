@@ -33,6 +33,7 @@ test('settings displays both paths and opens only the selected directory', async
         'data-path', 'backup-path', 'open-data-path', 'open-backup-path',
         'settle-day', 'app-password', 'calculator-mode', 'font-family', 'font-size',
         'confirm-exit', 'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
+        'manual-backup', 'manual-backup-status', 'manual-backup-error',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     const page = { querySelector: (selector) => elements[selector.slice(1)] };
@@ -95,6 +96,7 @@ test('settings use system for unknown calculator values without rewriting them',
             'data-path', 'backup-path', 'open-data-path', 'open-backup-path', 'settle-day',
             'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
             'window-mode', 'backup-retention-days', 'password-status', 'clear-password', 'font-platform-note',
+            'manual-backup', 'manual-backup-status', 'manual-backup-error',
         ];
         const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
         let windowsFontsRemoved = 0;
@@ -138,11 +140,12 @@ test('settings use system for unknown calculator values without rewriting them',
     }
 });
 
-async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) {
+async function setupAutoSave({ put = async () => {}, post = async () => ({}), hasPassword = true } = {}) {
     const ids = [
         'data-path', 'backup-path', 'open-data-path', 'open-backup-path', 'settle-day',
         'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
         'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
+        'manual-backup', 'manual-backup-status', 'manual-backup-error',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     const calls = [];
@@ -156,6 +159,7 @@ async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) 
         ['api', 'calculatorMode', 'cloneTemplate', 'loadTemplates', 'platform', 'runAction', 'setFontFamily', 'setFontSize', 'shell'],
         function () {
             this.setExport('api', async (url, options) => {
+                if (options?.method === 'POST') return post(url);
                 if (options?.method === 'PUT') {
                     const input = JSON.parse(options.body);
                     calls.push(input);
@@ -182,6 +186,35 @@ async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) 
     await module.namespace.settings(1);
     return { elements, calls, messages, fonts, context, shellCount: () => shells };
 }
+
+test('manual backup displays the path and failures without duplicate requests', async () => {
+    let finish;
+    let calls = 0;
+    const { elements } = await setupAutoSave({
+        post: (url) => {
+            assert.equal(url, '/api/backups/manual');
+            calls++;
+            return new Promise((resolve, reject) => { finish = { resolve, reject }; });
+        },
+    });
+    elements['app-password'].value = 'draft';
+    const first = elements['manual-backup'].onclick();
+    assert.equal(elements['manual-backup'].disabled, true);
+    await elements['manual-backup'].onclick();
+    assert.equal(calls, 1);
+    finish.resolve({ path: 'D:\\backup\\cashflow-manual.sqlite' });
+    await first;
+    assert.equal(elements['manual-backup-status'].textContent, '백업 완료: D:\\backup\\cashflow-manual.sqlite');
+    assert.equal(elements['manual-backup'].disabled, false);
+    assert.equal(elements['app-password'].value, 'draft');
+    const second = elements['manual-backup'].onclick();
+    finish.reject(Error('권한 없음'));
+    await second;
+    assert.equal(elements['manual-backup-status'].textContent, '');
+    assert.equal(elements['manual-backup-error'].textContent, '백업 실패: 권한 없음');
+    assert.equal(elements['manual-backup-error'].hidden, false);
+    assert.equal(elements['manual-backup'].disabled, false);
+});
 
 test('each setting saves on change without rebuilding the screen', async () => {
     const { elements, calls, messages, fonts, shellCount } = await setupAutoSave();

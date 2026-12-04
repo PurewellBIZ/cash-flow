@@ -1,5 +1,7 @@
 use super::{error, lock_db, AppState};
-use crate::storage::{explorer_directory, parse_backup_retention_days, StoragePaths};
+use crate::storage::{
+    backup_manual, explorer_directory, parse_backup_retention_days, StoragePaths,
+};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -99,6 +101,29 @@ pub(super) async fn storage_paths(Extension(paths): Extension<StoragePaths>) -> 
         }
     };
     Json(json!({ "data": data, "backup": backup })).into_response()
+}
+
+pub(super) async fn manual_backup(
+    State(state): State<AppState>,
+    Extension(paths): Extension<StoragePaths>,
+) -> Response {
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    match backup_manual(&db, &paths.backup) {
+        Ok(path) => match path.to_str() {
+            Some(path) => Json(json!({ "path": path })).into_response(),
+            None => error(
+                "백업은 생성됐지만 파일 경로를 표시할 수 없습니다.",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        },
+        Err(err) => error(
+            format!("수동 백업 실패: {err}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
 pub(super) async fn update_setting(

@@ -151,6 +151,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             get(settings::settings).put(settings::update_setting),
         )
         .route("/api/storage-paths", get(settings::storage_paths))
+        .route("/api/backups/manual", post(settings::manual_backup))
         .route("/api/about", get(assets::about))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
@@ -286,6 +287,76 @@ mod tests {
         .await
         .unwrap();
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn manual_backup_requires_unlock_and_uses_configured_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-api-backup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(42);")
+            .unwrap();
+        let paths = crate::storage::StoragePaths {
+            data: root.clone(),
+            backup: root.clone(),
+        };
+        let db = Arc::new(Mutex::new(db));
+        let server_db = Arc::clone(&db);
+        let unlocked = Arc::new(AtomicBool::new(false));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(server_db, unlocked).layer(Extension(paths)),
+            )
+            .await
+            .unwrap();
+        });
+        let expected = root.clone();
+        let path = tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request_with_status(address, "POST", "/api/backups/manual", "").0,
+                401
+            );
+            assert_eq!(
+                request(address, "POST", "/api/unlock", r#"{"password":""}"#)["ok"],
+                true
+            );
+            let result = request(address, "POST", "/api/backups/manual", "");
+            let path = std::path::PathBuf::from(result["path"].as_str().unwrap());
+            assert_eq!(path.parent(), Some(expected.as_path()));
+            let snapshot =
+                Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .unwrap();
+            assert_eq!(
+                snapshot
+                    .query_row("SELECT value FROM sample", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                42
+            );
+            db.lock().unwrap().execute(
+                "UPDATE settings SET setting_value='0' WHERE setting_key='backup_retention_days'",
+                [],
+            ).unwrap();
+            let (status, error) = request_with_status(address, "POST", "/api/backups/manual", "");
+            assert_eq!(status, 500);
+            assert!(error["error"].as_str().unwrap().contains("백업 보관 일수"));
+            path
+        })
+        .await
+        .unwrap();
+        server.abort();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[tokio::test]

@@ -32,7 +32,11 @@
                 </tr>
                 <tr>
                     <td><label for="backup-retention-days">백업 보관 일수</label></td>
-                    <td><input id="backup-retention-days" type="number" min="1" max="4294967295" step="1" aria-describedby="backup-retention-note"><small id="backup-retention-note">오늘을 포함한 일수만큼 일반 백업과 가져오기 전 백업을 보관합니다. 기간이 지난 백업은 다음 백업 시 삭제됩니다.</small></td>
+                    <td><input id="backup-retention-days" type="number" min="1" max="4294967295" step="1" aria-describedby="backup-retention-note"><small id="backup-retention-note">오늘을 포함한 일수만큼 일반·수동·가져오기 전 백업을 보관합니다. 기간이 지난 백업은 다음 백업 시 삭제됩니다.</small></td>
+                </tr>
+                <tr>
+                    <td>수동 백업</td>
+                    <td><button id="manual-backup" type="button">지금 백업</button><p id="manual-backup-status" role="status" aria-live="polite"></p><p id="manual-backup-error" class="red" role="alert" hidden></p></td>
                 </tr>
                 <tr class="settings-spacer" aria-hidden="true"><td colspan="2"></td></tr>
                 <tr>
