@@ -12,6 +12,8 @@ requests a source comparison or migration change.
 
 ## Technology and Commands
 
+- Develop on Windows first. Run tests only on the current development platform;
+  do not run tests for other operating systems from it.
 - Platform: Windows x64 only
 - Runtime: Rust stable with the `x86_64-pc-windows-msvc` target
 - Native window: Tao
@@ -454,10 +456,11 @@ and build commands above remain Windows-only until that port is implemented.
 - Document platform prerequisites, build commands, shortcuts, storage paths,
   and any limitations in `README.md`. Update dependency notices for every
   shipped platform when the resolved dependencies change.
-- Verify native builds and tests on Windows, macOS, and Linux; cross-compilation
-  or JavaScript tests alone do not prove native runtime behavior. Exercise
-  startup, unlock, menus and shortcuts, save, backup and exit, single instance,
-  settings, and directory opening. Report platforms that cannot be tested.
+- Verify native builds and tests only on the current development platform;
+  cross-compilation or JavaScript tests alone do not prove native runtime
+  behavior. Exercise startup, unlock, menus and shortcuts, save, backup and
+  exit, single instance, settings, and directory opening where applicable.
+  Report platforms not tested.
 
 ## Platform-Specific Components
 
@@ -512,7 +515,8 @@ independent of these platform integrations where possible.
 - `src\desktop.rs` removes the Windows single-instance window marker when the
   event loop is destroyed; do not alter the importer's existing lock behavior.
 - Validate menu clicks, keyboard navigation, locked-state blocking, save, and
-  exit on all three platforms. If dependencies change, update `Cargo.lock`,
+  exit on the current development platform. Report other platforms as untested.
+  If dependencies change, update `Cargo.lock`,
   platform prerequisites, and the third-party license inventory.
 
 ## Windows and Native UI Rules
