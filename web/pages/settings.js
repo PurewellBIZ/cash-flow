@@ -1,4 +1,4 @@
-import { api, calculatorMode, cloneTemplate, loadTemplates, platform, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
+import { api, calculatorMode, cloneTemplate, loadTemplates, money, platform, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
 
 export async function settings(version) {
     const [templates, data, paths] = await Promise.all([
@@ -40,6 +40,67 @@ export async function settings(version) {
             backupError.hidden = false;
         } finally {
             manualBackup.disabled = false;
+        }
+    };
+    const backupSelection = page.querySelector('#backup-selection');
+    const refreshBackups = page.querySelector('#refresh-backups');
+    const validateBackup = page.querySelector('#validate-backup');
+    const validationStatus = page.querySelector('#backup-validation-status');
+    const validationError = page.querySelector('#backup-validation-error');
+    refreshBackups.onclick = async () => {
+        refreshBackups.disabled = true;
+        backupSelection.disabled = true;
+        validateBackup.disabled = true;
+        validationError.hidden = true;
+        validationStatus.textContent = '백업 목록을 불러오는 중...';
+        try {
+            const entries = await api('/api/backups');
+            backupSelection.replaceChildren();
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = entries.length ? '백업을 선택하세요' : '백업 파일이 없습니다';
+            backupSelection.append(placeholder);
+            for (const entry of entries) {
+                const option = document.createElement('option');
+                option.value = entry.name;
+                option.textContent = `${entry.name} · ${new Date(entry.modified).toLocaleString('ko-KR')} · ${money(entry.size)} bytes`;
+                backupSelection.append(option);
+            }
+            backupSelection.value = '';
+            backupSelection.disabled = entries.length === 0;
+            validationStatus.textContent = '';
+        } catch (error) {
+            validationStatus.textContent = '';
+            validationError.textContent = `백업 목록 오류: ${error.message}`;
+            validationError.hidden = false;
+        } finally {
+            refreshBackups.disabled = false;
+        }
+    };
+    backupSelection.onchange = () => {
+        validateBackup.disabled = !backupSelection.value;
+        validationStatus.textContent = '';
+        validationError.hidden = true;
+    };
+    validateBackup.onclick = async () => {
+        if (!backupSelection.value || validateBackup.disabled) return;
+        const name = backupSelection.value;
+        backupSelection.disabled = true;
+        refreshBackups.disabled = true;
+        validateBackup.disabled = true;
+        validationStatus.textContent = '백업 검증 중...';
+        validationError.hidden = true;
+        try {
+            await api('/api/backups/validate', { method: 'POST', body: JSON.stringify({ name }) });
+            validationStatus.textContent = `${name}: 사전 검증 통과. 실제 복원은 제공하지 않습니다.`;
+        } catch (error) {
+            validationStatus.textContent = '';
+            validationError.textContent = `백업 검증 오류: ${error.message}`;
+            validationError.hidden = false;
+        } finally {
+            backupSelection.disabled = false;
+            refreshBackups.disabled = false;
+            validateBackup.disabled = false;
         }
     };
     day.value = data.settle_day || '';

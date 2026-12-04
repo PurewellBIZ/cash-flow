@@ -1,5 +1,6 @@
 mod accounts;
 mod assets;
+mod backups;
 mod card_schedule;
 mod cards;
 mod categories;
@@ -152,6 +153,8 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         )
         .route("/api/storage-paths", get(settings::storage_paths))
         .route("/api/backups/manual", post(settings::manual_backup))
+        .route("/api/backups", get(backups::list))
+        .route("/api/backups/validate", post(backups::validate))
         .route("/api/about", get(assets::about))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
@@ -328,6 +331,14 @@ mod tests {
                 401
             );
             assert_eq!(
+                request_with_status(address, "GET", "/api/backups", "").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "POST", "/api/backups/validate", "{}").0,
+                401
+            );
+            assert_eq!(
                 request(address, "POST", "/api/unlock", r#"{"password":""}"#)["ok"],
                 true
             );
@@ -342,6 +353,15 @@ mod tests {
                     .query_row("SELECT value FROM sample", [], |row| row.get::<_, i64>(0))
                     .unwrap(),
                 42
+            );
+            drop(snapshot);
+            let entries = request(address, "GET", "/api/backups", "");
+            let name = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(entries[0]["name"], name);
+            let selection = serde_json::json!({ "name": name }).to_string();
+            assert_eq!(
+                request(address, "POST", "/api/backups/validate", &selection)["ok"],
+                true
             );
             db.lock().unwrap().execute(
                 "UPDATE settings SET setting_value='0' WHERE setting_key='backup_retention_days'",

@@ -1506,8 +1506,18 @@ button.cancel-edit {
 }
 
 #manual-backup-status,
-#manual-backup-error {
+#manual-backup-error,
+#backup-validation-status,
+#backup-validation-error {
     overflow-wrap: anywhere
+}
+
+.settings-table .backup-selection {
+    flex-wrap: wrap
+}
+
+.settings-table .backup-selection select {
+    flex: 1 1 20rem
 }
 
 .settings-table small {

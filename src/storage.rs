@@ -2,7 +2,7 @@ use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
 use rusqlite::{Connection, DatabaseName, OpenFlags, Transaction};
 use serde::Deserialize;
 #[cfg(windows)]
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::{
     fs,
     path::{Path as FsPath, PathBuf},
@@ -13,12 +13,42 @@ use std::{
 use windows::{
     core::PCWSTR,
     Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS},
-        Storage::FileSystem::{MoveFileExW, MoveFileW, MOVEFILE_REPLACE_EXISTING},
+        Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, HANDLE},
+        Storage::FileSystem::{
+            GetFileInformationByHandle, MoveFileExW, MoveFileW, BY_HANDLE_FILE_INFORMATION,
+            MOVEFILE_REPLACE_EXISTING,
+        },
     },
 };
 
 pub(crate) type Db = Arc<Mutex<Connection>>;
+
+#[cfg(windows)]
+pub(crate) fn same_file(first: &FsPath, second: &FsPath) -> Result<bool, String> {
+    let identity = |path: &FsPath| -> Result<(u32, u32, u32), String> {
+        let file = fs::File::open(path).map_err(|err| err.to_string())?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe {
+            GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)
+                .map_err(|err| err.to_string())?;
+        }
+        Ok((
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow,
+        ))
+    };
+    Ok(identity(first)? == identity(second)?)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn same_file(first: &FsPath, second: &FsPath) -> Result<bool, String> {
+    use std::os::unix::fs::MetadataExt;
+    let first = fs::metadata(first).map_err(|err| err.to_string())?;
+    let second = fs::metadata(second).map_err(|err| err.to_string())?;
+    Ok((first.dev(), first.ino()) == (second.dev(), second.ino()))
+}
+
 pub(crate) fn parse_backup_retention_days(value: &str) -> Option<u32> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -456,7 +486,7 @@ fn replace_backup(from: &FsPath, to: &FsPath) -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
-fn backup_date(name: &str) -> Option<NaiveDate> {
+pub(crate) fn backup_date(name: &str) -> Option<NaiveDate> {
     let stem = name.strip_prefix("cashflow-")?.strip_suffix(".sqlite")?;
     if let Some(manual) = stem.strip_prefix("manual-") {
         let (date, time_and_suffix) = manual.split_once('-')?;

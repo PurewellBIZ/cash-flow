@@ -1,7 +1,7 @@
 use crate::{
     menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
     single_instance,
-    storage::{backup_db, explorer_directory, Db, StoragePaths},
+    storage::{backup_db, explorer_directory, same_file, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rusqlite::{params, OptionalExtension};
@@ -9,7 +9,7 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     net::SocketAddr,
-    os::windows::{ffi::OsStringExt, io::AsRawHandle},
+    os::windows::ffi::OsStringExt,
     path::{Path as FsPath, PathBuf},
     rc::Rc,
     sync::{
@@ -37,8 +37,7 @@ use webview2_com::{
 use windows::{
     core::{PCWSTR, PWSTR},
     Win32::{
-        Foundation::{HANDLE, HWND},
-        Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
+        Foundation::HWND,
         UI::Controls::Dialogs::{
             CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR,
             OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
@@ -109,23 +108,6 @@ fn choose_csv_path(hwnd: HWND) -> Result<Option<PathBuf>, String> {
     Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(
         &filename[..length],
     ))))
-}
-
-fn same_file(first: &FsPath, second: &FsPath) -> Result<bool, String> {
-    let identity = |path: &FsPath| -> Result<(u32, u32, u32), String> {
-        let file = std::fs::File::open(path).map_err(|err| err.to_string())?;
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        unsafe {
-            GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)
-                .map_err(|err| err.to_string())?;
-        }
-        Ok((
-            info.dwVolumeSerialNumber,
-            info.nFileIndexHigh,
-            info.nFileIndexLow,
-        ))
-    };
-    Ok(identity(first)? == identity(second)?)
 }
 
 struct WindowSettings {
