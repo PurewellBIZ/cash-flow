@@ -21,8 +21,9 @@ requests a source comparison or migration change.
 - Local API: Axum and Tokio, bound to an ephemeral `127.0.0.1` port
 - Database: SQLite through `rusqlite` with the bundled SQLite library
 - Windows resources: `winresource` embeds `assets\icon.ico` in the executable
-- Required build tools: Visual Studio Build Tools Desktop C++ workload,
-  Windows SDK MakeAppx and SignTool, and WebView2 Runtime
+- Required app build tools: Visual Studio Build Tools Desktop C++ workload,
+  Windows SDK, and WebView2 Runtime. MSIX packaging additionally requires
+  Windows SDK MakeAppx and SignTool.
 - Application and Windows executable versions come from the nearest reachable
   Git tag matching `vX.Y.Z`, with the leading `v` removed. Each component
   must fit a Windows version word (0–65535). Builds require Git and at least
@@ -38,11 +39,11 @@ From PowerShell in this directory:
 
 The release executables are written to `target\x86_64-pc-windows-msvc\release`
 as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both and
-`THIRD_PARTY_NOTICES.txt` to `dist` without touching existing data or backups.
-It also builds a signed MSIX package and exports its public certificate there.
-Keep the portable executables in the same folder; absent `cash-flow.ini`, the
-folder containing the executable must be writable and holds its data and
-backups. Running from `dist` and `target` therefore uses different data.
+`README.md` and `THIRD_PARTY_NOTICES.txt` to `dist` without touching existing
+data or backups. It does not create an MSIX package. Keep the portable
+executables in the same folder; absent `cash-flow.ini`, the folder containing
+the executable must be writable and holds its data and backups. Running from
+`dist` and `target` therefore uses different data.
 
 Equivalent direct commands are:
 
@@ -79,12 +80,13 @@ The debug executables share their executable-directory database and lock.
 
 ## MSIX Packaging
 
-`build-msix.ps1` builds `dist\cash-flow-<version>-x64.msix` and exports the
-public certificate as `dist\cash-flow-msix.cer`. It generates
-`target\msix\AppxManifest.xml` from `AppxManifest.in.xml`. Run
-`.\build-msix.ps1` to package an existing release executable; if it is absent,
-the script runs `build-windows.ps1`. Run `build-windows.ps1` to incorporate
-source changes even when an existing release executable is present.
+`build-msix.ps1` alone builds `dist\cash-flow-<version>-x64.msix` and exports
+the public certificate as `dist\cash-flow-msix.cer`. It packages the
+`cash-flow.exe`, `README.md`, and `THIRD_PARTY_NOTICES.txt` inputs in `dist`
+and generates `target\msix\AppxManifest.xml` from `AppxManifest.in.xml`. Run
+`.\build-msix.ps1` to package the prepared files; if any are absent, it runs
+`build-windows.ps1` to build and copy them first. Run `build-windows.ps1` to
+incorporate source changes even when existing release files are present.
 
 The package is signed with a self-signed certificate in the current user's
 certificate store. On the installation machine, trust the public certificate

@@ -55,11 +55,14 @@ workload, Windows SDK와 WebView2 Runtime이 필요합니다. 빌드에는
 
 ```powershell
 .\build-windows.ps1
+.\build-msix.ps1
 ```
 
-실행 파일, MSIX 설치 패키지와 공개 인증서는 `dist`에 생성됩니다.
+첫 명령은 실행 파일과 MSIX 입력 파일을 `dist`에 복사합니다. 두 번째
+명령만 MSIX 설치 패키지와 공개 인증서를 생성합니다.
 직접 Cargo로 가져오기 도구까지 빌드하려면 `--features legacy-import`가 필요합니다.
-MSIX는 자체 서명되어 설치 전에 인증서를 신뢰해야 합니다.
+MSIX 생성에는 Windows SDK의 MakeAppx와 SignTool이 필요하며, MSIX는 자체
+서명되어 설치 전에 인증서를 신뢰해야 합니다.
 기존 설치판 데이터 이전과 자세한 빌드·실행 방법은 [AGENTS.md](AGENTS.md)를
 확인하세요.
 

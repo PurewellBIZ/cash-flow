@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
-    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
+    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showAlert', 'showError', 'runAction'],
     './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
@@ -53,6 +53,56 @@ test('startup and unlock both open the dashboard', async () => {
         }
         assert.deepEqual(calls, ['dashboard']);
     }
+});
+
+test('accounts and card management redirect to account management when no accounts exist', async () => {
+    let accountRows = [];
+    let version = 0;
+    const alerts = [];
+    const pages = [];
+    const document = { activeElement: {}, addEventListener() {}, querySelector() { return {}; } };
+    const context = createContext({ document, window: {} });
+    const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            const value = name === 'api' ? async (url) => {
+                if (url === '/api/unlock') return { locked: false };
+                if (url === '/api/accounts') return accountRows;
+                if (url === '/api/settings') return {};
+                return {};
+            } : name === 'beginNavigation' ? () => ++version
+                : name === 'showAlert' ? async (message) => { alerts.push(message); }
+                    : name === 'accounts' ? (...args) => { pages.push(['accounts', ...args]); }
+                        : name === 'paymentMethodManager' ? (...args) => { pages.push(['manager', ...args]); }
+                            : () => {};
+            this.setExport(name, value);
+        }
+    }, { context }));
+    await module.evaluate();
+    await new Promise((resolve) => setImmediate(resolve));
+    pages.length = 0;
+
+    await context.window.go('accounts');
+    await context.window.go('cards-manage');
+
+    assert.deepEqual(alerts, [
+        '등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.',
+        '등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.',
+    ]);
+    assert.deepEqual(pages.map(([page, , type]) => [page, type]), [
+        ['manager', 'accounts'],
+        ['manager', 'accounts'],
+    ]);
+
+    accountRows = [{ id: 1 }];
+    await context.window.go('accounts', '1');
+    await context.window.go('cards-manage', '2');
+    assert.deepEqual(pages.slice(2).map(([page, , type]) => [page, type]), [
+        ['accounts', '1'],
+        ['manager', 'cards'],
+    ]);
+    assert.equal(alerts.length, 2);
 });
 
 test('F12 marks only its synchronous submit, including button and row shortcuts', async () => {

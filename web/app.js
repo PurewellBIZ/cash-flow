@@ -1,4 +1,4 @@
-import { api, beginNavigation, cloneTemplate, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showError, runAction } from './lib.js';
+import { api, beginNavigation, cloneTemplate, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showAlert, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { dashboard } from './pages/dashboard.js';
 import { accounts } from './pages/accounts.js';
@@ -24,6 +24,13 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
     if (version === null) return;
     try {
         const focus = { active: document.activeElement };
+        if (page === 'accounts' || page === 'cards-manage') {
+            const accountList = await api('/api/accounts');
+            if (accountList.length === 0) {
+                await showAlert('등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.');
+                return await paymentMethodManager(version, 'accounts');
+            }
+        }
         if (page === 'dashboard') return await dashboard(version);
         if (page === 'ledger') return await ledger(version, null, focus);
         if (page === 'search') return await search(version);

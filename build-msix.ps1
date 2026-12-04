@@ -1,11 +1,27 @@
 param(
-    [string] $Executable = (Join-Path $PSScriptRoot 'target\x86_64-pc-windows-msvc\release\cash-flow.exe')
+    [string] $Executable = (Join-Path $PSScriptRoot 'dist\cash-flow.exe')
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $PSBoundParameters.ContainsKey('Executable') -and -not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
-    & (Join-Path $PSScriptRoot 'build-windows.ps1')
-    return
+$dist = Join-Path $PSScriptRoot 'dist'
+$readme = Join-Path $dist 'README.md'
+$notices = Join-Path $dist 'THIRD_PARTY_NOTICES.txt'
+if (-not $PSBoundParameters.ContainsKey('Executable')) {
+    $missingInput = $false
+    foreach ($path in @($Executable, $readme, $notices)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            $missingInput = $true
+            break
+        }
+    }
+    if ($missingInput) {
+        & (Join-Path $PSScriptRoot 'build-windows.ps1')
+    }
+}
+foreach ($path in @($Executable, $readme, $notices)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Required MSIX input was not found: $path"
+    }
 }
 $executablePath = (Resolve-Path -LiteralPath $Executable).Path
 $version = (Get-Item -LiteralPath $executablePath).VersionInfo.ProductVersion
@@ -34,7 +50,6 @@ if (-not $certificate) {
         -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256
 }
 
-$dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("cash-flow-msix-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $staging | Out-Null
@@ -42,7 +57,7 @@ try {
     $content = Join-Path $staging 'content'
     New-Item -ItemType Directory -Path $content | Out-Null
     Copy-Item -LiteralPath $executablePath -Destination (Join-Path $content 'cash-flow.exe')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md'), (Join-Path $PSScriptRoot 'THIRD_PARTY_NOTICES.txt') -Destination $content
+    Copy-Item -LiteralPath $readme, $notices -Destination $content
     $ini = @'
 [main]
 install_method=[misx]
