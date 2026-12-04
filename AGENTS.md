@@ -410,8 +410,8 @@ planned Linux behavior; macOS uses the cross-platform rules below.
 
 ## Cross-Platform Target Rules
 
-These are requirements for the planned macOS and Linux port; the current code
-and build commands above remain Windows-only until that port is implemented.
+These are requirements for the planned macOS and Linux port; the native
+desktop integration remains incomplete until that port is implemented.
 
 - Support the main application on Windows, macOS, and Linux with the smallest
   practical changes. Reuse the Rust API, SQLite schema, and embedded web UI;
@@ -497,6 +497,34 @@ handler when completing the macOS/Linux desktop port.
 Keep the Axum API, SQLite data model, embedded pages, and shared calculator
 independent of these platform integrations where possible.
 
+## macOS Desktop Port Plan
+
+- Keep window setup, the event loop, menu dispatch, IPC origin validation,
+  unlock checks, exit confirmation policy, and backup flow shared in
+  `src\desktop.rs`. Isolate platform-specific operations behind small
+  target-gated modules instead of copying the event loop or scattering
+  platform checks throughout it.
+- Move Windows-only HWND, WebView2 controller hooks, native dialogs, CSV save
+  selection, directory opening, and resource icons behind the Windows boundary.
+  Implement corresponding macOS operations using AppKit and WKWebView;
+  preserve Windows behavior. Also isolate the Windows startup error dialog in
+  `src\main.rs`, which otherwise prevents a macOS build.
+- Reuse the macOS menu attachment in `src\menu.rs`, the Unix lock and
+  event-loop activation callback in `src\single_instance_unix.rs`, and the
+  existing macOS calculator implementation. Keep the menu and native UI on
+  the main event-loop thread.
+- Wry 0.45's macOS UI delegate implements file selection but not JavaScript
+  `alert` or `confirm`. Provide working native script dialogs without losing
+  existing delegate behavior; verify confirmation results, focus restoration,
+  and delegate lifetime. Do not treat compilation alone as dialog validation.
+- Preserve the CSV export handshake and report cancellation and failures.
+  Verify blob downloads, save-dialog overwrite behavior, and protection
+  against overwriting the live database, including hard links.
+- On macOS, run `sh ./build-macos.sh` and host-native tests, then exercise
+  startup, unlock, menus and shortcuts, dialogs, CSV export, saving, backup,
+  exit, directory opening, and second-launch activation. Verify Windows
+  behavior separately on Windows; report any untested platform.
+
 ## Shared Native Menu Plan
 
 - `src\menu.rs` uses `muda` 0.15.3 for one shared definition of labels,
@@ -524,8 +552,8 @@ independent of these platform integrations where possible.
 
 ## Windows and Native UI Rules
 
-- The current source deliberately emits a compile error for non-Windows builds;
-  remove that restriction only as part of the planned cross-platform port.
+- The current desktop entry point still uses Windows-only APIs unconditionally;
+  isolate them as part of the planned cross-platform port.
 - Preserve `#![cfg_attr(windows, windows_subsystem = "windows")]` so the
   packaged application does not open a console window.
 - Use the native Win32 menu for application-level navigation on Windows.
