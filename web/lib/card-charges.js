@@ -25,6 +25,14 @@ export function daysUntilPayment(payDate, currentDate) {
     return (Date.parse(`${payDate}T00:00:00Z`) - Date.parse(`${currentDate}T00:00:00Z`)) / 86400000;
 }
 
+export function maturityStatus(date, active, today) {
+    const days = daysUntilPayment(date, today);
+    const alert = active === 1 && days !== null && days <= 30;
+    let text = date || '—';
+    if (alert) text += days < 0 ? ` (만기 경과 ${-days}일)` : days === 0 ? ' (오늘 만기)' : ` (${days}일 후 만기)`;
+    return { text, alert };
+}
+
 export function shiftMonth(value, offset) {
     const [year, month] = value.split('-').map(Number);
     const index = (year - 1) * 12 + month - 1 + offset;

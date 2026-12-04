@@ -75,6 +75,11 @@ export async function search(version) {
     const resultBody = page.querySelector('tbody');
     const empty = page.querySelector('#empty-result');
     const status = page.querySelector('#result-status');
+    const summary = page.querySelector('#search-summary');
+    const summaryCount = page.querySelector('#summary-count');
+    const summaryIncome = page.querySelector('#summary-income');
+    const summaryExpense = page.querySelector('#summary-expense');
+    const summaryNet = page.querySelector('#summary-net');
     const pagination = page.querySelector('.search-pagination');
     const pageNumber = page.querySelector('#page-number');
     const previous = page.querySelector('#previous-page');
@@ -105,11 +110,20 @@ export async function search(version) {
         }
         empty.hidden = !result || result.rows.length > 0;
         empty.textContent = result ? '검색 결과가 없습니다.' : '검색 조건을 입력하고 검색해 주세요.';
-        status.textContent = result ? `${currentPage}페이지 · ${result.rows.length}건${result.hasMore ? ' 이상' : ''}` : '';
+        summary.hidden = !result;
+        if (result) {
+            const netAmount = BigInt(result.net_amount);
+            summaryCount.textContent = `전체 ${money(result.total_count)}건`;
+            summaryIncome.textContent = `수입 ${money(result.total_income)}원`;
+            summaryExpense.textContent = `지출 ${money(result.total_expense)}원`;
+            summaryNet.textContent = `순수지 ${money(netAmount)}원`;
+            summaryNet.classList.toggle('red', netAmount < 0n);
+        }
+        status.textContent = result ? `${currentPage}페이지 · 현재 ${result.rows.length}건` : '';
         pagination.hidden = !result;
         pageNumber.textContent = result ? `${currentPage}페이지` : '';
         previous.disabled = loading || currentPage === 1;
-        next.disabled = loading || !result?.hasMore;
+        next.disabled = loading || !result?.has_more;
         form.querySelector('.go').disabled = loading;
         form.querySelector('.go').textContent = loading ? '검색 중...' : '검색하기';
     };

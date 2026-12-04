@@ -143,6 +143,10 @@ nav {
     height: 70vh
 }
 
+.search-summary {
+    margin-bottom: 6px
+}
+
 .search-empty {
     padding: 10px
 }
@@ -1080,6 +1084,20 @@ button.cancel-edit {
 
 .report-chart-dialog {
     width: min(1000px, 100%)
+}
+
+.card-schedule-dialog {
+    width: min(1200px, 100%)
+}
+
+.card-schedule-grid {
+    max-height: 50vh;
+    margin-top: 10px
+}
+
+.card-schedule-grid th,
+.card-schedule-grid td {
+    white-space: nowrap
 }
 
 .report-chart-date-form {

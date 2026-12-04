@@ -4,6 +4,7 @@
             <div class="tools card-tools">
                 <b>카드 거래 내역</b>
                 <label>카드이름 <select id="card-select"></select></label>
+                <button type="button" id="card-schedule-open">청구 예정표</button>
                 <label>결제여부
                     <select id="paid-filter">
                         <option value="0">미결제</option>
@@ -80,6 +81,20 @@
             <span id="card-payment-date"></span>
             <span id="card-payment-amount"></span>
             <span id="card-payment-note"></span>
+        </div>
+    </div>
+</template>
+<template id="schedule">
+    <h2 id="card-schedule-title">카드 청구 예정표</h2>
+    <div class="card-schedule-content">
+        <div class="tools">
+            <label>기간 <select id="card-schedule-months"><option value="3">3개월</option><option value="6" selected>6개월</option><option value="12">12개월</option></select></label>
+            <label><input id="card-schedule-installments" type="checkbox"> 할부만 보기</label>
+        </div>
+        <small>원금과 수수료를 포함한 미결제 금액입니다. 결제일 오류는 별도로 표시합니다.</small>
+        <p id="card-schedule-error" class="search-error" role="alert" hidden></p>
+        <div class="grid card-schedule-grid">
+            <table><thead></thead><tbody></tbody><tfoot></tfoot></table>
         </div>
     </div>
 </template>

@@ -166,6 +166,35 @@ pub(super) async fn search(
     } else {
         format!("WHERE {}", conditions.join(" AND "))
     };
+    let summary_sql = format!(
+        "SELECT COUNT(*),COALESCE(SUM(l.income),0),COALESCE(SUM(l.expense),0)
+         FROM ledger l {where_clause}"
+    );
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    let (total_count, total_income, total_expense): (i64, i64, i64) =
+        match db.query_row(&summary_sql, params_from_iter(values.clone()), |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        }) {
+            Ok(summary) => summary,
+            Err(err) => {
+                return error(
+                    format!("검색 결과 합계를 계산할 수 없습니다: {err}"),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )
+            }
+        };
+    let net_amount = match total_income.checked_sub(total_expense) {
+        Some(amount) => amount,
+        None => {
+            return error(
+                "검색 결과 순수지 계산 중 정수 오버플로가 발생했습니다.",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+        }
+    };
     let sql = format!(
         "SELECT l.id,l.date,l.title,l.income,l.expense,l.category_code,
                 COALESCE(c.name,''),COALESCE(l.memo,''),l.transaction_date
@@ -177,10 +206,6 @@ pub(super) async fn search(
     values.push(SqlValue::Integer(PAGE_SIZE + 1));
     values.push(SqlValue::Integer(offset));
 
-    let db = match lock_db(&state) {
-        Ok(db) => db,
-        Err(response) => return response,
-    };
     let mut statement = match db.prepare(&sql) {
         Ok(statement) => statement,
         Err(err) => return error(err.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
@@ -214,5 +239,14 @@ pub(super) async fn search(
     }
     let has_more = result.len() > PAGE_SIZE as usize;
     result.truncate(PAGE_SIZE as usize);
-    Json(json!({ "rows": result, "hasMore": has_more, "page": page })).into_response()
+    Json(json!({
+        "rows": result,
+        "has_more": has_more,
+        "page": page,
+        "total_count": total_count,
+        "total_income": total_income.to_string(),
+        "total_expense": total_expense.to_string(),
+        "net_amount": net_amount.to_string(),
+    }))
+    .into_response()
 }

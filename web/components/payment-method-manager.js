@@ -1,5 +1,6 @@
 import { api, cloneTemplate, loadTemplates, money, setNavigationGuard, shell } from '../lib.js';
 import { attachAmountInput } from './amount-input.js';
+import { maturityStatus } from '../lib/card-charges.js';
 
 const configs = {
     accounts: {
@@ -89,6 +90,8 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     const renderList = () => {
         rows.replaceChildren();
         list.querySelector(type === 'accounts' ? '.account-management-empty' : '.card-management-empty').hidden = currentOptions.length !== 0;
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         for (const [index, item] of currentOptions.entries()) {
             const row = cloneTemplate(templates, type === 'accounts' ? 'account-management-row' : 'card-management-row').firstElementChild;
             const id = String(item.id);
@@ -109,6 +112,12 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 ['.memo', item.memo],
             ];
             for (const [selector, value] of cells) row.querySelector(selector).textContent = value ?? '';
+            if (type === 'accounts') {
+                const maturity = row.querySelector('.maturity');
+                const status = maturityStatus(item.maturity_date, item.is_active, today);
+                maturity.textContent = status.text;
+                maturity.classList.toggle('red', status.alert);
+            }
             row.onclick = (event) => {
                 if (!event.target.closest('button') && id !== managedId) choose(id);
             };

@@ -3,6 +3,7 @@ import { attachAmountInput } from '../components/amount-input.js';
 import { attachCategoryPicker, requireCategory } from '../components/category-picker.js';
 import { attachRowSelection } from '../components/row-selection.js';
 import { attachItemAutocomplete } from '../components/item-autocomplete.js';
+import { createModal } from '../components/modal.js';
 import { daysUntilPayment, nextCardPayDate, shiftMonth } from '../lib/card-charges.js';
 
 const today = () => {
@@ -16,6 +17,75 @@ const selectedPaymentPreview = (cardId, ids) => api(`/api/cards/${encodeURICompo
     method: 'POST',
     body: JSON.stringify({ ids }),
 });
+
+function attachCardSchedule(page, templates, modalTemplates) {
+    const trigger = page.querySelector('#card-schedule-open');
+    trigger.onclick = () => openCardSchedule(page, templates, modalTemplates, trigger);
+}
+
+function openCardSchedule(page, templates, modalTemplates, trigger) {
+    const component = cloneTemplate(templates, 'schedule');
+    const heading = component.querySelector('#card-schedule-title');
+    const content = component.querySelector('.card-schedule-content');
+    const months = content.querySelector('#card-schedule-months');
+    const installments = content.querySelector('#card-schedule-installments');
+    const error = content.querySelector('#card-schedule-error');
+    const head = content.querySelector('thead');
+    const body = content.querySelector('tbody');
+    const foot = content.querySelector('tfoot');
+    let request = 0;
+    const modal = createModal(modalTemplates, {
+        trigger, heading, content, onClose: () => { request++; },
+    });
+    modal.dialog.classList.add('card-schedule-dialog');
+    trigger.closest('.transaction-wrap').append(modal.element);
+    const load = async () => {
+        const current = ++request;
+        error.hidden = true;
+        head.replaceChildren();
+        body.replaceChildren();
+        foot.replaceChildren();
+        try {
+            const params = new URLSearchParams({ months: months.value, installments_only: String(installments.checked) });
+            const result = await api(`/api/cards/schedule?${params}`);
+            if (request !== current || !modal.element.isConnected) return;
+            const header = document.createElement('tr');
+            for (const label of ['카드', '이전 미결제', ...result.months, '이후 예정', '결제일 미지정', '결제일 오류', '총 미결제']) {
+                const cell = document.createElement('th');
+                cell.textContent = label;
+                cell.scope = 'col';
+                header.append(cell);
+            }
+            head.append(header);
+            const addRow = (target, name, amounts) => {
+                const row = document.createElement('tr');
+                const label = document.createElement('th');
+                label.scope = 'row';
+                label.textContent = name;
+                row.append(label);
+                for (const value of [amounts.before, ...amounts.months, amounts.after, amounts.undated, amounts.invalid_date, amounts.total]) {
+                    const cell = document.createElement('td');
+                    cell.className = 'n';
+                    cell.textContent = money(value);
+                    row.append(cell);
+                }
+                target.append(row);
+            };
+            for (const card of result.cards) addRow(body, card.name || `카드 ${card.id}`, card.amounts);
+            addRow(foot, '전체 합계', result.total);
+        } catch (reason) {
+            if (request !== current || !modal.element.isConnected) return;
+            error.textContent = reason.message;
+            error.hidden = false;
+        }
+    };
+    trigger.onclick = () => { modal.open(); load(); };
+    months.onchange = load;
+    installments.onchange = load;
+    modal.open();
+    load();
+}
+
 let paidFilter = '0';
 let payMonth = today().slice(0, 7);
 let currentPage = 1;
@@ -36,6 +106,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         ]);
         if (request !== cardsRequest) return;
         const page = cloneTemplate(templates);
+        attachCardSchedule(page, templates, modalTemplates);
         const cardId = String(requestedId || cardsData[0]?.id || '');
         const selectedCard = cardsData.find((card) => String(card.id) === cardId);
         const nextPayment = selectedCard ? nextCardPayDate(today(), selectedCard.pay_day) : '';

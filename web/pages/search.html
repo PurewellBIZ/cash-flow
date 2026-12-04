@@ -3,6 +3,10 @@
         <div class="search-layout">
             <section aria-label="검색 결과">
                 <div class="search-result-header"><strong>검색 결과</strong><span id="result-status"></span></div>
+                <div id="search-summary" class="bar search-summary" aria-live="polite" hidden>
+                    <span id="summary-count"></span><span id="summary-income"></span>
+                    <span id="summary-expense"></span><span id="summary-net"></span>
+                </div>
                 <div class="grid search-grid">
                     <table class="transaction-table">
                         <thead><tr><th hidden>번호</th><th class="date-column">날짜</th><th>품목</th><th class="money-column">수입</th><th class="money-column">지출</th><th>계정과목</th><th class="date-column">실제 거래일</th><th>메모</th></tr></thead>

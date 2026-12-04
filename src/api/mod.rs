@@ -1,5 +1,6 @@
 mod accounts;
 mod assets;
+mod card_schedule;
 mod cards;
 mod categories;
 mod items;
@@ -100,6 +101,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             put(ledger::update_ledger).delete(ledger::delete_ledger),
         )
         .route("/api/ledger/search", get(search::search))
+        .route("/api/cards/schedule", get(card_schedule::schedule))
         .route("/api/categories", get(categories::categories))
         .route(
             "/api/categories/manage",
@@ -646,6 +648,167 @@ mod tests {
             let account = request(address, "GET", "/api/accounts/7?from=2026-01-01", "");
             assert_eq!(account["rows"][0]["deposit"], "9007199254740993");
             assert_eq!(account["rows"][0]["withdrawal"], "2");
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn card_schedule_route_and_account_maturity_are_available() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO cards(id,company,name) VALUES(1,'Company','Card');
+             INSERT INTO card_charges(card_id,amount,fee,paid,pay_date) VALUES(1,100,5,0,NULL);
+             INSERT INTO accounts(id,maturity_date,is_active) VALUES(1,'2026-03-01',1);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let result = request(address, "GET", "/api/cards/schedule?months=3", "");
+            assert_eq!(result["months"].as_array().unwrap().len(), 3);
+            assert_eq!(result["total"]["undated"], "105");
+            assert_eq!(result["total"]["total"], "105");
+            for count in [6, 12] {
+                let path = format!("/api/cards/schedule?months={count}");
+                assert_eq!(
+                    request(address, "GET", &path, "")["months"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    count
+                );
+            }
+            assert_eq!(
+                request(address, "GET", "/api/accounts", "")[0]["maturity_date"],
+                "2026-03-01"
+            );
+            for path in [
+                "/api/cards/schedule?months=4",
+                "/api/cards/schedule?months=invalid",
+                "/api/cards/schedule?installments_only=invalid",
+            ] {
+                let (status, body) = request_with_status(address, "GET", path, "");
+                assert_eq!(status, 400);
+                assert!(body["error"].is_string());
+            }
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn ledger_search_summarizes_all_filtered_pages() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        for _ in 0..101 {
+            db.execute(
+                "INSERT INTO ledger(date,title,income,expense) VALUES('2026-01-01','match',2,3)",
+                [],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO ledger(date,title,income,expense) VALUES('2026-01-01','other',900,900)",
+            [],
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let first_page = request(address, "GET", "/api/ledger/search?title=match&page=1", "");
+            assert_eq!(first_page["rows"].as_array().unwrap().len(), 100);
+            assert_eq!(first_page["has_more"], true);
+            assert_eq!(first_page["total_count"], 101);
+            assert_eq!(first_page["total_income"], "202");
+            assert_eq!(first_page["total_expense"], "303");
+            assert_eq!(first_page["net_amount"], "-101");
+
+            let second_page = request(address, "GET", "/api/ledger/search?title=match&page=2", "");
+            assert_eq!(second_page["rows"].as_array().unwrap().len(), 1);
+            assert_eq!(second_page["has_more"], false);
+            assert_eq!(second_page["total_count"], first_page["total_count"]);
+            assert_eq!(second_page["total_income"], first_page["total_income"]);
+            assert_eq!(second_page["total_expense"], first_page["total_expense"]);
+            assert_eq!(second_page["net_amount"], first_page["net_amount"]);
+
+            let empty = request(address, "GET", "/api/ledger/search?title=missing", "");
+            assert_eq!(empty["total_count"], 0);
+            assert_eq!(empty["total_income"], "0");
+            assert_eq!(empty["total_expense"], "0");
+            assert_eq!(empty["net_amount"], "0");
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn ledger_search_reports_summary_overflow() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger(date,title,income) VALUES
+                 ('2026-01-01','large',9223372036854775807),
+                 ('2026-01-01','overflow',1);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let (status, body) = request_with_status(address, "GET", "/api/ledger/search", "");
+            assert_eq!(status, 500);
+            assert!(body["error"]
+                .as_str()
+                .unwrap()
+                .contains("검색 결과 합계를 계산할 수 없습니다"));
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn ledger_search_reports_net_amount_overflow() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger(date,title,income,expense)
+             VALUES('2026-01-01','overflow',9223372036854775807,-1);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(db, unlocked)).await.unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let (status, body) = request_with_status(address, "GET", "/api/ledger/search", "");
+            assert_eq!(status, 500);
+            assert!(body["error"]
+                .as_str()
+                .unwrap()
+                .contains("순수지 계산 중 정수 오버플로"));
         })
         .await
         .unwrap();

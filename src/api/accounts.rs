@@ -474,7 +474,7 @@ pub(super) async fn accounts(State(state): State<AppState>) -> Response {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let mut stmt = match db.prepare("SELECT a.id,COALESCE(a.bank,''),COALESCE(a.name,''),a.init_balance+COALESCE(SUM(e.deposit-e.withdrawal),0),a.owner,a.account_number,a.is_active,a.memo FROM accounts a LEFT JOIN account_entries e ON e.account_id=a.id GROUP BY a.id ORDER BY a.sort_order,a.id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let mut stmt = match db.prepare("SELECT a.id,COALESCE(a.bank,''),COALESCE(a.name,''),a.init_balance+COALESCE(SUM(e.deposit-e.withdrawal),0),a.owner,a.account_number,a.is_active,a.memo,a.maturity_date FROM accounts a LEFT JOIN account_entries e ON e.account_id=a.id GROUP BY a.id ORDER BY a.sort_order,a.id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
     let rows = stmt
         .query_map([], |r| {
             let balance: i64 = r.get(3)?;
@@ -488,6 +488,7 @@ pub(super) async fn accounts(State(state): State<AppState>) -> Response {
                 "account_number": r.get::<_, Option<String>>(5)?,
                 "is_active": r.get::<_, Option<i64>>(6)?,
                 "memo": r.get::<_, Option<String>>(7)?,
+                "maturity_date": r.get::<_, Option<String>>(8)?,
             }))
         })
         .and_then(|rows| rows.collect::<rusqlite::Result<Vec<Value>>>());

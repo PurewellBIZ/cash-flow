@@ -5,7 +5,7 @@
             <section class="account-management-list" hidden aria-label="통장 목록">
                 <div class="grid">
                     <table class="fixed-action-table account-management-table">
-                        <thead><tr><th>금융기관</th><th>통장이름</th><th>예금주</th><th>계좌번호</th><th>잔액</th><th>사용여부</th><th>메모</th><th class="action-column">관리</th></tr></thead>
+                        <thead><tr><th>금융기관</th><th>통장이름</th><th>예금주</th><th>계좌번호</th><th>잔액</th><th>사용여부</th><th>만기일</th><th>메모</th><th class="action-column">관리</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
@@ -44,7 +44,7 @@
 <template id="account-management-row">
     <tr class="ledger-row" tabindex="0">
         <td class="bank"></td><td class="name"></td><td class="owner"></td><td class="account-number"></td>
-        <td class="balance n"></td><td class="active"></td><td class="memo"></td>
+        <td class="balance n"></td><td class="active"></td><td class="maturity"></td><td class="memo"></td>
         <td class="action-column"><button type="button" class="move-up">🔼</button><button type="button" class="move-down">🔽</button><button type="button" class="delete">삭제</button></td>
     </tr>
 </template>
