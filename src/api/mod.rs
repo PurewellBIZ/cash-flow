@@ -3,6 +3,7 @@ mod assets;
 mod card_schedule;
 mod cards;
 mod categories;
+mod dashboard;
 mod items;
 mod ledger;
 mod name_templates;
@@ -102,6 +103,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         )
         .route("/api/ledger/search", get(search::search))
         .route("/api/cards/schedule", get(card_schedule::schedule))
+        .route("/api/dashboard", get(dashboard::dashboard))
         .route("/api/categories", get(categories::categories))
         .route(
             "/api/categories/manage",
@@ -314,6 +316,7 @@ mod tests {
                 "/api/settings",
                 "/api/cards",
                 "/api/about",
+                "/api/dashboard",
             ] {
                 assert_eq!(request_with_status(address, "GET", path, "").0, 401);
             }
@@ -349,6 +352,10 @@ mod tests {
                 "(설정됨)"
             );
             assert!(request(address, "GET", "/api/cards", "").is_array());
+            assert_eq!(
+                request(address, "GET", "/api/dashboard", "")["balance"],
+                "0"
+            );
         })
         .await
         .unwrap();

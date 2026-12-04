@@ -1,5 +1,6 @@
 import { api, beginNavigation, cloneTemplate, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
+import { dashboard } from './pages/dashboard.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
 import { paymentMethodManager } from './components/payment-method-manager.js';
@@ -23,6 +24,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
     if (version === null) return;
     try {
         const focus = { active: document.activeElement };
+        if (page === 'dashboard') return await dashboard(version);
         if (page === 'ledger') return await ledger(version, null, focus);
         if (page === 'search') return await search(version);
         if (page === 'accounts') return await accounts(version, selectedId, focus);
@@ -226,7 +228,7 @@ async function start() {
             const settings = await api('/api/settings');
             setFontFamily(settings.font_family);
             setFontSize(settings.font_size);
-            await go('ledger');
+            await go('dashboard');
             return;
         }
         const content = document.querySelector('#unlock-page').content.cloneNode(true);
@@ -248,7 +250,7 @@ async function start() {
                 const settings = await api('/api/settings');
                 setFontFamily(settings.font_family);
                 setFontSize(settings.font_size);
-                await go('ledger');
+                await go('dashboard');
             } catch (error) {
                 message.textContent = error.message;
                 message.hidden = false;

@@ -41,6 +41,46 @@ button, input, select, textarea {
     font-weight: normal
 }
 
+.dashboard {
+    padding: 0 10px 10px
+}
+
+.dashboard section {
+    margin-bottom: 12px;
+    padding: 10px;
+    border: 1px solid #c8d0da;
+    background: #fff
+}
+
+.dashboard h3, .dashboard p {
+    margin: 0 0 8px
+}
+
+.dashboard-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin: 8px 0
+}
+
+.dashboard-summary div {
+    min-width: 180px
+}
+
+.dashboard-summary dd {
+    margin: 4px 0;
+    font-weight: bold
+}
+
+.dashboard-grid {
+    overflow: auto
+}
+
+.dashboard-grid table {
+    width: 100%;
+    min-width: 700px
+}
+
 .calculator-dialog {
     width: min(320px, 100%)
 }

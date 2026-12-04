@@ -10,6 +10,12 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+pub(super) fn payment_date(value: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()
+        .filter(|date| date.year() >= 1 && date.format("%Y-%m-%d").to_string() == value)
+}
+
 struct Amounts {
     before: i64,
     months: Vec<i64>,
@@ -115,11 +121,7 @@ fn calculate(
             ));
             index
         });
-        let parsed = date.as_deref().and_then(|value| {
-            NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .ok()
-                .filter(|date| date.year() >= 1 && date.format("%Y-%m-%d").to_string() == value)
-        });
+        let parsed = date.as_deref().and_then(payment_date);
         for sums in [&mut cards[index].2, &mut totals] {
             let bucket = match (date.as_deref(), parsed) {
                 (None, _) => &mut sums.undated,

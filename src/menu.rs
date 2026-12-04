@@ -17,6 +17,7 @@ const MENU_SEARCH: usize = 1012;
 const MENU_YEAR_REPORT: usize = 1013;
 const MENU_SETTINGS: usize = 1014;
 const MENU_ABOUT: usize = 1016;
+const MENU_DASHBOARD: usize = 1017;
 
 #[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -80,6 +81,8 @@ fn application_menu() -> Result<Menu, muda::Error> {
     file.append_items(&[&item(MENU_SAVE, "저장 (F12)"), &item(MENU_EXIT, "종료")])?;
     let assets = Submenu::new("자산관리", true);
     assets.append_items(&[
+        &item(MENU_DASHBOARD, "대시보드"),
+        &PredefinedMenuItem::separator(),
         &item(MENU_LEDGER, "가계부 (F1)"),
         &item(MENU_ACCOUNTS, "통장 (F2)"),
         &item(MENU_CARDS, "카드 (F3)"),
@@ -106,6 +109,7 @@ fn application_menu() -> Result<Menu, muda::Error> {
 pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
     match command {
         MENU_SAVE => Some("window.saveActiveInput?.()"),
+        MENU_DASHBOARD => Some("go('dashboard')"),
         MENU_LEDGER => Some("go('ledger')"),
         MENU_SEARCH => Some("go('search')"),
         MENU_ACCOUNTS => Some("go('accounts')"),
@@ -144,6 +148,8 @@ mod tests {
                 .map(|entry| entry.as_menuitem().map(|item| item.text()))
                 .collect::<Vec<_>>(),
             [
+                Some("대시보드".to_owned()),
+                None,
                 Some("가계부 (F1)".to_owned()),
                 Some("통장 (F2)".to_owned()),
                 Some("카드 (F3)".to_owned()),
@@ -151,7 +157,8 @@ mod tests {
                 Some("검색".to_owned()),
             ]
         );
-        assert!(assets[3].as_predefined_menuitem().is_some());
+        assert!(assets[1].as_predefined_menuitem().is_some());
+        assert!(assets[5].as_predefined_menuitem().is_some());
         let reports = groups[2].items();
         assert_eq!(
             reports
@@ -205,10 +212,11 @@ mod tests {
             for (group, index, command) in [
                 (0, 0, MENU_SAVE),
                 (0, 1, MENU_EXIT),
-                (1, 0, MENU_LEDGER),
-                (1, 1, MENU_ACCOUNTS),
-                (1, 2, MENU_CARDS),
-                (1, 4, MENU_SEARCH),
+                (1, 0, MENU_DASHBOARD),
+                (1, 2, MENU_LEDGER),
+                (1, 3, MENU_ACCOUNTS),
+                (1, 4, MENU_CARDS),
+                (1, 6, MENU_SEARCH),
                 (2, 0, MENU_REPORT),
                 (2, 1, MENU_YEAR_REPORT),
                 (3, 0, MENU_SETTINGS),

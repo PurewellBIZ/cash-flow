@@ -51,6 +51,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/ledger.js"),
         ),
+        "pages/dashboard.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/dashboard.js"),
+        ),
         "pages/simple.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/simple.js"),
@@ -126,6 +130,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "pages/ledger.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/pages/ledger.html"),
+        ),
+        "pages/dashboard.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/dashboard.html"),
         ),
         "pages/simple.html" => (
             "text/html; charset=utf-8",

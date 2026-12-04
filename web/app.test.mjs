@@ -5,7 +5,7 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
     './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showError', 'runAction'],
-    './pages/ledger.js': ['ledger'], './pages/accounts.js': ['accounts'],
+    './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
     './pages/reports.js': ['monthlyReport', 'annualReport'],
@@ -14,6 +14,46 @@ const exportsByModule = {
     './components/calculator.js': ['openCalculator'],
     './components/modal.js': ['createModal'],
 };
+
+test('startup and unlock both open the dashboard', async () => {
+    for (const locked of [false, true]) {
+        const calls = [];
+        const password = { value: 'secret', focus() {}, select() {} };
+        const message = {};
+        const button = {};
+        const form = {
+            elements: { namedItem: () => password },
+            querySelector: (selector) => selector === 'button' ? button : message,
+        };
+        const content = { querySelector: () => form };
+        const app = { replaceChildren() {} };
+        const document = {
+            activeElement: {}, addEventListener() {},
+            querySelector: (selector) => selector === '#app' ? app : { content: { cloneNode: () => content } },
+        };
+        const context = createContext({ document, window: {} });
+        const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+        const module = new SourceTextModule(source, { context });
+        await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+            for (const name of exportsByModule[specifier]) {
+                const value = name === 'api' ? async (url, options) => {
+                    if (url === '/api/unlock') return options ? { ok: true } : { locked };
+                    return {};
+                } : name === 'beginNavigation' ? () => 1
+                    : name === 'dashboard' ? () => { calls.push('dashboard'); }
+                        : () => {};
+                this.setExport(name, value);
+            }
+        }, { context }));
+        await module.evaluate();
+        await new Promise((resolve) => setImmediate(resolve));
+        if (locked) {
+            assert.deepEqual(calls, []);
+            await form.onsubmit({ preventDefault() {} });
+        }
+        assert.deepEqual(calls, ['dashboard']);
+    }
+});
 
 test('F12 marks only its synchronous submit, including button and row shortcuts', async () => {
     let keydown;

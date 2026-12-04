@@ -111,6 +111,8 @@ manually, and trust the new public certificate. The MSIX does not include
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
 - `web\index.html`: the minimal HTML shell loaded by WebView2.
 - `web\app.js`: screen dispatcher and native-menu navigation bridge.
+- `web\pages\dashboard.js`: startup dashboard for today's active-account
+  balances, current settlement totals, and unpaid card payments.
 - `web\lib.js`: shared client API, state, rendering, formatting, and escaping
   helpers.
 - `web\pages\ledger.js`: ledger listing, editing, and deletion.
@@ -505,7 +507,8 @@ independent of these platform integrations where possible.
   Tao's event-loop proxy and retain the existing command behavior, unlock gate,
   exit confirmation, backup, and error reporting.
 - Use `파일`, `자산관리`, `결산`, and `설정` as submenus on all platforms.
-  `자산관리` contains `가계부`, `통장`, `카드`, a separator, and `검색`;
+  `자산관리` contains `대시보드`, a separator, `가계부`, `통장`, `카드`,
+  another separator, and `검색`;
   `결산` contains `월결산` and `연결산`. macOS also has an application
   submenu for about and exit.
 - Avoid duplicate shortcuts between menu accelerators and the webview. Verify
