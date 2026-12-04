@@ -34,7 +34,7 @@ test('settings displays both paths and opens only the selected directory', async
         'settle-day', 'app-password', 'calculator-mode', 'font-family', 'font-size',
         'confirm-exit', 'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
         'manual-backup', 'manual-backup-status', 'manual-backup-error',
-        'backup-selection', 'refresh-backups', 'validate-backup', 'backup-validation-status', 'backup-validation-error',
+        'backup-selection', 'refresh-backups', 'validate-backup', 'prepare-restore', 'backup-validation-status', 'backup-validation-error',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     const page = { querySelector: (selector) => elements[selector.slice(1)] };
@@ -99,7 +99,7 @@ test('settings use system for unknown calculator values without rewriting them',
             'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
             'window-mode', 'backup-retention-days', 'password-status', 'clear-password', 'font-platform-note',
             'manual-backup', 'manual-backup-status', 'manual-backup-error',
-            'backup-selection', 'refresh-backups', 'validate-backup', 'backup-validation-status', 'backup-validation-error',
+            'backup-selection', 'refresh-backups', 'validate-backup', 'prepare-restore', 'backup-validation-status', 'backup-validation-error',
         ];
         const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
         let windowsFontsRemoved = 0;
@@ -144,13 +144,13 @@ test('settings use system for unknown calculator values without rewriting them',
     }
 });
 
-async function setupAutoSave({ put = async () => {}, post = async () => ({}), backups = async () => [], hasPassword = true } = {}) {
+async function setupAutoSave({ put = async () => {}, post = async () => ({}), backups = async () => [], target = async () => ({ database: 'C:\\data\\cashflow.sqlite' }), confirm = () => true, hasPassword = true } = {}) {
     const ids = [
         'data-path', 'backup-path', 'open-data-path', 'open-backup-path', 'settle-day',
         'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
         'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
         'manual-backup', 'manual-backup-status', 'manual-backup-error',
-        'backup-selection', 'refresh-backups', 'validate-backup', 'backup-validation-status', 'backup-validation-error',
+        'backup-selection', 'refresh-backups', 'validate-backup', 'prepare-restore', 'backup-validation-status', 'backup-validation-error',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     elements['backup-selection'].children = [];
@@ -162,7 +162,7 @@ async function setupAutoSave({ put = async () => {}, post = async () => ({}), ba
     let shells = 0;
     const context = createContext({
         document: { createElement: () => ({}) },
-        window: { ipc: { postMessage: (value) => messages.push(value) } },
+        window: { ipc: { postMessage: (value) => messages.push(value) }, confirm },
     });
     const calculatorMode = await loadCalculatorMode(context);
     const module = new SourceTextModule(await readFile(new URL('./settings.js', import.meta.url), 'utf8'), { context });
@@ -172,6 +172,7 @@ async function setupAutoSave({ put = async () => {}, post = async () => ({}), ba
             this.setExport('api', async (url, options) => {
                 if (options?.method === 'POST') return post(url, options);
                 if (url === '/api/backups') return backups();
+                if (url === '/api/backups/restore-target') return target();
                 if (options?.method === 'PUT') {
                     const input = JSON.parse(options.body);
                     calls.push(input);
@@ -226,6 +227,49 @@ test('backup selection lists files and shows validation results without restorin
     assert.match(elements['backup-validation-error'].textContent, /손상된 파일/);
     assert.equal(elements['backup-validation-error'].hidden, false);
     assert.equal(elements['backup-selection'].disabled, false);
+});
+
+test('restore preparation confirms the exact target before creating a snapshot', async () => {
+    let accepted = false;
+    let fail = false;
+    let prompt;
+    const calls = [];
+    const { elements } = await setupAutoSave({
+        backups: async () => [{ name: 'cashflow-20261204.sqlite', modified: '2026-12-04T10:00:00Z', size: 12 }],
+        confirm: (message) => { prompt = message; return accepted; },
+        post: async (url, options) => {
+            calls.push([url, JSON.parse(options.body)]);
+            if (url === '/api/backups/prepare-restore' && fail) throw Error('백업 생성 실패');
+            return url === '/api/backups/validate' ? { ok: true } : { snapshot: 'D:\\backup\\safety.sqlite' };
+        },
+    });
+    await elements['refresh-backups'].onclick();
+    elements['backup-selection'].value = 'cashflow-20261204.sqlite';
+    elements['backup-selection'].onchange();
+    assert.equal(elements['prepare-restore'].disabled, true);
+    await elements['validate-backup'].onclick();
+    assert.equal(elements['prepare-restore'].disabled, false);
+    await elements['prepare-restore'].onclick();
+    assert.match(prompt, /C:\\data\\cashflow\.sqlite/);
+    assert.match(prompt, /기존 데이터 전체가 교체/);
+    assert.match(prompt, /설정과 화면 잠금 비밀번호/);
+    assert.match(prompt, /지금은 복원하지 않고/);
+    assert.equal(calls.length, 1);
+    assert.equal(elements['prepare-restore'].disabled, false);
+    accepted = true;
+    await elements['prepare-restore'].onclick();
+    assert.deepEqual(calls[1], ['/api/backups/prepare-restore', {
+        name: 'cashflow-20261204.sqlite', database: 'C:\\data\\cashflow.sqlite',
+    }]);
+    assert.match(elements['backup-validation-status'].textContent, /안전 스냅샷 생성/);
+    assert.match(elements['backup-validation-status'].textContent, /실제 복원 전 다시 확인/);
+    assert.equal(elements['prepare-restore'].disabled, true);
+    await elements['validate-backup'].onclick();
+    fail = true;
+    await elements['prepare-restore'].onclick();
+    assert.match(elements['backup-validation-error'].textContent, /백업 생성 실패/);
+    assert.equal(elements['backup-validation-error'].hidden, false);
+    assert.equal(elements['prepare-restore'].disabled, true);
 });
 
 test('backup listing errors are visible and keep selection disabled', async () => {

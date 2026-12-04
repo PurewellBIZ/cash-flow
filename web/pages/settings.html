@@ -41,8 +41,8 @@
                 <tr>
                     <td><label for="backup-selection">백업 사전 검증</label></td>
                     <td>
-                        <div class="settings-value backup-selection"><select id="backup-selection" disabled><option value="">백업 목록을 불러오세요</option></select><button id="refresh-backups" type="button">목록 불러오기</button><button id="validate-backup" type="button" disabled>검증</button></div>
-                        <small>백업 폴더의 파일만 읽기 전용으로 검사합니다. 검증 후에도 실제 복원 기능은 제공하지 않습니다.</small>
+                        <div class="settings-value backup-selection"><select id="backup-selection" disabled><option value="">백업 목록을 불러오세요</option></select><button id="refresh-backups" type="button">목록 불러오기</button><button id="validate-backup" type="button" disabled>검증</button><button id="prepare-restore" type="button" disabled>복원 준비</button></div>
+                        <small>백업 폴더의 파일만 읽기 전용으로 검사합니다. 복원 준비는 안전 스냅샷만 만들며 실제 복원은 제공하지 않습니다. 스냅샷에는 비밀번호를 포함한 데이터가 암호화 없이 저장됩니다.</small>
                         <p id="backup-validation-status" role="status" aria-live="polite"></p><p id="backup-validation-error" class="red" role="alert" hidden></p>
                     </td>
                 </tr>

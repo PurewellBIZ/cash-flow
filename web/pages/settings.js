@@ -45,12 +45,14 @@ export async function settings(version) {
     const backupSelection = page.querySelector('#backup-selection');
     const refreshBackups = page.querySelector('#refresh-backups');
     const validateBackup = page.querySelector('#validate-backup');
+    const prepareRestore = page.querySelector('#prepare-restore');
     const validationStatus = page.querySelector('#backup-validation-status');
     const validationError = page.querySelector('#backup-validation-error');
     refreshBackups.onclick = async () => {
         refreshBackups.disabled = true;
         backupSelection.disabled = true;
         validateBackup.disabled = true;
+        prepareRestore.disabled = true;
         validationError.hidden = true;
         validationStatus.textContent = '백업 목록을 불러오는 중...';
         try {
@@ -79,6 +81,7 @@ export async function settings(version) {
     };
     backupSelection.onchange = () => {
         validateBackup.disabled = !backupSelection.value;
+        prepareRestore.disabled = true;
         validationStatus.textContent = '';
         validationError.hidden = true;
     };
@@ -88,11 +91,13 @@ export async function settings(version) {
         backupSelection.disabled = true;
         refreshBackups.disabled = true;
         validateBackup.disabled = true;
+        prepareRestore.disabled = true;
         validationStatus.textContent = '백업 검증 중...';
         validationError.hidden = true;
         try {
             await api('/api/backups/validate', { method: 'POST', body: JSON.stringify({ name }) });
             validationStatus.textContent = `${name}: 사전 검증 통과. 실제 복원은 제공하지 않습니다.`;
+            prepareRestore.disabled = false;
         } catch (error) {
             validationStatus.textContent = '';
             validationError.textContent = `백업 검증 오류: ${error.message}`;
@@ -101,6 +106,42 @@ export async function settings(version) {
             backupSelection.disabled = false;
             refreshBackups.disabled = false;
             validateBackup.disabled = false;
+        }
+    };
+    prepareRestore.onclick = async () => {
+        if (!backupSelection.value || prepareRestore.disabled) return;
+        const name = backupSelection.value;
+        backupSelection.disabled = true;
+        refreshBackups.disabled = true;
+        validateBackup.disabled = true;
+        prepareRestore.disabled = true;
+        validationError.hidden = true;
+        validationStatus.textContent = '대상 데이터베이스 확인 중...';
+        let cancelled = false;
+        try {
+            const { database } = await api('/api/backups/restore-target');
+            const message = `선택한 백업: ${name}\n대상 데이터베이스: ${database}\n\n` +
+                '향후 실제 복원 시 기존 데이터 전체가 교체되며 설정과 화면 잠금 비밀번호도 바뀔 수 있습니다.\n' +
+                '지금은 복원하지 않고 현재 데이터의 안전 스냅샷만 만듭니다. 실제 복원 직전에는 다시 확인하고 백업해야 합니다.\n\n안전 스냅샷을 만들겠습니까?';
+            if (!window.confirm(message)) {
+                cancelled = true;
+                validationStatus.textContent = '복원 준비를 취소했습니다.';
+                return;
+            }
+            validationStatus.textContent = '안전 스냅샷 생성 중...';
+            const result = await api('/api/backups/prepare-restore', {
+                method: 'POST', body: JSON.stringify({ name, database }),
+            });
+            validationStatus.textContent = `안전 스냅샷 생성: ${result.snapshot}. 실제 복원 전 다시 확인하고 백업해야 합니다.`;
+        } catch (error) {
+            validationStatus.textContent = '';
+            validationError.textContent = `복원 준비 오류: ${error.message}`;
+            validationError.hidden = false;
+        } finally {
+            backupSelection.disabled = false;
+            refreshBackups.disabled = false;
+            validateBackup.disabled = false;
+            prepareRestore.disabled = !cancelled;
         }
     };
     day.value = data.settle_day || '';

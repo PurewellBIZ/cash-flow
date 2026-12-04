@@ -155,6 +155,11 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/backups/manual", post(settings::manual_backup))
         .route("/api/backups", get(backups::list))
         .route("/api/backups/validate", post(backups::validate))
+        .route("/api/backups/restore-target", get(backups::restore_target))
+        .route(
+            "/api/backups/prepare-restore",
+            post(backups::prepare_restore),
+        )
         .route("/api/about", get(assets::about))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
@@ -303,7 +308,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir(&root).unwrap();
-        let db = Connection::open_in_memory().unwrap();
+        let db = Connection::open(root.join("live.sqlite")).unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(42);")
             .unwrap();
@@ -325,7 +330,7 @@ mod tests {
             .unwrap();
         });
         let expected = root.clone();
-        let path = tokio::task::spawn_blocking(move || {
+        let (path, safety) = tokio::task::spawn_blocking(move || {
             assert_eq!(
                 request_with_status(address, "POST", "/api/backups/manual", "").0,
                 401
@@ -336,6 +341,14 @@ mod tests {
             );
             assert_eq!(
                 request_with_status(address, "POST", "/api/backups/validate", "{}").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "GET", "/api/backups/restore-target", "").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "POST", "/api/backups/prepare-restore", "{}").0,
                 401
             );
             assert_eq!(
@@ -363,6 +376,13 @@ mod tests {
                 request(address, "POST", "/api/backups/validate", &selection)["ok"],
                 true
             );
+            let target = request(address, "GET", "/api/backups/restore-target", "");
+            let prepare =
+                serde_json::json!({ "name": name, "database": target["database"] }).to_string();
+            let result = request(address, "POST", "/api/backups/prepare-restore", &prepare);
+            let safety = std::path::PathBuf::from(result["snapshot"].as_str().unwrap());
+            assert_ne!(safety, path);
+            assert!(safety.is_file());
             db.lock().unwrap().execute(
                 "UPDATE settings SET setting_value='0' WHERE setting_key='backup_retention_days'",
                 [],
@@ -370,12 +390,15 @@ mod tests {
             let (status, error) = request_with_status(address, "POST", "/api/backups/manual", "");
             assert_eq!(status, 500);
             assert!(error["error"].as_str().unwrap().contains("백업 보관 일수"));
-            path
+            (path, safety)
         })
         .await
         .unwrap();
         server.abort();
+        let _ = server.await;
         std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(safety).unwrap();
+        std::fs::remove_file(root.join("live.sqlite")).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
 

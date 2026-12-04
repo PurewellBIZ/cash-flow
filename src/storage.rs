@@ -297,8 +297,34 @@ fn backup_manual_at(
         .filter(|path| !path.is_empty())
         .map(fs::canonicalize)
         .transpose()?;
-    let temporary = temporary_snapshot(db, directory)?;
     let prefix = format!("cashflow-manual-{}", now.format("%Y%m%d-%H%M%S"));
+    let path = unique_snapshot(db, directory, &prefix)?;
+    prune_backups(directory, &path, live_db.as_deref(), now.date(), days).map_err(|err| {
+        format!(
+            "백업 생성됨 ({}); 오래된 백업 정리 실패: {err}",
+            path.display()
+        )
+    })?;
+    Ok(path)
+}
+
+pub(crate) fn backup_before_restore(
+    db: &Connection,
+    directory: &FsPath,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let prefix = format!(
+        "cashflow-pre-restore-{}",
+        Local::now().format("%Y%m%d-%H%M%S")
+    );
+    unique_snapshot(db, directory, &prefix)
+}
+
+fn unique_snapshot(
+    db: &Connection,
+    directory: &FsPath,
+    prefix: &str,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let temporary = temporary_snapshot(db, directory)?;
     let mut index = 1u32;
     let published = loop {
         let suffix = if index == 1 {
@@ -311,7 +337,7 @@ fn backup_manual_at(
             Ok(true) => break Ok(path),
             Ok(false) => match index.checked_add(1) {
                 Some(next) => index = next,
-                None => break Err("수동 백업 파일명을 생성할 수 없습니다.".to_owned()),
+                None => break Err("백업 파일명을 생성할 수 없습니다.".to_owned()),
             },
             Err(err) => break Err(err.to_string()),
         }
@@ -320,21 +346,15 @@ fn backup_manual_at(
         Ok(path) => path,
         Err(err) => {
             fs::remove_file(&temporary).map_err(|cleanup| {
-                format!("수동 백업 저장 실패: {err}; 임시 백업 삭제 실패: {cleanup}")
+                format!("백업 저장 실패: {err}; 임시 백업 삭제 실패: {cleanup}")
             })?;
-            return Err(format!("수동 백업 저장 실패: {err}").into());
+            return Err(format!("백업 저장 실패: {err}").into());
         }
     };
     #[cfg(not(windows))]
     fs::remove_file(&temporary).map_err(|err| {
         format!(
             "백업 생성됨 ({}); 임시 백업 삭제 실패: {err}",
-            path.display()
-        )
-    })?;
-    prune_backups(directory, &path, live_db.as_deref(), now.date(), days).map_err(|err| {
-        format!(
-            "백업 생성됨 ({}); 오래된 백업 정리 실패: {err}",
             path.display()
         )
     })?;
@@ -1270,6 +1290,65 @@ mod tests {
         ] {
             assert_eq!(backup_date(name), None);
         }
+    }
+
+    #[test]
+    fn restore_safety_snapshots_do_not_overwrite_or_expire(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-safety-test-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(1);")?;
+        let prefix = "cashflow-pre-restore-20200101-000000";
+        let first = unique_snapshot(&db, &root, prefix)?;
+        db.execute("UPDATE sample SET value=2", [])?;
+        let second = unique_snapshot(&db, &root, prefix)?;
+        assert_eq!(first, root.join(format!("{prefix}.sqlite")));
+        assert_eq!(second, root.join(format!("{prefix}-2.sqlite")));
+        for (path, expected) in [(&first, 1), (&second, 2)] {
+            assert!(backup_date(path.file_name().unwrap().to_str().unwrap()).is_none());
+            let snapshot = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            assert_eq!(
+                snapshot.query_row("SELECT value FROM sample", [], |row| row.get::<_, i64>(0))?,
+                expected
+            );
+        }
+        let date = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        let daily = backup_daily(&db, &root, date)?;
+        assert!(first.exists());
+        assert!(second.exists());
+        fs::remove_file(first)?;
+        fs::remove_file(second)?;
+        fs::remove_file(daily)?;
+        fs::remove_dir(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn failed_safety_snapshot_cleans_up_without_touching_existing_files(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-safety-failure-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let keep = root.join("keep.sqlite");
+        fs::write(&keep, b"existing")?;
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        let invalid = format!("missing{}backup", std::path::MAIN_SEPARATOR);
+        assert!(unique_snapshot(&db, &root, &invalid).is_err());
+        assert_eq!(fs::read(&keep)?, b"existing");
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        fs::remove_file(keep)?;
+        fs::remove_dir(root)?;
+        Ok(())
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use super::{error, lock_db, AppState};
-use crate::storage::{backup_date, same_file, StoragePaths};
+use crate::storage::{backup_before_restore, backup_date, same_file, StoragePaths};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -28,9 +28,69 @@ pub(super) struct BackupSelection {
     name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RestorePreparation {
+    name: String,
+    database: String,
+}
+
 fn live_path(state: &AppState) -> Result<Option<String>, Response> {
     let db = lock_db(state)?;
     Ok(db.path().filter(|path| !path.is_empty()).map(str::to_owned))
+}
+
+pub(super) async fn restore_target(State(state): State<AppState>) -> Response {
+    match live_path(&state) {
+        Ok(Some(path)) => Json(serde_json::json!({ "database": path })).into_response(),
+        Ok(None) => error(
+            "현재 데이터베이스 경로를 확인할 수 없습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn prepare_restore(
+    State(state): State<AppState>,
+    Extension(paths): Extension<StoragePaths>,
+    Json(input): Json<RestorePreparation>,
+) -> Response {
+    if backup_date(&input.name).is_none() {
+        return error("백업 파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+    }
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    let Some(live) = db.path().filter(|path| !path.is_empty()) else {
+        return error(
+            "현재 데이터베이스 경로를 확인할 수 없습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    };
+    if input.database != live {
+        return error(
+            "대상 데이터베이스 경로가 변경되었습니다. 다시 확인해 주세요.",
+            StatusCode::CONFLICT,
+        );
+    }
+    if let Err(err) = validate_file(&paths.backup.join(&input.name), Some(live)) {
+        return error(format!("백업 검증 실패: {err}"), StatusCode::BAD_REQUEST);
+    }
+    match backup_before_restore(&db, &paths.backup) {
+        Ok(path) => match path.to_str() {
+            Some(path) => Json(serde_json::json!({ "snapshot": path })).into_response(),
+            None => error(
+                "안전 스냅샷은 생성됐지만 경로를 표시할 수 없습니다.",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        },
+        Err(err) => error(
+            format!("안전 스냅샷 생성 실패: {err}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
 pub(super) async fn list(
@@ -293,6 +353,159 @@ mod tests {
         sync::{atomic::AtomicBool, Arc, Mutex},
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[tokio::test]
+    async fn restore_preparation_revalidates_and_snapshots_current_data() {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-restore-prepare-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let live = root.join("custom.sqlite");
+        let db = crate::storage::open_db(&live).unwrap();
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        db.execute(
+            "INSERT INTO ledger(date,title) VALUES('2026-01-01','백업 대상')",
+            [],
+        )
+        .unwrap();
+        let source = crate::storage::backup_manual(&db, &root).unwrap();
+        let before = fs::read(&source).unwrap();
+        db.execute(
+            "INSERT INTO ledger(date,title) VALUES('2026-01-02','현재 데이터')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE settings SET setting_value='test-lock' WHERE setting_key='app_password'",
+            [],
+        )
+        .unwrap();
+        let database = db.path().unwrap().to_owned();
+        let state = AppState {
+            db: Arc::new(Mutex::new(db)),
+            unlocked: Arc::new(AtomicBool::new(true)),
+        };
+        let paths = StoragePaths {
+            data: root.clone(),
+            backup: root.clone(),
+        };
+        let name = source.file_name().unwrap().to_str().unwrap().to_owned();
+        let response = restore_target(State(state.clone())).await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["database"],
+            database
+        );
+        let response = prepare_restore(
+            State(state.clone()),
+            Extension(paths.clone()),
+            Json(RestorePreparation {
+                name: name.clone(),
+                database: "wrong".into(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let response = prepare_restore(
+            State(state.clone()),
+            Extension(paths.clone()),
+            Json(RestorePreparation {
+                name: "..\\cashflow-20261204.sqlite".into(),
+                database: database.clone(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = prepare_restore(
+            State(state.clone()),
+            Extension(paths.clone()),
+            Json(RestorePreparation {
+                name: "cashflow-20200101.sqlite".into(),
+                database: database.clone(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            fs::read_dir(&root)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("cashflow-pre-restore-"))
+                .count(),
+            0
+        );
+        let response = prepare_restore(
+            State(state.clone()),
+            Extension(paths),
+            Json(RestorePreparation { name, database }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let snapshot = std::path::PathBuf::from(body["snapshot"].as_str().unwrap());
+        assert_ne!(snapshot, source);
+        assert!(backup_date(snapshot.file_name().unwrap().to_str().unwrap()).is_none());
+        assert_eq!(fs::read(&source).unwrap(), before);
+        let copied =
+            Connection::open_with_flags(&snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(
+            copied
+                .query_row("SELECT COUNT(*) FROM ledger", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            copied
+                .query_row(
+                    "SELECT setting_value FROM settings WHERE setting_key='app_password'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "test-lock"
+        );
+        drop(copied);
+        {
+            let db = state.db.lock().unwrap();
+            assert_eq!(
+                db.query_row("SELECT COUNT(*) FROM ledger", [], |row| row
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                2
+            );
+            crate::storage::backup_db(&db, &root).unwrap();
+        }
+        assert!(snapshot.exists());
+        drop(state);
+        for path in [&source, &snapshot, &live] {
+            for suffix in ["-wal", "-shm"] {
+                let sidecar = std::path::PathBuf::from(format!("{}{suffix}", path.display()));
+                if sidecar.exists() {
+                    fs::remove_file(sidecar).unwrap();
+                }
+            }
+        }
+        let daily = root.join(format!("cashflow-{}.sqlite", Local::now().format("%Y%m%d")));
+        fs::remove_file(daily).unwrap();
+        fs::remove_file(source).unwrap();
+        fs::remove_file(snapshot).unwrap();
+        fs::remove_file(live).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn validates_a_wal_source_snapshot_without_creating_sidecars() {
