@@ -107,6 +107,8 @@ manually, and trust the new public certificate. The MSIX does not include
 - `src\storage.rs`: SQLite initialization, migration, and backups.
 - `src\legacy.rs`: MDB conversion and transactional import.
 - `src\desktop.rs`: native window and event loop.
+- `src\desktop_windows.rs`: Windows CSV and script dialogs, exit confirmation,
+  and backup-failure dialog.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
 - `web\index.html`: the minimal HTML shell loaded by WebView2.

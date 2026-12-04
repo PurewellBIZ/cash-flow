@@ -1,7 +1,7 @@
 use crate::{
     menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
     single_instance,
-    storage::{backup_db, explorer_directory, same_file, Db, StoragePaths},
+    storage::{explorer_directory, same_file, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rusqlite::{params, OptionalExtension};
@@ -9,7 +9,6 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     net::SocketAddr,
-    os::windows::ffi::OsStringExt,
     path::{Path as FsPath, PathBuf},
     rc::Rc,
     sync::{
@@ -25,32 +24,29 @@ use tao::{
     window::{Fullscreen, Icon, Window, WindowBuilder},
 };
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR,
+    AcceleratorKeyPressedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2ScriptDialogOpeningEventArgs, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
-        COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
-        COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT, COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD,
-        COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM,
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP,
+        COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
     },
     ScriptDialogOpeningEventHandler,
 };
 use windows::{
-    core::{PCWSTR, PWSTR},
+    core::PCWSTR,
     Win32::{
         Foundation::HWND,
-        UI::Controls::Dialogs::{
-            CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR,
-            OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
-        },
         UI::Input::KeyboardAndMouse::{VK_F11, VK_F5},
         UI::Shell::ShellExecuteW,
-        UI::WindowsAndMessaging::{
-            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_YESNO,
-            SW_SHOWNORMAL,
-        },
+        UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL},
     },
 };
 use wry::{WebContext, WebViewBuilder, WebViewExtWindows};
+
+#[cfg(windows)]
+#[path = "desktop_windows.rs"]
+mod platform;
+#[cfg(windows)]
+use platform::{backup_on_exit, choose_csv_path, confirm_exit, show_script_dialog};
 
 const OPEN_CALCULATOR: usize = 2000;
 const OPEN_SCRIPT_DIALOG: usize = 2001;
@@ -72,42 +68,6 @@ enum WindowMode {
 
 fn csv_default_filename(now: chrono::NaiveDateTime) -> String {
     format!("cashflow-{}.csv", now.format("%Y%m%d-%H"))
-}
-
-fn choose_csv_path(hwnd: HWND) -> Result<Option<PathBuf>, String> {
-    let mut filename = vec![0u16; 32768];
-    let default = menu_text(&csv_default_filename(chrono::Local::now().naive_local()));
-    filename[..default.len()].copy_from_slice(&default);
-    let filter = menu_text("CSV 파일\0*.csv\0");
-    let extension = menu_text("csv");
-    let title = menu_text("검색 결과 CSV 저장");
-    let mut dialog = OPENFILENAMEW {
-        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: hwnd,
-        lpstrFilter: PCWSTR(filter.as_ptr()),
-        nFilterIndex: 1,
-        lpstrFile: PWSTR(filename.as_mut_ptr()),
-        nMaxFile: filename.len() as u32,
-        lpstrTitle: PCWSTR(title.as_ptr()),
-        lpstrDefExt: PCWSTR(extension.as_ptr()),
-        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
-        ..Default::default()
-    };
-    if !unsafe { GetSaveFileNameW(&mut dialog) }.as_bool() {
-        let error = unsafe { CommDlgExtendedError() }.0;
-        return if error == 0 {
-            Ok(None)
-        } else {
-            Err(format!("저장 대화상자 오류: {error}"))
-        };
-    }
-    let length = filename
-        .iter()
-        .position(|&value| value == 0)
-        .ok_or("저장 경로가 올바르지 않습니다.")?;
-    Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(
-        &filename[..length],
-    ))))
 }
 
 struct WindowSettings {
@@ -205,50 +165,6 @@ fn set_window_mode(
     Ok(())
 }
 
-fn show_script_dialog(
-    args: &ICoreWebView2ScriptDialogOpeningEventArgs,
-    hwnd: HWND,
-) -> windows::core::Result<()> {
-    let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT;
-    let mut message = PWSTR::null();
-    unsafe {
-        args.Kind(&mut kind)?;
-        args.Message(&mut message)?;
-        let message = CoTaskMemPWSTR::from(message);
-        let text = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD {
-            menu_text("이 페이지를 떠나시겠습니까?")
-        } else {
-            menu_text(&message.to_string())
-        };
-        let (title, flags) = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT {
-            ("알림", MB_OK)
-        } else if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM
-            || kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD
-        {
-            ("확인", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
-        } else {
-            let title = menu_text("대화상자 오류");
-            let text = menu_text("입력 대화상자는 지원하지 않습니다.");
-            MessageBoxW(
-                hwnd,
-                PCWSTR(text.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_OK | MB_ICONERROR,
-            );
-            return Ok(());
-        };
-        let title = menu_text(title);
-        let result = MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), flags);
-        if result.0 == 0 {
-            return Err(windows::core::Error::from_win32());
-        }
-        if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT || result == IDYES {
-            args.Accept()?;
-        }
-    }
-    Ok(())
-}
-
 fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     let db = db
         .lock()
@@ -266,59 +182,6 @@ fn should_confirm_exit(db: &Db) -> Result<bool, String> {
         Some("no") => Ok(false),
         Some(_) => Err("종료 확인 설정이 올바르지 않습니다.".to_owned()),
     }
-}
-
-fn confirm_exit(db: &Db, hwnd: HWND) -> bool {
-    match should_confirm_exit(db) {
-        Ok(false) => return true,
-        Ok(true) => {}
-        Err(err) => {
-            let text = menu_text(&format!("종료 확인 설정을 읽지 못했습니다: {err}"));
-            let title = menu_text("종료 오류");
-            unsafe {
-                MessageBoxW(
-                    hwnd,
-                    PCWSTR(text.as_ptr()),
-                    PCWSTR(title.as_ptr()),
-                    MB_ICONERROR | MB_OK,
-                );
-            }
-            return false;
-        }
-    }
-    let text = menu_text("종료할까요?");
-    let title = menu_text("종료 확인");
-    unsafe {
-        MessageBoxW(
-            hwnd,
-            PCWSTR(text.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
-        ) == IDYES
-    }
-}
-
-fn backup_on_exit(db: &Db, directory: &FsPath, hwnd: HWND) -> bool {
-    let result = db
-        .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
-        .and_then(|db| backup_db(&db, directory).map_err(|err| err.to_string()));
-    if let Err(err) = result {
-        let text = menu_text(&format!(
-            "백업에 실패했습니다: {}\n{err}\n원본 데이터는 그대로 저장되어 있습니다.\n백업 없이 종료하시겠습니까?",
-            directory.display()
-        ));
-        let title = menu_text("백업 오류");
-        return unsafe {
-            MessageBoxW(
-                hwnd,
-                PCWSTR(text.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_YESNO | MB_ICONERROR,
-            ) == IDYES
-        };
-    }
-    true
 }
 
 pub(crate) fn run(
