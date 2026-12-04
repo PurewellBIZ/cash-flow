@@ -376,7 +376,13 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     list.hidden = false;
     saveButton.textContent = '저장하기 (F12)';
     renderFields();
-    setValues(selected || newValues());
+    if (selected) {
+        setValues(selected);
+        managedId = String(selectedId || '');
+    } else {
+        setValues(newValues());
+        managedId = '';
+    }
     renderList();
     component.querySelector('.payment-method-new').onclick = () => { choose(''); };
     form.onsubmit = async (event) => {

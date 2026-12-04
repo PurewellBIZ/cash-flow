@@ -14,18 +14,18 @@ mod system_calculator;
 #[cfg(test)]
 mod version;
 
-use crate::{
-    menu::menu_text,
-    storage::{
-        application_db_path, application_directories, backup_db, executable_directory, open_db,
-        StoragePaths,
-    },
+#[cfg(windows)]
+use crate::menu::menu_text;
+use crate::storage::{
+    application_db_path, application_directories, backup_db, executable_directory, open_db,
+    StoragePaths,
 };
 use std::{
     net::SocketAddr,
     sync::{Arc, Mutex},
 };
 use tokio::net::TcpListener;
+#[cfg(windows)]
 use windows::{
     core::PCWSTR,
     Win32::{
@@ -44,18 +44,28 @@ fn main() {
         Err(err) => Err(err),
     };
     if let Err(err) = result {
-        let text = menu_text(&format!("프로그램을 시작할 수 없습니다: {err}"));
-        let title = menu_text("Cash Flow 오류");
-        unsafe {
-            MessageBoxW(
-                HWND::default(),
-                PCWSTR(text.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_OK | MB_ICONERROR,
-            );
-        }
+        show_startup_error(err.as_ref());
         std::process::exit(1);
     }
+}
+
+#[cfg(windows)]
+fn show_startup_error(err: &dyn std::error::Error) {
+    let text = menu_text(&format!("프로그램을 시작할 수 없습니다: {err}"));
+    let title = menu_text("Cash Flow 오류");
+    unsafe {
+        MessageBoxW(
+            HWND::default(),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error(err: &dyn std::error::Error) {
+    eprintln!("프로그램을 시작할 수 없습니다: {err}");
 }
 
 #[tokio::main]

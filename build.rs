@@ -26,24 +26,28 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo 타깃 OS를 확인할 수 없습니다")
         == "windows"
     {
-        let parts: Vec<u16> = version
-            .split('.')
-            .map(|part| {
-                part.parse()
-                    .expect("Windows 버전의 각 숫자는 0부터 65535까지여야 합니다")
-            })
-            .collect();
-        let numeric_version =
-            (u64::from(parts[0]) << 48) | (u64::from(parts[1]) << 32) | (u64::from(parts[2]) << 16);
-        let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("assets/icon.ico");
-        resource
-            .set("FileVersion", &version)
-            .set("ProductVersion", &version)
-            .set_version_info(winresource::VersionInfo::FILEVERSION, numeric_version)
-            .set_version_info(winresource::VersionInfo::PRODUCTVERSION, numeric_version);
-        resource
-            .compile()
-            .expect("failed to embed Windows application icon");
+        #[cfg(windows)]
+        {
+            let parts: Vec<u16> = version
+                .split('.')
+                .map(|part| {
+                    part.parse()
+                        .expect("Windows 버전의 각 숫자는 0부터 65535까지여야 합니다")
+                })
+                .collect();
+            let numeric_version = (u64::from(parts[0]) << 48)
+                | (u64::from(parts[1]) << 32)
+                | (u64::from(parts[2]) << 16);
+            let mut resource = winresource::WindowsResource::new();
+            resource.set_icon("assets/icon.ico");
+            resource
+                .set("FileVersion", &version)
+                .set("ProductVersion", &version)
+                .set_version_info(winresource::VersionInfo::FILEVERSION, numeric_version)
+                .set_version_info(winresource::VersionInfo::PRODUCTVERSION, numeric_version);
+            resource
+                .compile()
+                .expect("failed to embed Windows application icon");
+        }
     }
 }

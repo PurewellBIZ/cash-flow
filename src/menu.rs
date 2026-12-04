@@ -24,6 +24,11 @@ pub(crate) fn menu_text(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+#[cfg(not(windows))]
+pub(crate) fn menu_text(value: &str) -> String {
+    value.to_owned()
+}
+
 fn item(command: usize, label: &str) -> MenuItem {
     MenuItem::with_id(command.to_string(), label, true, None)
 }
