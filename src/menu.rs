@@ -135,10 +135,15 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    #[cfg(windows)]
+    static NATIVE_MENU_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     #[cfg(windows)]
     fn menus_group_navigation_and_dispatch_all_commands() {
+        let _guard = NATIVE_MENU_TEST_LOCK.lock().unwrap();
         let menu = application_menu().unwrap();
         let groups = menu.items();
         let groups: Vec<_> = groups
@@ -188,6 +193,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn native_menu_selection_emits_the_command() {
+        let _guard = NATIVE_MENU_TEST_LOCK.lock().unwrap();
         use windows::{
             core::w,
             Win32::{
