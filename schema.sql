@@ -150,6 +150,8 @@ INSERT
 OR IGNORE INTO settings (setting_key, setting_value)
 VALUES
     ('settle_day', '25'),
+    ('start_page', 'dashboard'),
+    ('last_page', 'dashboard'),
     ('app_password', ''),
     ('calculator_mode', 'system'),
     ('font_family', 'Malgun Gothic'),

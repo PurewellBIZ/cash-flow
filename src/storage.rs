@@ -6,7 +6,7 @@ use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::{
     fs,
     path::{Path as FsPath, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{atomic::AtomicBool, Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 #[cfg(windows)]
@@ -66,6 +66,7 @@ pub(crate) struct ApplicationDirectories {
 pub(crate) struct StoragePaths {
     pub(crate) data: PathBuf,
     pub(crate) backup: PathBuf,
+    pub(crate) session_backup_created: Arc<AtomicBool>,
 }
 
 impl StoragePaths {
@@ -81,6 +82,7 @@ impl StoragePaths {
         Ok(Self {
             data,
             backup: std::path::absolute(backup)?,
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         })
     }
 }

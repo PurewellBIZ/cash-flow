@@ -7,6 +7,10 @@
                     <td><input id="settle-day" type="number" min="1" max="28"></td>
                 </tr>
                 <tr>
+                    <td><label for="start-page">첫화면</label></td>
+                    <td><select id="start-page"><option value="dashboard">대시보드 (기본값)</option><option value="ledger">가계부</option><option value="accounts">통장</option><option value="cards">카드</option><option value="recent">최근 사용한 페이지 (종료할 때 저장)</option></select></td>
+                </tr>
+                <tr>
                     <td><label for="app-password">접속 비밀번호</label></td>
                     <td><div class="settings-value settings-password"><input id="app-password" type="password" autocomplete="new-password" aria-describedby="password-status"><button id="clear-password" type="button" hidden>비밀번호 해제</button></div><p id="password-status"></p></td>
                 </tr>
@@ -29,19 +33,6 @@
                 <tr>
                     <td><label for="window-mode">창 모드</label></td>
                     <td><select id="window-mode" aria-describedby="window-mode-note"><option value="normal">일반 크기</option><option value="fullscreen">전체 화면</option></select><small id="window-mode-note">일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는 1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
-                </tr>
-                <tr>
-                    <td><label for="backup-retention-days">백업 보관 일수</label></td>
-                    <td><input id="backup-retention-days" type="number" min="1" max="4294967295" step="1" aria-describedby="backup-retention-note"><small id="backup-retention-note">오늘을 포함한 일수만큼 일반·수동·가져오기 전 백업을 보관합니다. 기간이 지난 백업은 다음 백업 시 삭제됩니다.</small></td>
-                </tr>
-                <tr class="settings-spacer" aria-hidden="true"><td colspan="2"></td></tr>
-                <tr>
-                    <td><label for="data-path">데이터 저장 경로</label></td>
-                    <td><div class="settings-value"><input id="data-path" class="settings-path" type="text" readonly><button id="open-data-path" type="button" aria-label="데이터 저장 폴더 열기">열기</button></div></td>
-                </tr>
-                <tr>
-                    <td><label for="backup-path">백업 경로</label></td>
-                    <td><div class="settings-value"><input id="backup-path" class="settings-path" type="text" readonly><button id="open-backup-path" type="button" aria-label="백업 폴더 열기">열기</button></div></td>
                 </tr>
             </tbody>
         </table>

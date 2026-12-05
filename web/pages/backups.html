@@ -1,5 +1,14 @@
 <template id="page">
     <div class="backup-page">
+        <div class="backup-tools">
+            <label class="backup-retention" for="backup-retention-days">
+                백업 보관 일수
+                <input id="backup-retention-days" type="number" min="1" max="4294967295" step="1" aria-describedby="backup-retention-note">
+                <small id="backup-retention-note">오늘을 포함한 일수만큼 일반·수동·가져오기 전 백업을 보관합니다. 기간이 지난 백업은 다음 백업 시 삭제됩니다.</small>
+            </label>
+            <button type="button" id="open-data-path">데이터 저장 경로 열기</button>
+            <button type="button" id="open-backup-path">백업 경로 열기</button>
+        </div>
         <div class="grid">
             <table class="transaction-table fixed-action-table">
                 <thead><tr><th>마지막 수정</th><th>이름</th><th>용량</th><th>버전</th><th>호환여부</th><th class="action-column"></th></tr></thead>

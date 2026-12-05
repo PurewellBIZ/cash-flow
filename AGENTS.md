@@ -253,10 +253,12 @@ Existing document-folder backups are left unchanged. Previous MSIX package
 data may not be migrated automatically across package identities. Removing an
 MSIX can delete both its data and backups, so keep separate backups.
 
-Startup, confirmed normal exit, and manual backups use
-`backup/YYYYMMDD_HHMM/cashflow.sqlite`. Pre-import snapshots use
+Automatic backups are created once per app session immediately before the first
+business-data write; read-only and settings-only sessions create none. Manual
+backups are created on request. Both use `backup/YYYYMMDD_HHMM/cashflow.sqlite`.
+Pre-import snapshots use
 `backup/YYYYMMDD_HHMM-import/cashflow.sqlite`; a repeated backup of the same
-kind within a minute replaces that file. Both types are retained for the
+kind within a minute replaces that file. Automatic, manual, and import backups are retained for the
 configured `backup_retention_days` (default 15, counting today). Remove expired
 backups after a successful backup; there is no file-count limit. Do not apply
 retention to restore safety snapshots, the live database, migration temporary

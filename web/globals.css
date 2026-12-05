@@ -920,9 +920,35 @@ button.cancel-edit {
 
 .backup-page {
     display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
+    gap: 8px;
     padding: 10px
+}
+
+.backup-tools {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px
+}
+
+.backup-retention {
+    display: flex;
+    flex: 1 1 20rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px
+}
+
+.backup-retention input {
+    width: 9rem
+}
+
+.backup-retention small {
+    flex-basis: 100%
 }
 
 #app:has(.backup-page) {
@@ -935,6 +961,15 @@ button.cancel-edit {
 .backup-page .grid {
     flex: 1;
     height: auto
+}
+
+.backup-loading-dialog {
+    width: min(360px, 100%);
+    text-align: center
+}
+
+.backup-loading-dialog p {
+    margin: 0
 }
 
 .backup-summary-dock {
@@ -1498,10 +1533,6 @@ button.cancel-edit {
     min-width: 0
 }
 
-.settings-table .settings-path {
-    flex: 1
-}
-
 .settings-table .settings-value {
     display: flex;
     align-items: center;
@@ -1519,13 +1550,6 @@ button.cancel-edit {
 
 .settings-table .settings-password input {
     flex: 1 1 10rem
-}
-
-.settings-table .settings-spacer td {
-    height: 1.5em;
-    padding: 0;
-    border: 0;
-    background: transparent
 }
 
 .settings-table p {

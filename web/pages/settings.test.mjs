@@ -12,80 +12,19 @@ async function loadCalculatorMode(context) {
     return lib.namespace.calculatorMode;
 }
 
-test('path rows are read-only and appear below editable settings with a gap', async () => {
+test('backup retention and folder buttons exist only in backup management', async () => {
     const html = await readFile(new URL('./settings.html', import.meta.url), 'utf8');
-    assert.match(html, /id="data-path"[^>]*readonly/);
-    assert.match(html, /id="backup-path"[^>]*readonly/);
-    assert.ok(html.indexOf('id="data-path"') < html.indexOf('id="backup-path"'));
-    assert.ok(html.indexOf('id="backup-retention-days"') < html.indexOf('id="data-path"'));
-    assert.match(html, /class="settings-spacer"[^>]*aria-hidden="true"/);
+    const backups = await readFile(new URL('./backups.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /backup-retention-days|data-path|backup-path|open-data-path|open-backup-path/);
+    assert.match(backups, /id="backup-retention-days"/);
+    assert.match(backups, /<button type="button" id="open-data-path">데이터 저장 경로 열기<\/button>/);
+    assert.match(backups, /<button type="button" id="open-backup-path">백업 경로 열기<\/button>/);
+    assert.doesNotMatch(backups, /id="(?:data-path|backup-path)"/);
+    assert.ok(html.indexOf('id="settle-day"') < html.indexOf('id="start-page"'));
+    assert.match(html, /id="start-page"><option value="dashboard">대시보드 \(기본값\)<\/option><option value="ledger">가계부<\/option><option value="accounts">통장<\/option><option value="cards">카드<\/option><option value="recent">최근 사용한 페이지 \(종료할 때 저장\)<\/option>/);
     assert.match(html, /<option value="system">시스템 계산기<\/option><option value="component">내장 계산기<\/option>/);
     assert.doesNotMatch(html, /id="save-/);
-    assert.match(html, /id="data-path"[^>]*readonly><button id="open-data-path"/);
-    assert.match(html, /id="backup-path"[^>]*readonly><button id="open-backup-path"/);
     assert.doesNotMatch(html, /id="(?:manual-backup|backup-selection|refresh-backups|validate-backup|prepare-restore|backup-validation-status|backup-validation-error)"/);
-    for (const row of html.matchAll(/<tr(?: [^>]*)?>([\s\S]*?)<\/tr>/g)) {
-        assert.ok((row[1].match(/<td(?:\s|>)/g) || []).length <= 2);
-    }
-});
-
-test('settings displays both paths and opens only the selected directory', async () => {
-    const ids = [
-        'data-path', 'backup-path', 'open-data-path', 'open-backup-path',
-        'settle-day', 'app-password', 'calculator-mode', 'font-family', 'font-size',
-        'confirm-exit', 'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
-    ];
-    const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
-    const page = { querySelector: (selector) => elements[selector.slice(1)] };
-    const messages = [];
-    const calls = [];
-    let action;
-    const context = createContext({ window: { ipc: { postMessage: (message) => messages.push(message) } } });
-    const calculatorMode = await loadCalculatorMode(context);
-    const source = await readFile(new URL('./settings.js', import.meta.url), 'utf8');
-    const module = new SourceTextModule(source, { context });
-    await module.link(() => new SyntheticModule(
-        ['api', 'calculatorMode', 'cloneTemplate', 'loadTemplates', 'platform', 'runAction', 'setFontFamily', 'setFontSize', 'shell'],
-        function () {
-            this.setExport('calculatorMode', calculatorMode);
-            this.setExport('api', async (url, options) => {
-                calls.push([url, options]);
-                return url === '/api/storage-paths'
-                    ? { data: 'C:\\custom data', backup: 'D:\\backup' }
-                    : { backup_retention_days: '15' };
-            });
-
-            this.setExport('cloneTemplate', () => page);
-            this.setExport('loadTemplates', async () => ({}));
-            this.setExport('platform', () => 'windows');
-            this.setExport('runAction', (fn) => { action = fn(); return action; });
-            this.setExport('setFontFamily', () => {});
-            this.setExport('setFontSize', () => {});
-            this.setExport('shell', () => {});
-        }, { context },
-    ));
-    await module.evaluate();
-    await module.namespace.settings(1);
-    assert.equal(elements['data-path'].value, 'C:\\custom data');
-    assert.equal(elements['backup-path'].value, 'D:\\backup');
-    assert.equal(elements['backup-retention-days'].value, '15');
-    for (const kind of ['data', 'backup']) {
-        elements[`open-${kind}-path`].onclick();
-        await action;
-    }
-    assert.deepEqual(messages, ['open-data-directory', 'open-backup-directory']);
-    assert.equal(calls.filter(([, options]) => options?.method).length, 0);
-    elements['backup-retention-days'].value = '30';
-    await elements['backup-retention-days'].onchange();
-    const saved = calls.find(([url, options]) => url === '/api/settings' && options?.method === 'PUT');
-    assert.equal(saved[1].body, JSON.stringify({ key: 'backup_retention_days', value: '30' }));
-    elements['calculator-mode'].value = 'component';
-    await elements['calculator-mode'].onchange();
-    const savedCalculator = calls.filter(([, options]) => options?.method === 'PUT').at(-1);
-    assert.equal(savedCalculator[1].body, JSON.stringify({ key: 'calculator_mode', value: 'component' }));
-    context.window.ipc = null;
-    elements['open-data-path'].onclick();
-    await assert.rejects(action, /폴더를 열 수 없습니다/);
 });
 
 test('settings use system for unknown calculator values without rewriting them', async () => {
@@ -93,9 +32,9 @@ test('settings use system for unknown calculator values without rewriting them',
         ['windows', 'invalid', '', null, undefined, 'system', 'component'].map((mode) => [os, mode]));
     for (const [os, mode] of cases) {
         const ids = [
-            'data-path', 'backup-path', 'open-data-path', 'open-backup-path', 'settle-day',
-            'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
-            'window-mode', 'backup-retention-days', 'password-status', 'clear-password', 'font-platform-note',
+            'settle-day',
+            'start-page', 'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
+            'window-mode', 'password-status', 'clear-password', 'font-platform-note',
         ];
         const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
         let windowsFontsRemoved = 0;
@@ -116,8 +55,7 @@ test('settings use system for unknown calculator values without rewriting them',
                 this.setExport('calculatorMode', calculatorMode);
                 this.setExport('api', async (url, options) => {
                     calls.push([url, options]);
-                    return url === '/api/storage-paths' ? { data: '/data', backup: '/backup' }
-                        : { calculator_mode: mode, font_family: 'Gulim', backup_retention_days: '15' };
+                    return { calculator_mode: mode, font_family: 'Gulim' };
                 });
                 this.setExport('cloneTemplate', () => page);
                 this.setExport('loadTemplates', async () => ({}));
@@ -141,9 +79,9 @@ test('settings use system for unknown calculator values without rewriting them',
 
 async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) {
     const ids = [
-        'data-path', 'backup-path', 'open-data-path', 'open-backup-path', 'settle-day',
-        'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
-        'window-mode', 'backup-retention-days', 'password-status', 'clear-password',
+        'settle-day',
+        'start-page', 'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
+        'window-mode', 'password-status', 'clear-password',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     const calls = [];
@@ -163,10 +101,10 @@ async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) 
                     await put(input);
                     return {};
                 }
-                return url === '/api/storage-paths' ? { data: '/data', backup: '/backup' } : {
-                    settle_day: '25', app_password: hasPassword ? '(설정됨)' : '',
+                return {
+                    settle_day: '25', start_page: 'dashboard', app_password: hasPassword ? '(설정됨)' : '',
                     calculator_mode: 'system', font_family: 'Gulim', font_size: '14',
-                    confirm_exit: 'yes', window_mode: 'normal', backup_retention_days: '15',
+                    confirm_exit: 'yes', window_mode: 'normal',
                 };
             });
             this.setExport('calculatorMode', calculatorMode);
@@ -188,12 +126,12 @@ test('each setting saves on change without rebuilding the screen', async () => {
     const { elements, calls, messages, fonts, shellCount } = await setupAutoSave();
     const changes = [
         ['settle-day', 'settle_day', '12'],
+        ['start-page', 'start_page', 'recent'],
         ['calculator-mode', 'calculator_mode', 'component'],
         ['font-family', 'font_family', 'Dotum'],
         ['font-size', 'font_size', '16'],
         ['confirm-exit', 'confirm_exit', 'no'],
         ['window-mode', 'window_mode', 'fullscreen'],
-        ['backup-retention-days', 'backup_retention_days', '30'],
     ];
     elements['app-password'].value = 'draft';
     for (const [id, key, value] of changes) {
@@ -217,7 +155,7 @@ test('each setting saves on change without rebuilding the screen', async () => {
 
 test('input Enter commits without interrupting IME composition', async () => {
     const { elements } = await setupAutoSave();
-    for (const id of ['settle-day', 'app-password', 'backup-retention-days']) {
+    for (const id of ['settle-day', 'app-password']) {
         let blurred = 0;
         let prevented = 0;
         elements[id].blur = () => { blurred++; };

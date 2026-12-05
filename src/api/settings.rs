@@ -112,13 +112,18 @@ pub(super) async fn manual_backup(
         Err(response) => return response,
     };
     match backup_manual(&db, &paths.backup) {
-        Ok(path) => match path.to_str() {
-            Some(path) => Json(json!({ "path": path })).into_response(),
-            None => error(
-                "백업은 생성됐지만 파일 경로를 표시할 수 없습니다.",
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-        },
+        Ok(path) => {
+            paths
+                .session_backup_created
+                .store(true, std::sync::atomic::Ordering::Release);
+            match path.to_str() {
+                Some(path) => Json(json!({"path": path})).into_response(),
+                None => error(
+                    "백업은 생성됐지만 파일 경로를 표시할 수 없습니다.",
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                ),
+            }
+        }
         Err(err) => error(
             format!("수동 백업 실패: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -147,6 +152,25 @@ pub(super) async fn update_setting(
             .is_none()
     {
         return error("결산일은 1~28 사이여야 합니다.", StatusCode::BAD_REQUEST);
+    }
+    if input.key == "start_page"
+        && !matches!(
+            input.value.as_str(),
+            "dashboard" | "ledger" | "accounts" | "cards" | "recent"
+        )
+    {
+        return error("첫화면 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+    }
+    if input.key == "last_page"
+        && !matches!(
+            input.value.as_str(),
+            "dashboard" | "ledger" | "accounts" | "cards"
+        )
+    {
+        return error(
+            "최근 사용한 페이지 설정이 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if input.key == "backup_retention_days" && parse_backup_retention_days(&input.value).is_none() {
         return error(

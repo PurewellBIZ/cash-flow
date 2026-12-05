@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
-    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showAlert', 'showError', 'runAction'],
+    './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'isCurrent', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showAlert', 'showError', 'runAction'],
     './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
@@ -55,13 +55,44 @@ test('startup and unlock both open the dashboard', async () => {
     }
 });
 
+test('startup honors the selected first page and restores the recent page', async () => {
+    for (const [settings, expected] of [
+        [{ start_page: 'ledger' }, 'ledger'],
+        [{ start_page: 'accounts' }, 'accounts'],
+        [{ start_page: 'cards' }, 'cards'],
+        [{ start_page: 'recent', last_page: 'cards' }, 'cards'],
+        [{ start_page: 'recent', last_page: 'report' }, 'dashboard'],
+    ]) {
+        const pages = [];
+        const document = { activeElement: {}, addEventListener() {}, querySelector() { return {}; } };
+        const context = createContext({ document, window: {} });
+        const module = new SourceTextModule(await readFile(new URL('./app.js', import.meta.url), 'utf8'), { context });
+        await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+            for (const name of exportsByModule[specifier]) {
+                const value = name === 'api' ? async (url) => url === '/api/unlock'
+                    ? { locked: false } : settings
+                    : name === 'beginNavigation' ? () => 1
+                        : name === 'isCurrent' ? () => false
+                            : name === (expected === 'report' ? 'monthlyReport' : expected)
+                                ? (...args) => { pages.push(expected); }
+                                : () => {};
+                this.setExport(name, value);
+            }
+        }, { context }));
+        await module.evaluate();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(pages, [expected]);
+    }
+});
+
 test('accounts and card management redirect to account management when no accounts exist', async () => {
     let accountRows = [];
     let version = 0;
     const alerts = [];
     const pages = [];
+    const messages = [];
     const document = { activeElement: {}, addEventListener() {}, querySelector() { return {}; } };
-    const context = createContext({ document, window: {} });
+    const context = createContext({ document, window: { ipc: { postMessage: (message) => messages.push(message) } } });
     const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
@@ -72,6 +103,7 @@ test('accounts and card management redirect to account management when no accoun
                 if (url === '/api/settings') return {};
                 return {};
             } : name === 'beginNavigation' ? () => ++version
+                : name === 'isCurrent' ? () => true
                 : name === 'showAlert' ? async (message) => { alerts.push(message); }
                     : name === 'accounts' ? (...args) => { pages.push(['accounts', ...args]); }
                         : name === 'paymentMethodManager' ? (...args) => { pages.push(['manager', ...args]); }
@@ -82,6 +114,7 @@ test('accounts and card management redirect to account management when no accoun
     await module.evaluate();
     await new Promise((resolve) => setImmediate(resolve));
     pages.length = 0;
+    messages.length = 0;
 
     await context.window.go('accounts');
     await context.window.go('cards-manage');
@@ -94,6 +127,7 @@ test('accounts and card management redirect to account management when no accoun
         ['manager', 'accounts'],
         ['manager', 'accounts'],
     ]);
+    assert.deepEqual(messages, ['current-page:accounts', 'current-page:accounts']);
 
     accountRows = [{ id: 1 }];
     await context.window.go('accounts', '1');
@@ -102,6 +136,9 @@ test('accounts and card management redirect to account management when no accoun
         ['accounts', '1'],
         ['manager', 'cards'],
     ]);
+    assert.deepEqual(messages.slice(2), ['current-page:accounts', 'current-page:cards']);
+    await context.window.go('search');
+    assert.deepEqual(messages.slice(2), ['current-page:accounts', 'current-page:cards']);
     assert.equal(alerts.length, 2);
 });
 

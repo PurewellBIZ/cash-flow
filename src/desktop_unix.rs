@@ -1,7 +1,8 @@
+use super::{is_recent_page, load_last_page, save_last_page};
 use crate::{
     menu::{install_application_menu, menu_script, MENU_EXIT},
     single_instance,
-    storage::{backup_db, explorer_directory, same_file, Db, StoragePaths},
+    storage::{explorer_directory, same_file, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rusqlite::{params, OptionalExtension};
@@ -156,23 +157,6 @@ fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     }
 }
 
-fn backup_on_exit(db: &Db, directory: &FsPath) -> bool {
-    match db
-        .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
-        .and_then(|db| backup_db(&db, directory).map_err(|err| err.to_string()))
-    {
-        Ok(_) => true,
-        Err(err) => {
-            eprintln!(
-                "백업에 실패했습니다: {}\n{err}\n원본 데이터는 그대로 저장되어 있습니다.",
-                directory.display()
-            );
-            false
-        }
-    }
-}
-
 fn open_directory(path: &FsPath) -> Result<(), String> {
     let path = explorer_directory(path).map_err(|err| err.to_string())?;
     #[cfg(target_os = "macos")]
@@ -245,6 +229,8 @@ pub(crate) fn run(
     let csv_results = Rc::new(RefCell::new(Vec::<bool>::new()));
     let download_results = Rc::clone(&csv_results);
     let download_proxy = event_loop.create_proxy();
+    let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
+    let ipc_current_page = Rc::clone(&current_page);
 
     let webview = WebViewBuilder::new(&window)
         .with_web_context(&mut web_context)
@@ -254,7 +240,13 @@ pub(crate) fn run(
             let authorized = request.uri().scheme_str() == Some("http")
                 && request.uri().authority().map(|value| value.as_str())
                     == Some(ipc_authority.as_str());
-            let command = if authorized {
+            let command = if authorized && request.body().starts_with("current-page:") {
+                let page = &request.body()["current-page:".len()..];
+                if is_recent_page(page) {
+                    *ipc_current_page.borrow_mut() = page.to_owned();
+                }
+                None
+            } else if authorized {
                 match request.body().as_str() {
                     "open-calculator" => Some(OPEN_CALCULATOR),
                     "window-mode:normal" => Some(SET_WINDOW_NORMAL),
@@ -312,10 +304,12 @@ pub(crate) fn run(
                     Ok(true) => {}
                     Err(err) => eprintln!("종료 확인 설정을 읽지 못했습니다: {err}"),
                 }
-                *control_flow = if backup_on_exit(&db, &paths.backup) {
-                    ControlFlow::Exit
-                } else {
-                    ControlFlow::Wait
+                *control_flow = match save_last_page(&db, &current_page.borrow()) {
+                    Ok(()) => ControlFlow::Exit,
+                    Err(err) => {
+                        eprintln!("최근 사용한 페이지를 저장하지 못했습니다: {err}");
+                        ControlFlow::Wait
+                    }
                 };
             }
             Event::UserEvent(command) => {
@@ -353,10 +347,12 @@ pub(crate) fn run(
                     if let Err(err) = save_window_size_if_normal(&db, &window) {
                         eprintln!("창 크기 저장 실패: {err}");
                     }
-                    *control_flow = if backup_on_exit(&db, &paths.backup) {
-                        ControlFlow::Exit
-                    } else {
-                        ControlFlow::Wait
+                    *control_flow = match save_last_page(&db, &current_page.borrow()) {
+                        Ok(()) => ControlFlow::Exit,
+                        Err(err) => {
+                            eprintln!("최근 사용한 페이지를 저장하지 못했습니다: {err}");
+                            ControlFlow::Wait
+                        }
                     };
                 } else if !unlocked.load(Ordering::Acquire) {
                     eprintln!("비밀번호를 먼저 입력해 주세요.");

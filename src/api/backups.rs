@@ -143,7 +143,7 @@ struct ManagedFile {
     modified: String,
     size: u64,
     version: Option<u32>,
-    compatible: bool,
+    compatible: Option<bool>,
     reason: Option<String>,
 }
 
@@ -279,20 +279,15 @@ pub(super) async fn files(
             }
             let metadata = fs::metadata(&path).map_err(|err| err.to_string())?;
             let modified = metadata.modified().map_err(|err| err.to_string())?;
-            let version = schema_version(&path);
-            let validation = match &version {
-                Ok(_) => validate_file(&path, live.as_deref()),
-                Err(err) => Err(err.clone()),
-            };
             files.push((
                 modified,
                 ManagedFile {
                     name,
                     modified: DateTime::<Local>::from(modified).to_rfc3339(),
                     size: metadata.len(),
-                    version: version.ok(),
-                    compatible: validation.is_ok(),
-                    reason: validation.err(),
+                    version: None,
+                    compatible: None,
+                    reason: None,
                 },
             ));
         }
@@ -304,6 +299,67 @@ pub(super) async fn files(
         Err(err) => error(
             format!("백업 목록을 읽을 수 없습니다: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
+}
+
+#[derive(Serialize)]
+struct ManagedFileValidation {
+    version: Option<u32>,
+    compatible: bool,
+    reason: Option<String>,
+}
+
+pub(super) async fn validate_managed_file(
+    State(state): State<AppState>,
+    Extension(paths): Extension<StoragePaths>,
+    Json(selection): Json<FileSelection>,
+) -> Response {
+    let backup_folder = backup_date(&selection.name).is_some();
+    let mut components = Path::new(&selection.name).components();
+    if !backup_folder
+        && (!matches!(components.next(), Some(Component::Normal(name)) if name == selection.name.as_str())
+            || components.next().is_some())
+    {
+        return error("파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+    }
+    let live = match live_path(&state) {
+        Ok(path) => path,
+        Err(response) => return response,
+    };
+    let path = if backup_folder {
+        match backup_file_path(&paths.backup, &selection.name) {
+            Ok(path) => path,
+            Err(err) => return error(err, StatusCode::BAD_REQUEST),
+        }
+    } else {
+        paths.backup.join(&selection.name)
+    };
+    let validate = || -> Result<ManagedFileValidation, String> {
+        if !regular_file(&path)? || protected_file(&path, live.as_deref())? {
+            return Err("백업 파일을 확인할 수 없습니다.".into());
+        }
+        let metadata = fs::metadata(&path).map_err(|err| err.to_string())?;
+        let modified = DateTime::<Local>::from(metadata.modified().map_err(|err| err.to_string())?)
+            .to_rfc3339();
+        if metadata.len() != selection.size || modified != selection.modified {
+            return Err("파일이 변경되었습니다. 목록을 다시 불러와 주세요.".into());
+        }
+        let (version, result) = match schema_version(&path) {
+            Ok(version) => (Some(version), validate_file(&path, live.as_deref())),
+            Err(err) => (None, Err(err)),
+        };
+        Ok(ManagedFileValidation {
+            version,
+            compatible: result.is_ok(),
+            reason: result.err(),
+        })
+    };
+    match validate() {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => error(
+            format!("백업 파일 확인 실패: {err}"),
+            StatusCode::BAD_REQUEST,
         ),
     }
 }
@@ -838,6 +894,7 @@ mod tests {
         let paths = StoragePaths {
             data: root.clone(),
             backup: backup.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
         let mut stale = selection.clone();
         stale.size += 1;
@@ -955,6 +1012,7 @@ mod tests {
         let paths = StoragePaths {
             data: root.clone(),
             backup: root.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
         let response = files(State(state.clone()), Extension(paths.clone())).await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -967,25 +1025,107 @@ mod tests {
             .iter()
             .find(|f| f["name"] == "custom.sqlite")
             .unwrap();
-        assert_eq!(custom["version"], 1);
-        assert_eq!(custom["compatible"], true);
+        assert!(custom["version"].is_null());
+        assert!(custom["compatible"].is_null());
         let managed_backup = listed.iter().find(|f| f["name"] == backup_folder).unwrap();
-        assert_eq!(managed_backup["version"], 1);
-        assert_eq!(managed_backup["compatible"], true);
+        assert!(managed_backup["version"].is_null());
+        assert!(managed_backup["compatible"].is_null());
         let other = listed.iter().find(|f| f["name"] == "other.sqlite").unwrap();
-        assert_eq!(other["version"], 2);
-        assert_eq!(other["compatible"], false);
-        assert!(other["reason"].as_str().unwrap().contains("버전"));
+        assert!(other["version"].is_null());
+        assert!(other["compatible"].is_null());
         let notes = listed.iter().find(|f| f["name"] == "notes.txt").unwrap();
         assert!(notes["version"].is_null());
-        assert_eq!(notes["compatible"], false);
-        assert!(notes["reason"].is_string());
+        assert!(notes["compatible"].is_null());
+        assert!(notes["reason"].is_null());
 
         let selection = |name: &str, modified: &str, size| FileSelection {
             name: name.into(),
             modified: modified.into(),
             size,
         };
+        let validate = |selection| {
+            validate_managed_file(
+                State(state.clone()),
+                Extension(paths.clone()),
+                Json(selection),
+            )
+        };
+        for pair in listed.windows(2) {
+            assert!(
+                DateTime::parse_from_rfc3339(pair[0]["modified"].as_str().unwrap()).unwrap()
+                    >= DateTime::parse_from_rfc3339(pair[1]["modified"].as_str().unwrap()).unwrap()
+            );
+        }
+        let custom_metadata = fs::metadata(&valid).unwrap();
+        let custom_modified =
+            DateTime::<Local>::from(custom_metadata.modified().unwrap()).to_rfc3339();
+        let response = validate(selection(
+            "custom.sqlite",
+            &custom_modified,
+            custom_metadata.len(),
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(checked["version"], 1);
+        assert_eq!(checked["compatible"], true);
+
+        let backup_metadata = fs::metadata(&backup_path).unwrap();
+        let backup_modified =
+            DateTime::<Local>::from(backup_metadata.modified().unwrap()).to_rfc3339();
+        let response = validate(selection(
+            backup_folder,
+            &backup_modified,
+            backup_metadata.len(),
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(checked["version"], 1);
+        assert_eq!(checked["compatible"], true);
+
+        let incompatible_metadata = fs::metadata(&incompatible).unwrap();
+        let incompatible_modified =
+            DateTime::<Local>::from(incompatible_metadata.modified().unwrap()).to_rfc3339();
+        let response = validate(selection(
+            "other.sqlite",
+            &incompatible_modified,
+            incompatible_metadata.len(),
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(checked["version"], 2);
+        assert_eq!(checked["compatible"], false);
+        assert!(checked["reason"].as_str().unwrap().contains("버전"));
+
+        let notes_metadata = fs::metadata(&invalid).unwrap();
+        let notes_modified =
+            DateTime::<Local>::from(notes_metadata.modified().unwrap()).to_rfc3339();
+        let response = validate(selection(
+            "notes.txt",
+            &notes_modified,
+            notes_metadata.len(),
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(checked["version"].is_null());
+        assert_eq!(checked["compatible"], false);
+        assert!(checked["reason"].is_string());
+
         let modified = notes["modified"].as_str().unwrap();
         let size = notes["size"].as_u64().unwrap();
         for name in ["live.sqlite", "live-alias.sqlite", "live.sqlite-journal"] {
@@ -1078,6 +1218,7 @@ mod tests {
         let paths = StoragePaths {
             data: root.clone(),
             backup: root.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
         let name = source
             .parent()
@@ -1307,6 +1448,7 @@ mod tests {
         let paths = StoragePaths {
             data: root.clone(),
             backup: root.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
         let unrelated = root.join("unrelated.sqlite");
         fs::write(&unrelated, b"keep").unwrap();
@@ -1351,6 +1493,7 @@ mod tests {
         let paths = StoragePaths {
             data: root.clone(),
             backup: root.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
         let response = list(State(live_state), Extension(paths)).await;
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)

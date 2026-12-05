@@ -19,8 +19,7 @@ mod version;
 #[cfg(windows)]
 use crate::menu::menu_text;
 use crate::storage::{
-    application_db_path, application_directories, backup_db, executable_directory, open_db,
-    StoragePaths,
+    application_db_path, application_directories, executable_directory, open_db, StoragePaths,
 };
 use std::{
     net::SocketAddr,
@@ -86,12 +85,16 @@ async fn run(instance: &mut single_instance::Instance) -> Result<bool, Box<dyn s
     let directories = application_directories(&executable_directory()?)?;
     let path = application_db_path(&directories)?;
     let backup_directory = directories.backup;
+    std::fs::create_dir_all(&backup_directory).map_err(|err| {
+        format!(
+            "백업 폴더 준비 실패 ({}): {err}",
+            backup_directory.display()
+        )
+    })?;
     let connection =
         open_db(&path).map_err(|err| format!("데이터 열기 실패 ({}): {err}", path.display()))?;
     let unlocked = api::unlocked_on_start(&connection)
         .map_err(|err| format!("비밀번호 설정 확인 실패: {err}"))?;
-    backup_db(&connection, &backup_directory)
-        .map_err(|err| format!("백업 실패 ({}): {err}", backup_directory.display()))?;
     let paths = StoragePaths::new(&path, &backup_directory)?;
     let db = Arc::new(Mutex::new(connection));
     let db_for_api = Arc::clone(&db);

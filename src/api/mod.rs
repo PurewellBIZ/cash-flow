@@ -12,7 +12,7 @@ mod reports;
 mod search;
 mod settings;
 
-use crate::storage::Db;
+use crate::storage::{backup_db, Db, StoragePaths};
 use axum::{
     extract::{Request, State},
     http::StatusCode,
@@ -73,6 +73,58 @@ fn lock_db(state: &AppState) -> Result<std::sync::MutexGuard<'_, Connection>, Re
             StatusCode::INTERNAL_SERVER_ERROR,
         )
     })
+}
+
+fn ensure_prewrite_backup(state: &AppState, paths: &StoragePaths) -> Result<(), Response> {
+    let db = lock_db(state)?;
+    if !paths.session_backup_created.load(Ordering::Acquire) {
+        if let Err(err) = backup_db(&db, &paths.backup) {
+            eprintln!(
+                "업무 데이터 변경 전 백업 실패 ({}): {err}",
+                paths.backup.display()
+            );
+            return Err(error(
+                format!("업무 데이터 변경 전 백업에 실패했습니다: {err}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ));
+        }
+        paths.session_backup_created.store(true, Ordering::Release);
+    }
+    Ok(())
+}
+
+async fn backup_before_business_write(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    let is_business_write = matches!(
+        *request.method(),
+        axum::http::Method::POST | axum::http::Method::PUT | axum::http::Method::DELETE
+    ) && path != "/api/settings"
+        && path != "/api/unlock"
+        && !path.starts_with("/api/backups/")
+        && !path.ends_with("/payment/preview");
+    if !is_business_write {
+        return next.run(request).await;
+    }
+
+    let paths = request.extensions().get::<StoragePaths>().cloned();
+    let Some(paths) = paths else {
+        #[cfg(test)]
+        return next.run(request).await;
+
+        #[cfg(not(test))]
+        return error(
+            "저장 경로를 확인할 수 없어 업무 데이터를 변경할 수 없습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    };
+    if let Err(response) = ensure_prewrite_backup(&state, &paths) {
+        return response;
+    }
+    next.run(request).await
 }
 
 pub(crate) fn unlocked_on_start(db: &Connection) -> rusqlite::Result<Arc<AtomicBool>> {
@@ -159,6 +211,10 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             "/api/backups/files",
             get(backups::files).delete(backups::delete_file),
         )
+        .route(
+            "/api/backups/files/validate",
+            post(backups::validate_managed_file),
+        )
         .route("/api/backups/validate", post(backups::validate))
         .route("/api/backups/restore-target", get(backups::restore_target))
         .route(
@@ -211,6 +267,10 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/report", get(reports::report))
         .route("/api/report/year", get(reports::annual))
         .route("/api/report/chart", get(reports::chart))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            backup_before_business_write,
+        ))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_unlock,
@@ -272,7 +332,11 @@ mod tests {
         let backup = std::env::temp_dir();
         let expected_data = crate::storage::explorer_directory(&data).unwrap();
         let expected_backup = crate::storage::explorer_directory(&backup).unwrap();
-        let paths = crate::storage::StoragePaths { data, backup };
+        let paths = crate::storage::StoragePaths {
+            data,
+            backup,
+            session_backup_created: Arc::new(AtomicBool::new(false)),
+        };
         let unlocked = Arc::new(AtomicBool::new(false));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -320,7 +384,9 @@ mod tests {
         let paths = crate::storage::StoragePaths {
             data: root.clone(),
             backup: root.clone(),
+            session_backup_created: Arc::new(AtomicBool::new(false)),
         };
+        let session_backup_created = Arc::clone(&paths.session_backup_created);
         let db = Arc::new(Mutex::new(db));
         let server_db = Arc::clone(&db);
         let unlocked = Arc::new(AtomicBool::new(false));
@@ -373,6 +439,7 @@ mod tests {
                 true
             );
             let result = request(address, "POST", "/api/backups/manual", "");
+            assert!(session_backup_created.load(Ordering::Acquire));
             let path = std::path::PathBuf::from(result["path"].as_str().unwrap());
             let name = path
                 .parent()
@@ -421,6 +488,140 @@ mod tests {
         server.abort();
         let _ = server.await;
         std::fs::remove_file(root.join("live.sqlite")).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn business_data_backup_is_lazy_and_created_once_before_the_first_write() {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-lazy-backup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let live = root.join("live.sqlite");
+        let backup = root.join("backup");
+        let db = Connection::open(&live).unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute(
+            "INSERT INTO ledger(date,title,income,expense) VALUES('2026-01-01','Before',0,10)",
+            [],
+        )
+        .unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let server_db = Arc::clone(&db);
+        let paths = StoragePaths::new(&live, &backup).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(server_db, Arc::new(AtomicBool::new(true))).layer(Extension(paths)),
+            )
+            .await
+            .unwrap();
+        });
+
+        tokio::task::spawn_blocking(move || {
+            request(address, "GET", "/api/ledger?from=2026-01-01", "");
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"settle_day","value":"24"}"#,
+            );
+            assert!(!backup.exists());
+
+            let entry = r#"{"date":"2026-01-02","title":"After","income":"0","expense":"20"}"#;
+            request(address, "POST", "/api/ledger", entry);
+            let backup_dirs: Vec<_> = std::fs::read_dir(&backup).unwrap().collect();
+            assert_eq!(backup_dirs.len(), 1);
+            let snapshot_path = backup_dirs[0]
+                .as_ref()
+                .unwrap()
+                .path()
+                .join("cashflow.sqlite");
+            let snapshot = Connection::open(snapshot_path).unwrap();
+            assert_eq!(
+                snapshot
+                    .query_row("SELECT COUNT(*) FROM ledger", [], |row| row
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+
+            request(
+                address,
+                "POST",
+                "/api/ledger",
+                r#"{"date":"2026-01-03","title":"Later","income":"0","expense":"30"}"#,
+            );
+            assert_eq!(std::fs::read_dir(&backup).unwrap().count(), 1);
+        })
+        .await
+        .unwrap();
+        server.abort();
+        let _ = server.await;
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn business_write_is_rejected_when_prewrite_backup_fails() {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-lazy-backup-failure-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let live = root.join("live.sqlite");
+        let backup = root.join("backup-file");
+        std::fs::write(&backup, b"not a directory").unwrap();
+        let db = Connection::open(&live).unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let server_db = Arc::clone(&db);
+        let paths = StoragePaths::new(&live, &backup).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(server_db, Arc::new(AtomicBool::new(true))).layer(Extension(paths)),
+            )
+            .await
+            .unwrap();
+        });
+
+        tokio::task::spawn_blocking(move || {
+            let (status, response) = request_with_status(
+                address,
+                "POST",
+                "/api/ledger",
+                r#"{"date":"2026-01-02","title":"Blocked","income":"0","expense":"20"}"#,
+            );
+            assert_eq!(status, 500);
+            assert!(response["error"].as_str().unwrap().contains("백업"));
+        })
+        .await
+        .unwrap();
+        server.abort();
+        let _ = server.await;
+        assert_eq!(
+            db.lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM ledger", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -600,6 +801,65 @@ mod tests {
                 request(address, "GET", "/api/settings", "")["backup_retention_days"],
                 "30"
             );
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn start_page_and_last_page_are_saved_and_validated() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request(address, "GET", "/api/settings", "")["start_page"],
+                "dashboard"
+            );
+            for value in ["dashboard", "ledger", "accounts", "cards", "recent"] {
+                let body = json!({"key": "start_page", "value": value}).to_string();
+                assert_eq!(
+                    request_with_status(address, "PUT", "/api/settings", &body).0,
+                    200
+                );
+            }
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/settings",
+                    r#"{"key":"start_page","value":"search"}"#
+                )
+                .0,
+                400
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    "/api/settings",
+                    r#"{"key":"last_page","value":"report"}"#
+                )
+                .0,
+                400
+            );
+            request(
+                address,
+                "PUT",
+                "/api/settings",
+                r#"{"key":"last_page","value":"cards"}"#,
+            );
+            let settings = request(address, "GET", "/api/settings", "");
+            assert_eq!(settings["start_page"], "recent");
+            assert_eq!(settings["last_page"], "cards");
         })
         .await
         .unwrap();

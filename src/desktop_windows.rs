@@ -1,8 +1,9 @@
+use super::{is_recent_page, load_last_page, save_last_page};
 use crate::{
     api::backups::{stage_restore, RestorePlan, RestoreRequest},
     menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
     single_instance,
-    storage::{backup_db, explorer_directory, same_file, Db, StoragePaths},
+    storage::{explorer_directory, same_file, Db, StoragePaths},
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use rusqlite::{params, OptionalExtension};
@@ -252,6 +253,8 @@ pub(crate) fn run(
     let ipc_restore_requests = Rc::clone(&restore_requests);
     let restore_plan = Rc::new(RefCell::new(None));
     let event_restore_plan = Rc::clone(&restore_plan);
+    let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
+    let ipc_current_page = Rc::clone(&current_page);
     let webview = WebViewBuilder::new(&window)
         .with_web_context(&mut web_context)
         .with_url(&url)
@@ -282,6 +285,12 @@ pub(crate) fn run(
                         None
                     }
                 }
+            } else if authorized && request.body().starts_with("current-page:") {
+                let page = &request.body()["current-page:".len()..];
+                if is_recent_page(page) {
+                    *ipc_current_page.borrow_mut() = page.to_owned();
+                }
+                None
             } else if authorized {
                 match request.body().as_str() {
                     "open-calculator" => Some(OPEN_CALCULATOR),
@@ -408,8 +417,23 @@ pub(crate) fn run(
                     eprintln!("창 크기 저장 실패: {err}");
                 }
                 *control_flow =
-                    if confirm_exit(&db, hwnd) && backup_on_exit(&db, &paths.backup, hwnd) {
-                        ControlFlow::Exit
+                    if confirm_exit(&db, hwnd) {
+                        match save_last_page(&db, &current_page.borrow()) {
+                            Ok(()) => ControlFlow::Exit,
+                            Err(err) => {
+                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했습니다: {err}"));
+                                let title = menu_text("설정 저장 오류");
+                                unsafe {
+                                    MessageBoxW(
+                                        hwnd,
+                                        PCWSTR(text.as_ptr()),
+                                        PCWSTR(title.as_ptr()),
+                                        MB_ICONERROR | MB_OK,
+                                    );
+                                }
+                                ControlFlow::Wait
+                            }
+                        }
                     } else {
                         ControlFlow::Wait
                     };
@@ -459,10 +483,23 @@ pub(crate) fn run(
                     if let Err(err) = save_window_size_if_normal(&db, &window) {
                         eprintln!("창 크기 저장 실패: {err}");
                     }
-                    *control_flow = if confirm_exit(&db, hwnd)
-                        && backup_on_exit(&db, &paths.backup, hwnd)
-                    {
-                        ControlFlow::Exit
+                    *control_flow = if confirm_exit(&db, hwnd) {
+                        match save_last_page(&db, &current_page.borrow()) {
+                            Ok(()) => ControlFlow::Exit,
+                            Err(err) => {
+                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했습니다: {err}"));
+                                let title = menu_text("설정 저장 오류");
+                                unsafe {
+                                    MessageBoxW(
+                                        hwnd,
+                                        PCWSTR(text.as_ptr()),
+                                        PCWSTR(title.as_ptr()),
+                                        MB_ICONERROR | MB_OK,
+                                    );
+                                }
+                                ControlFlow::Wait
+                            }
+                        }
                     } else {
                         ControlFlow::Wait
                     };
@@ -726,29 +763,6 @@ fn confirm_exit(db: &Db, hwnd: HWND) -> bool {
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
         ) == IDYES
     }
-}
-
-fn backup_on_exit(db: &Db, directory: &FsPath, hwnd: HWND) -> bool {
-    let result = db
-        .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
-        .and_then(|db| backup_db(&db, directory).map_err(|err| err.to_string()));
-    if let Err(err) = result {
-        let text = menu_text(&format!(
-            "백업에 실패했습니다: {}\n{err}\n원본 데이터는 그대로 저장되어 있습니다.\n백업 없이 종료하시겠습니까?",
-            directory.display()
-        ));
-        let title = menu_text("백업 오류");
-        return unsafe {
-            MessageBoxW(
-                hwnd,
-                PCWSTR(text.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_YESNO | MB_ICONERROR,
-            ) == IDYES
-        };
-    }
-    true
 }
 
 #[cfg(test)]

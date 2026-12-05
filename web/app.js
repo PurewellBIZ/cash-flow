@@ -1,4 +1,4 @@
-import { api, beginNavigation, cloneTemplate, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showAlert, showError, runAction } from './lib.js';
+import { api, beginNavigation, cloneTemplate, isCurrent, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showAlert, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { dashboard } from './pages/dashboard.js';
 import { accounts } from './pages/accounts.js';
@@ -23,29 +23,34 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
     if (!unlocked) return;
     const version = beginNavigation();
     if (version === null) return;
+    const show = async (lastPage, render) => {
+        const result = await render();
+        if (lastPage && isCurrent(version)) window.ipc?.postMessage?.(`current-page:${lastPage}`);
+        return result;
+    };
     try {
         const focus = { active: document.activeElement };
         if (page === 'accounts' || page === 'cards-manage') {
             const accountList = await api('/api/accounts');
             if (accountList.length === 0) {
                 await showAlert('등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.');
-                return await paymentMethodManager(version, 'accounts');
+                return await show('accounts', () => paymentMethodManager(version, 'accounts'));
             }
         }
-        if (page === 'dashboard') return await dashboard(version);
-        if (page === 'ledger') return await ledger(version, null, focus);
-        if (page === 'search') return await search(version);
-        if (page === 'accounts') return await accounts(version, selectedId, focus);
-        if (page === 'cards') return await cards(version, selectedId, !selectedMonth, focus);
-        if (page === 'card-payment') return await cardPayment(version, selectedId, selectedMonth, paymentPreview, paymentIds);
-        if (page === 'accounts-manage') return await paymentMethodManager(version, 'accounts', selectedId);
-        if (page === 'cards-manage') return await paymentMethodManager(version, 'cards', selectedId);
-        if (page === 'report') return await monthlyReport(version);
-        if (page === 'year') return await annualReport(version);
-        if (page === 'settings') return await settings(version);
-        if (page === 'backups') return await backups(version);
-        if (page === 'categories') return await categories(version);
-        return await items(version);
+        if (page === 'dashboard') return await show(page, () => dashboard(version));
+        if (page === 'ledger') return await show(page, () => ledger(version, null, focus));
+        if (page === 'search') return await show(null, () => search(version));
+        if (page === 'accounts') return await show(page, () => accounts(version, selectedId, focus));
+        if (page === 'cards') return await show(page, () => cards(version, selectedId, !selectedMonth, focus));
+        if (page === 'card-payment') return await show('cards', () => cardPayment(version, selectedId, selectedMonth, paymentPreview, paymentIds));
+        if (page === 'accounts-manage') return await show('accounts', () => paymentMethodManager(version, 'accounts', selectedId));
+        if (page === 'cards-manage') return await show('cards', () => paymentMethodManager(version, 'cards', selectedId));
+        if (page === 'report') return await show(null, () => monthlyReport(version));
+        if (page === 'year') return await show(null, () => annualReport(version));
+        if (page === 'settings') return await show(null, () => settings(version));
+        if (page === 'backups') return await show(null, () => backups(version));
+        if (page === 'categories') return await show(null, () => categories(version));
+        return await show(null, () => items(version));
     } catch (error) {
         showError(error, version);
     }
@@ -237,7 +242,7 @@ async function start() {
             const settings = await api('/api/settings');
             setFontFamily(settings.font_family);
             setFontSize(settings.font_size);
-            await go('dashboard');
+            await go(initialPage(settings));
             return;
         }
         const content = document.querySelector('#unlock-page').content.cloneNode(true);
@@ -259,7 +264,7 @@ async function start() {
                 const settings = await api('/api/settings');
                 setFontFamily(settings.font_family);
                 setFontSize(settings.font_size);
-                await go('dashboard');
+                await go(initialPage(settings));
             } catch (error) {
                 message.textContent = error.message;
                 message.hidden = false;
@@ -283,6 +288,17 @@ async function start() {
         container.append(message, retry);
         app.replaceChildren(container);
     }
+}
+
+function initialPage(settings) {
+    if (settings.start_page === 'recent') {
+        return ['dashboard', 'ledger', 'accounts', 'cards'].includes(settings.last_page)
+            ? settings.last_page
+            : 'dashboard';
+    }
+    return ['dashboard', 'ledger', 'accounts', 'cards'].includes(settings.start_page)
+        ? settings.start_page
+        : 'dashboard';
 }
 
 start();
