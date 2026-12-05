@@ -21,6 +21,9 @@ use windows::{
     },
 };
 
+#[path = "migrations.rs"]
+mod migrations;
+
 pub(crate) type Db = Arc<Mutex<Connection>>;
 
 #[cfg(windows)]
@@ -677,6 +680,7 @@ pub(crate) fn seed_default_templates(
 
 fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Error>> {
     let tx = db.transaction()?;
+    migrations::migrate(&tx)?;
     let table_exists = |name| -> rusqlite::Result<bool> {
         tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",
@@ -710,16 +714,6 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
     }
     for (table, column, sql) in [
         (
-            "ledger",
-            "transaction_date",
-            "ALTER TABLE ledger ADD COLUMN transaction_date TEXT",
-        ),
-        (
-            "account_entries",
-            "transaction_date",
-            "ALTER TABLE account_entries ADD COLUMN transaction_date TEXT",
-        ),
-        (
             "accounts",
             "sort_order",
             "ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
@@ -749,6 +743,127 @@ mod tests {
 
     fn at(date: NaiveDate) -> NaiveDateTime {
         date.and_hms_opt(0, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn version_one_migration_preserves_data_and_matches_recurring_schema(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch(
+            "DROP TABLE category_budgets;
+             DROP TABLE recurring_runs;
+             DROP TABLE recurring_rules;
+             ALTER TABLE ledger DROP COLUMN transaction_date;
+             INSERT INTO ledger(date,title,expense) VALUES('2026-01-02','ledger',20);
+             INSERT INTO account_entries(account_id,date,title,transaction_date)
+                 VALUES(1,'2026-01-02','entry','2026-01-01');
+             PRAGMA user_version=1;",
+        )?;
+        initialize_schema(&mut db)?;
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+            2
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT title,expense,transaction_date FROM ledger",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                }
+            )?,
+            ("ledger".into(), 20, None)
+        );
+        assert_eq!(
+            db.query_row("SELECT transaction_date FROM account_entries", [], |r| {
+                r.get::<_, String>(0)
+            })?,
+            "2026-01-01"
+        );
+
+        let fresh = Connection::open_in_memory()?;
+        fresh.execute_batch(include_str!("../schema.sql"))?;
+        for name in [
+            "recurring_rules",
+            "recurring_runs",
+            "recurring_rules_order",
+            "recurring_runs_period",
+            "category_budgets",
+            "category_budgets_month",
+        ] {
+            let sql = |connection: &Connection| -> rusqlite::Result<String> {
+                connection.query_row("SELECT sql FROM sqlite_master WHERE name=?1", [name], |r| {
+                    r.get(0)
+                })
+            };
+            let normalize = |sql: String| sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(normalize(sql(&db)?), normalize(sql(&fresh)?), "{name}");
+        }
+        db.execute_batch(
+            "INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,target_type,title,amount,category_code)
+             VALUES('monthly','2026-01','day',1,'ledger','rent',10,'101');
+             INSERT INTO recurring_runs(rule_id,occurrence_date,status) VALUES(1,'2026-01-01','applied');",
+        )?;
+        initialize_schema(&mut db)?;
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM recurring_runs", [], |r| r
+                .get::<_, i64>(0))?,
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migration_failure_and_newer_version_leave_database_unchanged(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE ledger(id INTEGER PRIMARY KEY, title TEXT);
+             INSERT INTO ledger VALUES(1,'keep');
+             CREATE TABLE recurring_runs(id INTEGER PRIMARY KEY);
+             PRAGMA user_version=1;",
+        )?;
+        assert!(initialize_schema(&mut db).is_err());
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+            1
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('ledger') WHERE name='transaction_date'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            0
+        );
+        assert_eq!(
+            db.query_row("SELECT title FROM ledger", [], |r| r.get::<_, String>(0))?,
+            "keep"
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name='recurring_rules'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            0
+        );
+        db.pragma_update(None, "user_version", 3)?;
+        assert!(initialize_schema(&mut db).is_err());
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+            3
+        );
+        assert_eq!(
+            db.query_row("SELECT title FROM ledger", [], |r| r.get::<_, String>(0))?,
+            "keep"
+        );
+        Ok(())
     }
 
     #[test]

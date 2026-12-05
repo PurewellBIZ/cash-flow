@@ -819,7 +819,7 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&body).unwrap()
         };
         let info = read(database_info(State(state.clone())).await).await;
-        assert_eq!(info["version"], 1);
+        assert_eq!(info["version"], 2);
         let db_time = fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(
             info["modified"],
@@ -985,7 +985,7 @@ mod tests {
             .unwrap();
         Connection::open(&incompatible)
             .unwrap()
-            .execute_batch("PRAGMA user_version=2")
+            .execute_batch("PRAGMA user_version=4")
             .unwrap();
         let invalid = root.join("notes.txt");
         fs::write(&invalid, b"not a database").unwrap();
@@ -1070,7 +1070,7 @@ mod tests {
             .await
             .unwrap();
         let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(checked["version"], 1);
+        assert_eq!(checked["version"], 2);
         assert_eq!(checked["compatible"], true);
 
         let backup_metadata = fs::metadata(&backup_path).unwrap();
@@ -1087,7 +1087,7 @@ mod tests {
             .await
             .unwrap();
         let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(checked["version"], 1);
+        assert_eq!(checked["version"], 2);
         assert_eq!(checked["compatible"], true);
 
         let incompatible_metadata = fs::metadata(&incompatible).unwrap();
@@ -1104,7 +1104,7 @@ mod tests {
             .await
             .unwrap();
         let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(checked["version"], 2);
+        assert_eq!(checked["version"], 4);
         assert_eq!(checked["compatible"], false);
         assert!(checked["reason"].as_str().unwrap().contains("버전"));
 
@@ -1410,11 +1410,11 @@ mod tests {
         let bad = root.join("cashflow-20261203.sqlite");
         fs::copy(&valid, &bad).unwrap();
         let db = Connection::open(&bad).unwrap();
-        db.execute_batch("PRAGMA user_version=2").unwrap();
+        db.execute_batch("PRAGMA user_version=4").unwrap();
         drop(db);
         assert!(validate_file(&bad, None).unwrap_err().contains("버전"));
         let db = Connection::open(&bad).unwrap();
-        db.execute_batch("PRAGMA user_version=1; DROP TABLE ledger")
+        db.execute_batch("PRAGMA user_version=2; DROP TABLE ledger")
             .unwrap();
         drop(db);
         assert!(validate_file(&bad, None)

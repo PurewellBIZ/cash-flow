@@ -28,6 +28,7 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
     const type = component.querySelector('.report-chart-type');
     const group = component.querySelector('.report-chart-group');
     const income = component.querySelector('.report-chart-income');
+    const budget = component.querySelector('.report-chart-budget');
     const period = component.querySelector('.report-chart-period');
     const periodLabel = component.querySelector('.report-chart-pie-period');
     const description = component.querySelector('.report-chart-description');
@@ -58,6 +59,7 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
         type.querySelector('option[value="bar"]').remove();
         type.value = 'line';
         income.closest('label').hidden = true;
+        budget.closest('label').hidden = true;
         dateLabel.textContent = '연도';
         dateInput.type = 'number';
         dateInput.min = '1000';
@@ -80,11 +82,18 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
     const rows = () => {
         const groups = report.expense.groups;
         if (group.value === 'all') {
-            return groups.map((item) => ({
-                name: item.name,
-                values: report.labels.map((_, index) =>
-                    item.rows.reduce((sum, row) => sum + BigInt(row.values[index] || 0), 0n).toString()),
-            }));
+            return groups.map((item) => {
+                const hasBudget = item.rows.some((row) => row.budget !== null && row.budget !== undefined);
+                const budgetSum = hasBudget
+                    ? item.rows.reduce((sum, row) => sum + (row.budget !== null && row.budget !== undefined ? BigInt(row.budget) : 0n), 0n).toString()
+                    : null;
+                return {
+                    name: item.name,
+                    values: report.labels.map((_, index) =>
+                        item.rows.reduce((sum, row) => sum + BigInt(row.values[index] || 0), 0n).toString()),
+                    budget: budgetSum,
+                };
+            });
         }
         return groups.filter((item) => item.code === group.value).flatMap((item) => item.rows);
     };
@@ -97,17 +106,28 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
         tableBody.replaceChildren();
         if (!report) return;
         const selectedRows = rows();
-        const labels = report.labels;
+        const includeBudget = !annual && budget.checked && type.value === 'bar';
+        const labels = includeBudget ? [report.labels[0], '이달 예산', report.labels[1]] : report.labels;
         const includeIncome = !annual && income.checked && type.value !== 'pie';
         const allDatasets = selectedRows.map((row, index) => ({
             id: index,
             name: row.name,
-            values: row.values,
+            values: includeBudget ? [row.values[0], row.budget ?? '0', row.values[1]] : row.values,
+            budget: row.budget ?? null,
+            cur: row.values[1] ?? '0',
             color: colors(index),
         }));
         if (includeIncome) {
             const incomeRows = (report.income.groups || []).flatMap((item) => item.rows);
-            allDatasets.push({ id: 'income', name: '수입 합계', values: labels.map((_, index) => incomeRows.reduce((sum, row) => sum + BigInt(row.values[index] || 0), 0n).toString()), color: colors(allDatasets.length) });
+            const incomeValues = report.labels.map((_, index) => incomeRows.reduce((sum, row) => sum + BigInt(row.values[index] || 0), 0n).toString());
+            allDatasets.push({
+                id: 'income',
+                name: '수입 합계',
+                values: includeBudget ? [incomeValues[0], '0', incomeValues[1]] : incomeValues,
+                budget: null,
+                cur: incomeValues[1] ?? '0',
+                color: colors(allDatasets.length),
+            });
         }
         const width = 760, height = 360, left = 100, right = 18, top = 20, bottom = 40;
         const plotWidth = width - left - right, plotHeight = height - top - bottom;
@@ -183,7 +203,10 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
                         chart.append(bar);
                         const target = barHeight ? bar : svg('rect', { x: barX, y: Math.max(top, Math.min(height - bottom - 8, zeroY - 4)), width: barWidth * 0.9, height: 8, fill: 'transparent' });
                         if (target !== bar) chart.append(target);
-                        track(target, `${dataset.name} / ${label}: ${amount(dataset.values[index])}`);
+                        const valueLabel = includeBudget && index === 1 && dataset.budget === null
+                            ? '미설정'
+                            : amount(dataset.values[index]);
+                        track(target, `${dataset.name} / ${label}: ${valueLabel}`);
                     });
                 }
             });
@@ -210,17 +233,29 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
             }
         }
         const header = document.createElement('tr');
-        ['분류', ...(annual ? ['연 합계'] : []), ...labels].forEach((value) => { const cell = document.createElement('th'); cell.textContent = value; header.append(cell); });
+        ['분류', ...(annual ? ['연 합계'] : []), ...labels, ...(includeBudget ? ['잔여 예산'] : [])].forEach((value) => { const cell = document.createElement('th'); cell.textContent = value; header.append(cell); });
         tableHead.append(header);
         datasets.forEach((dataset) => {
             const row = document.createElement('tr');
+            const hasBudget = includeBudget && dataset.budget !== null && dataset.budget !== undefined;
+            const remaining = hasBudget ? (BigInt(dataset.budget) - BigInt(dataset.cur)) : null;
             const values = annual
                 ? [dataset.name, dataset.values.reduce((sum, value) => sum + BigInt(value), 0n), ...dataset.values]
-                : [dataset.name, ...dataset.values];
+                : [dataset.name, ...dataset.values, ...(includeBudget ? [remaining] : [])];
             values.forEach((value, index) => {
                 const cell = document.createElement('td');
-                cell.textContent = index === 0 ? value : amount(value);
-                if (index !== 0) cell.className = 'n';
+                if (index === 0) {
+                    cell.textContent = value;
+                } else if (includeBudget && index === 2 && !hasBudget) {
+                    cell.textContent = '-';
+                    cell.className = 'n';
+                } else if (includeBudget && index === values.length - 1) {
+                    cell.textContent = hasBudget ? amount(value) : '-';
+                    cell.className = hasBudget && value < 0n ? 'n red' : 'n';
+                } else {
+                    cell.textContent = amount(value);
+                    cell.className = 'n';
+                }
                 row.append(cell);
             });
             tableBody.append(row);
@@ -295,10 +330,11 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
     dateForm.onsubmit = (event) => { event.preventDefault(); refreshDate(); };
     datePrevious.onclick = () => { dateInput.stepDown(); refreshDate(); };
     dateNext.onclick = () => { dateInput.stepUp(); refreshDate(); };
-    for (const control of [type, group, income, period]) control.onchange = () => {
+    for (const control of [type, group, income, budget, period]) control.onchange = () => {
         if (control === group) hiddenDatasets.clear();
         periodLabel.hidden = type.value !== 'pie';
         income.disabled = type.value === 'pie';
+        budget.disabled = type.value !== 'bar';
         draw();
     };
     page.append(component);

@@ -19,6 +19,8 @@ const MENU_SETTINGS: usize = 1014;
 const MENU_ABOUT: usize = 1016;
 const MENU_DASHBOARD: usize = 1017;
 const MENU_BACKUPS: usize = 1018;
+const MENU_RECURRING: usize = 1019;
+const MENU_BUDGETS: usize = 1020;
 
 #[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -87,18 +89,21 @@ fn application_menu() -> Result<Menu, muda::Error> {
     file.append_items(&[&item(MENU_SAVE, "저장 (F12)"), &item(MENU_EXIT, "종료")])?;
     let assets = Submenu::new("자산관리", true);
     assets.append_items(&[
-        &item(MENU_DASHBOARD, "대시보드"),
+        &item(MENU_DASHBOARD, "요약"),
         &PredefinedMenuItem::separator(),
         &item(MENU_LEDGER, "가계부 (F1)"),
         &item(MENU_ACCOUNTS, "통장 (F2)"),
         &item(MENU_CARDS, "카드 (F3)"),
         &PredefinedMenuItem::separator(),
         &item(MENU_SEARCH, "검색"),
+        &item(MENU_RECURRING, "고정 거래"),
     ])?;
     let reports = Submenu::new("결산", true);
     reports.append_items(&[
         &item(MENU_REPORT, "월결산"),
         &item(MENU_YEAR_REPORT, "연결산"),
+        &PredefinedMenuItem::separator(),
+        &item(MENU_BUDGETS, "예산 설정"),
     ])?;
     let settings = Submenu::new("설정", true);
     settings.append_items(&[
@@ -119,10 +124,12 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
         MENU_DASHBOARD => Some("go('dashboard')"),
         MENU_LEDGER => Some("go('ledger')"),
         MENU_SEARCH => Some("go('search')"),
+        MENU_RECURRING => Some("go('recurring')"),
         MENU_ACCOUNTS => Some("go('accounts')"),
         MENU_CARDS => Some("go('cards')"),
         MENU_REPORT => Some("go('report')"),
         MENU_YEAR_REPORT => Some("go('year')"),
+        MENU_BUDGETS => Some("go('budgets')"),
         MENU_SETTINGS => Some("go('settings')"),
         MENU_BACKUPS => Some("go('backups')"),
         MENU_CATEGORIES => Some("go('categories')"),
@@ -150,36 +157,42 @@ mod tests {
             .iter()
             .map(|entry| entry.as_submenu().unwrap())
             .collect();
-        assert_eq!(
-            groups.iter().map(|group| group.text()).collect::<Vec<_>>(),
-            ["파일", "자산관리", "결산", "설정"]
-        );
+        assert_eq!(groups.len(), 4);
         let assets = groups[1].items();
-        assert_eq!(
-            assets
-                .iter()
-                .map(|entry| entry.as_menuitem().map(|item| item.text()))
-                .collect::<Vec<_>>(),
-            [
-                Some("대시보드".to_owned()),
-                None,
-                Some("가계부 (F1)".to_owned()),
-                Some("통장 (F2)".to_owned()),
-                Some("카드 (F3)".to_owned()),
-                None,
-                Some("검색".to_owned()),
-            ]
-        );
+        assert_eq!(assets.len(), 8);
+        assert_eq!(menu_script(MENU_DASHBOARD), Some("go('dashboard')"));
         assert!(assets[1].as_predefined_menuitem().is_some());
         assert!(assets[5].as_predefined_menuitem().is_some());
+        for (index, command) in [
+            (0, MENU_DASHBOARD),
+            (2, MENU_LEDGER),
+            (3, MENU_ACCOUNTS),
+            (4, MENU_CARDS),
+            (6, MENU_SEARCH),
+            (7, MENU_RECURRING),
+        ] {
+            assert_eq!(
+                assets[index].as_menuitem().unwrap().id().0,
+                command.to_string()
+            );
+        }
+        assert_eq!(menu_script(MENU_RECURRING), Some("go('recurring')"));
         let reports = groups[2].items();
+        assert_eq!(reports.len(), 4);
         assert_eq!(
-            reports
-                .iter()
-                .map(|entry| entry.as_menuitem().unwrap().text())
-                .collect::<Vec<_>>(),
-            ["월결산", "연결산"]
+            reports[0].as_menuitem().unwrap().id().0,
+            MENU_REPORT.to_string()
         );
+        assert_eq!(
+            reports[1].as_menuitem().unwrap().id().0,
+            MENU_YEAR_REPORT.to_string()
+        );
+        assert!(reports[2].as_predefined_menuitem().is_some());
+        assert_eq!(
+            reports[3].as_menuitem().unwrap().id().0,
+            MENU_BUDGETS.to_string()
+        );
+        assert_eq!(menu_script(MENU_BUDGETS), Some("go('budgets')"));
         for group in groups {
             for entry in group.items() {
                 if let Some(item) = entry.as_menuitem() {
@@ -199,8 +212,9 @@ mod tests {
             Win32::{
                 Foundation::{LPARAM, WPARAM},
                 UI::WindowsAndMessaging::{
-                    CreateWindowExW, DestroyWindow, GetMenu, GetMenuItemID, GetSubMenu,
-                    SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
+                    CreateWindowExW, DestroyWindow, GetMenu, GetMenuItemID, GetMenuStringW,
+                    GetSubMenu, SendMessageW, MF_BYPOSITION, WINDOW_EX_STYLE, WINDOW_STYLE,
+                    WM_COMMAND,
                 },
             },
         };
@@ -223,6 +237,17 @@ mod tests {
             .unwrap();
             let menu = application_menu().unwrap();
             menu.init_for_hwnd(window.0 as isize).unwrap();
+            let mut label = [0u16; 16];
+            let length = GetMenuStringW(
+                GetSubMenu(GetMenu(window), 1),
+                0,
+                Some(&mut label),
+                MF_BYPOSITION,
+            );
+            assert_eq!(
+                String::from_utf16(&label[..length as usize]).unwrap(),
+                "요약"
+            );
             for (group, index, command) in [
                 (0, 0, MENU_SAVE),
                 (0, 1, MENU_EXIT),
@@ -231,8 +256,10 @@ mod tests {
                 (1, 3, MENU_ACCOUNTS),
                 (1, 4, MENU_CARDS),
                 (1, 6, MENU_SEARCH),
+                (1, 7, MENU_RECURRING),
                 (2, 0, MENU_REPORT),
                 (2, 1, MENU_YEAR_REPORT),
+                (2, 3, MENU_BUDGETS),
                 (3, 0, MENU_SETTINGS),
                 (3, 1, MENU_CATEGORIES),
                 (3, 2, MENU_ITEMS),

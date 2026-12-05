@@ -202,6 +202,36 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
     let remainder = balance
         .checked_sub(unpaid)
         .ok_or("차감 결과가 정수 범위를 벗어났습니다.")?;
+    let budget_month = &start_text[..7];
+    let budgets = super::budgets::load_effective_budgets(db, budget_month)?;
+    let mut expense_codes_stmt = db
+        .prepare("SELECT code FROM categories WHERE substr(code,1,1)!='0'")
+        .map_err(|e| e.to_string())?;
+    let expense_codes = expense_codes_stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    let mut budget_total: Option<i64> = None;
+    for code in expense_codes {
+        if let Some(entry) = budgets.get(&code) {
+            budget_total = super::budgets::checked_add_opt(budget_total, Some(entry.amount))?;
+        }
+    }
+    let settlement_budget = match budget_total {
+        Some(total) => {
+            let remaining = total
+                .checked_sub(expense)
+                .ok_or("잔여 예산이 저장 가능한 정수 범위를 벗어났습니다.")?;
+            Some(json!({
+                "month": budget_month,
+                "total": total.to_string(),
+                "remaining": remaining.to_string(),
+            }))
+        }
+        None => None,
+    };
+    let recurring = super::recurring::summary(db, &today_text[..7])?;
     Ok(json!({
         "today": today_text,
         "balance": balance.to_string(),
@@ -214,6 +244,8 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
             "expense": expense.to_string(),
             "net": net.to_string()
         },
+        "settlement_budget": settlement_budget,
+        "recurring": recurring,
         "cards": cards.iter().map(Card::json).collect::<Vec<_>>()
     }))
 }
@@ -226,7 +258,7 @@ pub(super) async fn dashboard(State(state): State<AppState>) -> Response {
     match calculate(&db, Local::now().date_naive()) {
         Ok(result) => Json(result).into_response(),
         Err(err) => error(
-            format!("대시보드를 계산할 수 없습니다: {err}"),
+            format!("요약을 계산할 수 없습니다: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }
@@ -295,6 +327,17 @@ mod tests {
         assert_eq!(next_period["settlement"]["end"], "2026-02-24");
         assert_eq!(next_period["settlement"]["income"], "999");
         assert_eq!(next_period["balance"], "9007199254742072");
+
+        db.execute_batch(
+            "INSERT INTO categories(code,name) VALUES('11','식비');
+             INSERT INTO category_budgets(category_code,month,amount) VALUES('11','',100),('11','2025-12',50);",
+        )
+        .unwrap();
+        let with_budget = calculate(&db, NaiveDate::from_ymd_opt(2026, 1, 24).unwrap()).unwrap();
+        assert_eq!(
+            with_budget["settlement_budget"],
+            json!({ "month": "2025-12", "total": "50", "remaining": "38" })
+        );
     }
 
     #[test]

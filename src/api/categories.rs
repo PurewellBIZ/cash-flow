@@ -233,6 +233,12 @@ pub(super) async fn update_category(
                 return error(e.to_string(), StatusCode::BAD_REQUEST);
             }
             if let Err(e) = tx.execute(
+                "UPDATE category_budgets SET category_code=? WHERE category_code=?",
+                params![new_code, old],
+            ) {
+                return error(e.to_string(), StatusCode::BAD_REQUEST);
+            }
+            if let Err(e) = tx.execute(
                 "UPDATE categories SET code=? WHERE code=?",
                 params![new_code, old],
             ) {
@@ -249,6 +255,15 @@ pub(super) async fn update_category(
             "UPDATE categories SET code=?,name=? WHERE code=?",
             params![code, name, old_code],
         )
+        .and_then(|updated| {
+            if updated > 0 && old_code != code {
+                tx.execute(
+                    "UPDATE category_budgets SET category_code=? WHERE category_code=?",
+                    params![code, old_code],
+                )?;
+            }
+            Ok(updated)
+        })
     };
     match result.and_then(|_| tx.commit()) {
         Ok(_) => Json(json!({"ok": true})).into_response(),

@@ -45,6 +45,13 @@ button, input, select, textarea {
     padding: 0 10px 10px
 }
 
+.dashboard-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 16px
+}
+
 .dashboard section {
     margin-bottom: 12px;
     padding: 10px;
@@ -79,6 +86,150 @@ button, input, select, textarea {
 .dashboard-grid table {
     width: 100%;
     min-width: 700px
+}
+
+.recurring-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 8px;
+    padding: 0 10px 10px
+}
+
+.recurring-page h3 {
+    margin: 0
+}
+
+.recurring-applications {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid #c8d0da;
+    background: #fff
+}
+
+.recurring-month-tools,
+.recurring-filters {
+    flex-wrap: wrap
+}
+
+.recurring-month-tools h3,
+.recurring-filters h3 {
+    margin-right: auto
+}
+
+.recurring-application-grid {
+    max-height: 27vh;
+    overflow: auto;
+    border: 1px solid #c8d0da
+}
+
+.recurring-application-table,
+.recurring-rules-table {
+    min-width: 1000px
+}
+
+.recurring-application-table input:not([type=checkbox]) {
+    min-width: 105px;
+    width: 100%
+}
+
+.recurring-application-table .recurring-amount {
+    text-align: right
+}
+
+.recurring-application-table .recurring-memo {
+    min-width: 140px
+}
+
+.recurring-application-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px
+}
+
+.recurring-application-summary .recurring-apply {
+    margin-left: auto
+}
+
+.recurring-management {
+    flex: 1;
+    min-height: 0
+}
+
+.recurring-management .wrap {
+    padding: 0
+}
+
+.recurring-management .transaction-wrap > section {
+    min-width: 0
+}
+
+.recurring-management .recurring-rules-grid {
+    height: 24vh;
+    min-height: 140px
+}
+
+.recurring-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px
+}
+
+.recurring-form > label {
+    margin: 0
+}
+
+.recurring-form .go {
+    width: 100%
+}
+
+.recurring-form .recurring-delete {
+    color: #b00020
+}
+
+.recurring-sync-ledger,
+.recurring-active {
+    display: flex;
+    align-items: center;
+    gap: 6px
+}
+
+.recurring-sync-ledger input,
+.recurring-active input {
+    width: auto
+}
+
+.recurring-form-error,
+.recurring-error {
+    margin: 0
+}
+
+@media(min-width:901px) {
+    #app:has(.recurring-page) {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh
+    }
+
+    .recurring-page {
+        flex: 1
+    }
+
+    .recurring-management .transaction-wrap {
+        height: 100%
+    }
+
+    .recurring-management .recurring-rules-grid {
+        flex: 1;
+        height: auto;
+        min-height: 0
+    }
 }
 
 .calculator-dialog {
@@ -1685,4 +1836,138 @@ button.cancel-edit {
     .items-table td:first-child {
         min-width: 240px
     }
+}
+
+.monthly-budget-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    padding: 6px 10px;
+    background: #f5f8fc;
+    border: 1px solid #c8d0da;
+    font-size: calc(13px * var(--font-scale, 1))
+}
+
+#app:has(.budgets-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh
+}
+
+#app:has(.budgets-page) > h2,
+.budgets-page > :not(.budgets-form) {
+    flex-shrink: 0
+}
+
+.budgets-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    padding: 10px;
+    gap: 8px;
+    min-height: 0
+}
+
+.budgets-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px
+}
+
+.budgets-month-tools,
+.budgets-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px
+}
+
+.budgets-actions {
+    margin-left: auto
+}
+
+.budgets-reference-note {
+    margin: 0;
+    color: #3d4b5c;
+    font-size: calc(13px * var(--font-scale, 1))
+}
+
+.budgets-form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0
+}
+
+.budgets-grid {
+    flex: 1 0 120px;
+    height: auto;
+    min-height: 120px
+}
+
+.budgets-table {
+    width: 100%
+}
+
+.budgets-table th:nth-child(-n+2),
+.budgets-table th:last-child,
+.budgets-table td {
+    text-align: left
+}
+
+.budgets-table th.money-column,
+.budgets-table td.n {
+    text-align: right
+}
+
+.budgets-amount-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 110px
+}
+
+.budgets-amount-input {
+    width: 100%;
+    min-width: 0;
+    text-align: right
+}
+
+.budgets-memo-input {
+    width: 100%;
+    min-width: 140px
+}
+
+.budgets-input-invalid {
+    border-color: #b00020;
+    background: #fff4f5
+}
+
+.budgets-override-badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: #dbe8fb;
+    color: #164078;
+    font-size: calc(11px * var(--font-scale, 1));
+    font-weight: 600
+}
+
+.budgets-summary-dock {
+    grid-template-columns: minmax(0, 1fr)
+}
+
+.budgets-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px
+}
+
+.budgets-status {
+    margin-left: auto;
+    font-weight: 600
 }

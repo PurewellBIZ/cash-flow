@@ -97,3 +97,66 @@ test('tab focus opens the picker once without reopening on focus restoration', a
         globalThis.document = previousDocument;
     }
 });
+
+test('dynamic selectable categories update the available picker groups and options', async () => {
+    let expenseOnly = false;
+    const trigger = { addEventListener() {} };
+    const input = { value: '' };
+    const options = {
+        children: [],
+        replaceChildren() { this.children = []; },
+        append(button) { this.children.push(button); },
+    };
+    const heading = { querySelector: () => ({}) };
+    const elements = {
+        '.category-picker-options': options,
+        '.category-picker-back': {},
+        '#category-picker-title': {},
+        '.category-picker-heading': heading,
+    };
+    const picker = { querySelector: (selector) => elements[selector] };
+    const categories = [
+        { code: '01', group: '수입', name: '급여' },
+        { code: '11', group: '지출', name: '식비' },
+    ];
+    const source = await readFile(new URL('./category-picker.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source);
+    await module.link((specifier) => new SyntheticModule(
+        specifier === '../lib.js' ? ['cloneTemplate'] : ['createModal'],
+        function () {
+            if (specifier === '../lib.js') {
+                this.setExport('cloneTemplate', (_templates, name) => ({
+                    firstElementChild: name === 'category-picker'
+                        ? picker
+                        : (() => {
+                            const children = { span: {}, strong: {} };
+                            return { querySelector: (selector) => children[selector], focus() {} };
+                        })(),
+                }));
+            } else {
+                this.setExport('createModal', () => ({
+                    element: { hidden: true },
+                    dialog: {},
+                    open() { this.element.hidden = false; },
+                    close() { this.element.hidden = true; },
+                }));
+            }
+        },
+    ));
+    await module.evaluate();
+    const page = {
+        querySelector: (selector) => selector === '#category-picker-trigger' ? trigger : input,
+        append() {},
+    };
+    module.namespace.attachCategoryPicker(page, {}, {}, categories, '', () => {}, {
+        isSelectable: (category) => !expenseOnly || category.code[0] !== '0',
+    });
+
+    trigger.onclick();
+    assert.deepEqual(options.children.map((button) => button.querySelector('span').textContent), ['0', '1']);
+    expenseOnly = true;
+    trigger.onclick();
+    assert.deepEqual(options.children.map((button) => button.querySelector('span').textContent), ['1']);
+    options.children[0].onclick();
+    assert.deepEqual(options.children.map((button) => button.querySelector('span').textContent), ['11']);
+});

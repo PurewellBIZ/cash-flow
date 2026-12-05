@@ -1,6 +1,9 @@
 <template id="page">
     <div class="dashboard">
-        <p id="dashboard-date"></p>
+        <div class="dashboard-header">
+            <p id="dashboard-date"></p>
+            <p id="dashboard-weekday"></p>
+        </div>
         <section>
             <h3>자산 현황</h3>
             <p>사용 중인 통장만 포함하며 미지정·미사용 통장은 제외합니다. 통장 거래는 오늘까지, 카드 대금은 미래 할부를 포함한 전체 미결제 기준입니다.</p>
@@ -19,6 +22,12 @@
                 <div><dt>지출</dt><dd id="dashboard-expense"></dd></div>
                 <div><dt>순수지</dt><dd id="dashboard-net"></dd></div>
             </dl>
+            <p id="dashboard-budget" hidden></p>
+        </section>
+        <section>
+            <h3>이번 달 미반영 고정 거래</h3>
+            <p><strong id="dashboard-recurring-count"></strong>건 · 예상 수입 <strong id="dashboard-recurring-income"></strong>원 · 예상 지출 <strong id="dashboard-recurring-expense"></strong>원</p>
+            <button type="button" id="dashboard-recurring-open">고정 거래 반영</button>
         </section>
         <section>
             <h3>카드 결제 일정</h3>

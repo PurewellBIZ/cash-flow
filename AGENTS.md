@@ -113,10 +113,15 @@ manually, and trust the new public certificate. The MSIX does not include
   and backup-failure dialog.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
+- `src\api\recurring.rs`: recurring rule management, month eligibility, and
+  transactional application or skipping.
 - `web\index.html`: the minimal HTML shell loaded by WebView2.
 - `web\app.js`: screen dispatcher and native-menu navigation bridge.
 - `web\pages\dashboard.js`: startup dashboard for today's active-account
-  balances, current settlement totals, and unpaid card payments.
+  balances, current settlement totals, unpaid card payments, and pending
+  recurring transactions.
+- `web\pages\recurring.js` and `recurring.html`: recurring rule management
+  and month-by-month transaction application.
 - `web\lib.js`: shared client API, state, rendering, formatting, and escaping
   helpers.
 - `web\pages\ledger.js`: ledger listing, editing, and deletion.
@@ -215,10 +220,14 @@ database are not encrypted; this is a simple screen lock, not data encryption.
 
 The canonical schema is in `schema.sql`. `open_db()` creates the parent
 directory, enables foreign keys and a busy timeout, then applies the schema
-to a new database. The application is not officially released: change the
-SQLite schema freely without adding migrations for existing databases.
-Increment `PRAGMA user_version` in `schema.sql` when the database schema
-changes. Creating or dropping indexes alone does not change the version.
+to a new database. Keep database version migration logic in a separate source
+file. Migrations update existing databases one version at a time in order,
+for example `migrate_to_2` for 1 -> 2 and `migrate_to_3` for 2 -> 3.
+Obtain user approval before increasing the schema version, including
+`PRAGMA user_version` in `schema.sql`. Increase it by exactly one per release,
+not automatically for every schema change; group changes for the same release
+in the corresponding migration. Creating or dropping indexes alone does not
+change the version.
 Keep `Schema.md` in sync whenever `schema.sql` or the effective SQLite schema
 initialization in `src\storage.rs` changes. Update its table/column details,
 constraints, indexes, defaults, and Korean purpose descriptions in the same
@@ -541,7 +550,7 @@ independent of these platform integrations where possible.
   Tao's event-loop proxy and retain the existing command behavior, unlock gate,
   exit confirmation, backup, and error reporting.
 - Use `파일`, `자산관리`, `결산`, and `설정` as submenus on all platforms.
-  `자산관리` contains `대시보드`, a separator, `가계부`, `통장`, `카드`,
+  `자산관리` contains `요약`, a separator, `가계부`, `통장`, `카드`,
   another separator, and `검색`;
   `결산` contains `월결산` and `연결산`. macOS also has an application
   submenu for about and exit.

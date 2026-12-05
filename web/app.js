@@ -1,10 +1,12 @@
 import { api, beginNavigation, cloneTemplate, isCurrent, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showAlert, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { dashboard } from './pages/dashboard.js';
+import { recurring } from './pages/recurring.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
 import { paymentMethodManager } from './components/payment-method-manager.js';
 import { monthlyReport, annualReport } from './pages/reports.js';
+import { budgets } from './pages/budgets.js';
 import { settings } from './pages/settings.js';
 import { backups } from './pages/backups.js';
 import { categories } from './pages/categories.js';
@@ -38,6 +40,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
             }
         }
         if (page === 'dashboard') return await show(page, () => dashboard(version));
+        if (page === 'recurring') return await show(null, () => recurring(version));
         if (page === 'ledger') return await show(page, () => ledger(version, null, focus));
         if (page === 'search') return await show(null, () => search(version));
         if (page === 'accounts') return await show(page, () => accounts(version, selectedId, focus));
@@ -45,8 +48,9 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
         if (page === 'card-payment') return await show('cards', () => cardPayment(version, selectedId, selectedMonth, paymentPreview, paymentIds));
         if (page === 'accounts-manage') return await show('accounts', () => paymentMethodManager(version, 'accounts', selectedId));
         if (page === 'cards-manage') return await show('cards', () => paymentMethodManager(version, 'cards', selectedId));
-        if (page === 'report') return await show(null, () => monthlyReport(version));
+        if (page === 'report') return await show(null, () => monthlyReport(version, selectedMonth));
         if (page === 'year') return await show(null, () => annualReport(version));
+        if (page === 'budgets') return await show(null, () => budgets(version, selectedMonth));
         if (page === 'settings') return await show(null, () => settings(version));
         if (page === 'backups') return await show(null, () => backups(version));
         if (page === 'categories') return await show(null, () => categories(version));
@@ -131,7 +135,8 @@ export function saveActiveInput(shortcut = false) {
 
     const form = active.form;
     if (form) {
-        const saveButton = form.querySelector('.go, .group-submit');
+        const saveButton = form.querySelector('.go, .group-submit')
+            || (form.id ? document.querySelector(`[form="${form.id}"].go`) : null);
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {
             shortcutSubmit(saveButton, shortcut, () => form.requestSubmit(saveButton));
             return;
@@ -140,6 +145,13 @@ export function saveActiveInput(shortcut = false) {
             form.requestSubmit();
             return;
         }
+    }
+
+    const budgetsButton = active.closest?.('.budgets-page')?.querySelector('.budgets-save');
+    if (budgetsButton && !budgetsButton.disabled && budgetsButton.getClientRects().length) {
+        const budgetsForm = document.querySelector('#budgets-form');
+        shortcutSubmit(budgetsButton, shortcut, () => budgetsForm?.requestSubmit(budgetsButton));
+        return;
     }
 
     const paymentMethodForm = active.closest('.payment-method-page')?.querySelector('form');
@@ -161,6 +173,12 @@ export function saveActiveInput(shortcut = false) {
     }
 
     if (active === document.body) {
+        const budgetsSave = document.querySelector('.budgets-save');
+        const budgetsForm = document.querySelector('#budgets-form');
+        if (budgetsForm && budgetsSave && !budgetsSave.disabled && budgetsSave.getClientRects().length) {
+            shortcutSubmit(budgetsSave, shortcut, () => budgetsForm.requestSubmit(budgetsSave));
+            return;
+        }
         const entryForm = document.querySelector('#ledger-form, #account-entry-form, #card-charge-form');
         const saveButton = entryForm?.querySelector('.go');
         if (saveButton && !saveButton.disabled && saveButton.getClientRects().length) {

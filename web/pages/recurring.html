@@ -1,0 +1,150 @@
+<template id="page">
+    <div class="recurring-page">
+        <section class="recurring-applications">
+            <div class="tools recurring-month-tools">
+                <h3>고정 거래 반영</h3>
+                <button type="button" class="recurring-prev">이전 달</button>
+                <label>월 <input class="recurring-month" type="month" min="1000-01" max="9999-12" required></label>
+                <button type="button" class="recurring-next">다음 달</button>
+                <button type="button" class="recurring-query">조회</button>
+            </div>
+            <p class="recurring-error search-error" role="alert" hidden></p>
+            <div class="recurring-application-grid">
+                <table class="recurring-application-table">
+                    <thead><tr>
+                        <th>선택</th><th>예정일</th><th>대상</th><th>구분</th><th>품목</th>
+                        <th>계정과목</th><th>금액</th><th>메모</th><th>상태</th>
+                    </tr></thead>
+                    <tbody></tbody>
+                </table>
+                <p class="recurring-application-empty" hidden>이번 달 반영할 고정 거래가 없습니다.</p>
+            </div>
+            <div class="bar recurring-application-summary">
+                <span class="recurring-selected-count">선택 0건</span>
+                <span class="recurring-income">예상 수입 0원</span>
+                <span class="recurring-expense">예상 지출 0원</span>
+                <button type="button" class="recurring-skip">이번 달 건너뛰기</button>
+                <button type="button" class="recurring-apply">선택 항목 일괄 반영</button>
+            </div>
+        </section>
+        <section class="recurring-management">
+            <div class="wrap transaction-wrap">
+                <section>
+                    <div class="tools recurring-filters">
+                        <h3>규칙 관리</h3>
+                        <label>대상
+                            <select class="recurring-target-filter">
+                                <option value="">전체</option><option value="ledger">가계부</option>
+                                <option value="account">통장</option><option value="card">카드</option>
+                            </select>
+                        </label>
+                        <label>활성
+                            <select class="recurring-active-filter">
+                                <option value="">전체</option><option value="true">사용중</option>
+                                <option value="false">중지</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="grid recurring-rules-grid">
+                        <table class="recurring-rules-table">
+                            <thead><tr>
+                                <th>활성</th><th>주기</th><th>실행일</th><th>대상</th><th>품목</th>
+                                <th>계정과목</th><th>금액</th><th>최근 반영</th><th>관리</th>
+                            </tr></thead>
+                            <tbody></tbody>
+                        </table>
+                        <p class="recurring-rules-empty" hidden>등록된 고정 거래 규칙이 없습니다.</p>
+                    </div>
+                </section>
+                <aside>
+                    <form class="box recurring-form">
+                        <h3 class="recurring-form-title">새 고정 거래</h3>
+                        <label>품목<div id="item-autocomplete"></div></label>
+                        <label>주기
+                            <select name="frequency" required>
+                                <option value="weekly">매주</option><option value="biweekly">격주</option>
+                                <option value="monthly">매월</option><option value="bimonthly">격월</option>
+                                <option value="quarterly">분기</option><option value="yearly">매년</option>
+                            </select>
+                        </label>
+                        <label class="recurring-type-field">실행 기준
+                            <select name="execution_type" required>
+                                <option value="day">특정 일자</option><option value="weekday">주차 + 요일</option>
+                            </select>
+                        </label>
+                        <label class="recurring-day-field">실행일
+                            <select name="execution_day"></select>
+                        </label>
+                        <div class="recurring-weekday-fields" hidden>
+                            <label class="recurring-week-ordinal-field">주차
+                                <select name="execution_week">
+                                    <option value="1">첫 번째</option><option value="2">두 번째</option>
+                                    <option value="3">세 번째</option><option value="4">네 번째</option>
+                                    <option value="5">마지막</option>
+                                </select>
+                            </label>
+                            <label>요일
+                                <select name="execution_weekday">
+                                    <option value="1">월요일</option><option value="2">화요일</option>
+                                    <option value="3">수요일</option><option value="4">목요일</option>
+                                    <option value="5">금요일</option><option value="6">토요일</option>
+                                    <option value="7">일요일</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label class="recurring-anchor-date-field" hidden>
+                            격주 기준일<input name="anchor_date" type="date">
+                        </label>
+                        <label>대상
+                            <select name="target_type" required>
+                                <option value="ledger">가계부</option><option value="account">통장</option>
+                                <option value="card">카드</option>
+                            </select>
+                        </label>
+                        <label class="recurring-target-id-label">통장
+                            <select name="target_id"></select>
+                        </label>
+                        <label class="recurring-sync-ledger"><input name="sync_ledger" type="checkbox"> 가계부에도 함께 기록</label>
+                        <label>시작월<input name="anchor_month" type="month" min="1000-01" max="9999-12" required></label>
+                        <small>시작월은 월 단위 반복 주기의 기준이며, 격주는 기준일에서 14일 간격으로 계산합니다.</small>
+                        <label>종료월(선택)<input name="end_month" type="month" min="1000-01" max="9999-12"></label>
+                        <label>계정과목
+                            <input type="hidden" name="category_code">
+                            <button type="button" class="category-picker-trigger" id="category-picker-trigger">분류 선택</button>
+                        </label>
+                        <div id="amount-input"></div>
+                        <label>메모<textarea name="memo" rows="2"></textarea></label>
+                        <label class="recurring-active"><input name="active" type="checkbox" checked> 사용중</label>
+                        <p class="search-error recurring-form-error" role="alert" hidden></p>
+                        <button class="go" type="submit">저장하기</button>
+                        <button type="button" class="recurring-cancel" hidden>새 규칙</button>
+                        <button type="button" class="recurring-delete" hidden>삭제</button>
+                    </form>
+                </aside>
+            </div>
+        </section>
+    </div>
+</template>
+<template id="application-row">
+    <tr>
+        <td><input class="recurring-select" type="checkbox" aria-label="고정 거래 선택"></td>
+        <td><input class="recurring-date" type="date" required></td>
+        <td class="recurring-target"></td>
+        <td class="recurring-kind"></td>
+        <td class="recurring-title"></td>
+        <td class="recurring-category"></td>
+        <td><input class="recurring-amount n" type="text" inputmode="numeric" autocomplete="off"></td>
+        <td><input class="recurring-memo" type="text" maxlength="5000"></td>
+        <td class="recurring-status"></td>
+    </tr>
+</template>
+<template id="rule-row">
+    <tr>
+        <td class="recurring-rule-active"></td><td class="recurring-rule-frequency"></td>
+        <td class="recurring-rule-day"></td><td class="recurring-rule-target"></td>
+        <td class="recurring-rule-title"></td><td class="recurring-rule-category"></td>
+        <td class="recurring-rule-amount n"></td><td class="recurring-rule-latest"></td>
+        <td><button type="button" class="recurring-edit">수정</button>
+            <button type="button" class="recurring-remove">삭제</button></td>
+    </tr>
+</template>

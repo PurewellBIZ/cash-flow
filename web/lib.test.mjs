@@ -3,6 +3,33 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+test('summary shortcut keeps the dashboard navigation target', async () => {
+    const app = { replaceChildren(...children) { this.children = children; } };
+    const document = {
+        createElement: () => ({
+            classList: { add() {} },
+            children: [],
+            setAttribute() {},
+            append(child) { this.children.push(child); },
+        }),
+        querySelector: () => app,
+    };
+    const visited = [];
+    const context = createContext({ document, window: { go: (page) => visited.push(page) } });
+    const source = await readFile(new URL('./lib.js', import.meta.url), 'utf8');
+    const module = new SourceTextModule(source, { context });
+    await module.link(() => new SyntheticModule(['openCalculator'], function () {
+        this.setExport('openCalculator', () => {});
+    }, { context }));
+    await module.evaluate();
+    const version = module.namespace.beginNavigation();
+    module.namespace.shell('가계부', {}, version, true);
+    const shortcut = app.children[0].children[0].children[0];
+    assert.equal(shortcut.textContent, '요약');
+    shortcut.onclick();
+    assert.deepEqual(visited, ['dashboard']);
+});
+
 test('platform shortcuts and stored font fallback follow the actual OS', async () => {
     const document = { documentElement: { dataset: { platform: 'windows' } }, body: { style: {} } };
     const context = createContext({ document });

@@ -55,6 +55,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/dashboard.js"),
         ),
+        "pages/recurring.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/recurring.js"),
+        ),
         "pages/simple.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/simple.js"),
@@ -70,6 +74,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "pages/reports.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/reports.js"),
+        ),
+        "pages/budgets.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/budgets.js"),
         ),
         "pages/settings.js" => (
             "text/javascript; charset=utf-8",
@@ -139,6 +147,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/html; charset=utf-8",
             include_str!("../../web/pages/dashboard.html"),
         ),
+        "pages/recurring.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/recurring.html"),
+        ),
         "pages/simple.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/pages/simple.html"),
@@ -158,6 +170,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "pages/annual.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/pages/annual.html"),
+        ),
+        "pages/budgets.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/budgets.html"),
         ),
         "pages/search.html" => (
             "text/html; charset=utf-8",
@@ -227,6 +243,35 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn recurring_page_assets_are_embedded() {
+        for (path, expected) in [
+            (
+                "pages/recurring.html",
+                include_str!("../../web/pages/recurring.html"),
+            ),
+            (
+                "pages/recurring.js",
+                include_str!("../../web/pages/recurring.js"),
+            ),
+            (
+                "pages/budgets.html",
+                include_str!("../../web/pages/budgets.html"),
+            ),
+            (
+                "pages/budgets.js",
+                include_str!("../../web/pages/budgets.js"),
+            ),
+        ] {
+            let response = assets(Path(path.into())).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(std::str::from_utf8(&body).unwrap(), expected);
+        }
+    }
 
     #[tokio::test]
     async fn index_identifies_the_compiled_platform() {

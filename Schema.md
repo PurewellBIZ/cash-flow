@@ -174,6 +174,69 @@
 
 인덱스: `card_charges_card_date(card_id, used_date)`.
 
+## `recurring_rules` — 고정 거래 규칙
+
+주간·격주 및 월간 이상 반복 거래의 조건과 대상, 계정과목을 저장한다. `anchor_month`는 반복 주기의 기준이자 시작월이며, 종료월은 선택 사항이다. 일자 방식의 실행일이 해당 월의 말일보다 크면 말일로 보정한다. 요일 방식은 주차(1~4번째 또는 5=마지막)와 요일을 사용한다. 격주는 `anchor_date`에서 14일 간격으로 실행일을 계산한다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 규칙 식별자 |
+| `frequency` | TEXT | NOT NULL, 매주·격주·매월·격월·분기·매년 CHECK | 반복 주기 |
+| `anchor_month` | TEXT | NOT NULL | 기준·시작월 (`YYYY-MM`) |
+| `execution_type` | TEXT | NOT NULL, `day` 또는 `weekday` CHECK | 실행 기준 유형 |
+| `execution_day` | INTEGER | NULL 허용, 1~31 CHECK | 일자 방식 실행일; 월말보다 크면 말일 |
+| `execution_week` | INTEGER | NULL 허용, 1~5 CHECK | 요일 방식 주차 (1~4번째, 5=마지막) |
+| `execution_weekday` | INTEGER | NULL 허용, 1~7 CHECK | 요일 (월=1, 일=7) |
+| `anchor_date` | TEXT | NULL 허용 | 격주 기준일 (`YYYY-MM-DD`); 14일 간격 계산 기준 |
+| `target_type` | TEXT | NOT NULL, 가계부·통장·카드 CHECK | 거래 생성 대상 |
+| `target_id` | INTEGER | NULL 허용 | 통장 또는 카드 식별자 |
+| `sync_ledger` | INTEGER | NOT NULL, 기본값 `0`, 0/1 CHECK | 통장 거래를 가계부에도 생성할지 여부 |
+| `title` | TEXT | NOT NULL | 품목 |
+| `amount` | INTEGER | NOT NULL, 0 이상 CHECK | 반복 금액 |
+| `category_code` | TEXT | NOT NULL | 계정과목 코드 |
+| `end_month` | TEXT | NULL 허용 | 선택 종료월 (`YYYY-MM`) |
+| `memo` | TEXT | NULL 허용 | 메모 |
+| `active` | INTEGER | NOT NULL, 기본값 `1`, 0/1 CHECK | 활성 여부 |
+| `sort_order` | INTEGER | NOT NULL, 기본값 `0` | 목록 표시 순서 |
+
+인덱스: `recurring_rules_order(sort_order, id)`. 계정과목과 통장·카드 참조는 삭제 후에도 규칙을 보존하고, 적용 화면에서 경고한다.
+
+## `recurring_runs` — 고정 거래 회차별 처리 이력
+
+규칙별 예정 실행일의 반영 또는 건너뛰기 상태를 보존해 같은 회차를 중복 처리하지 않도록 한다. 이력 있는 규칙은 삭제할 수 없으며 비활성화할 수 있다. 반영된 거래를 나중에 수정·삭제해도 이력은 유지한다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 처리 이력 식별자 |
+| `rule_id` | INTEGER | NOT NULL, 규칙 참조, 삭제 제한 | 반복 규칙 식별자 |
+| `occurrence_date` | TEXT | NOT NULL, `rule_id`와 UNIQUE | 원본 예정 실행일 (`YYYY-MM-DD`) |
+| `status` | TEXT | NOT NULL, `applied` 또는 `skipped` CHECK | 처리 상태 |
+| `recorded_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 처리 기록 시각 |
+| `applied_at` | TEXT | NULL 허용 | 거래 반영 시각 |
+| `applied_date` | TEXT | NULL 허용 | 실제 생성 거래일 |
+| `applied_amount` | INTEGER | NULL 허용 | 실제 반영 금액 |
+| `applied_memo` | TEXT | NULL 허용 | 실제 반영 메모 |
+| `ledger_id` | INTEGER | NULL 허용 | 생성된 가계부 행 식별자 |
+| `account_entry_id` | INTEGER | NULL 허용 | 생성된 통장 행 식별자 |
+| `card_charge_id` | INTEGER | NULL 허용 | 생성된 카드 행 식별자 |
+
+인덱스: `recurring_runs_period(occurrence_date, status)`.
+
+## `category_budgets` — 계정과목별 월 예산
+
+지출 계정과목(`categories.code`)별 기본 월 예산과 특정 월(`YYYY-MM`) 예외 예산을 저장한다. `month`가 빈 문자열(`''`)이면 모든 달에 적용되는 기본 예산이고, `YYYY-MM`이면 해당 결산 월에만 기본 예산을 덮어쓰는 월별 예산이다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 예산 식별자 |
+| `category_code` | TEXT | NOT NULL, `month`와 UNIQUE | 계정과목 코드 |
+| `month` | TEXT | NOT NULL, 기본값 `''`, `category_code`와 UNIQUE | 적용 월 (`''`=기본 예산, `YYYY-MM`=월별 예외) |
+| `amount` | INTEGER | NOT NULL, 0 이상 CHECK | 예산 금액 |
+| `memo` | TEXT | NULL 허용 | 비고 |
+| `updated_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 마지막 갱신 시각 |
+
+인덱스: `category_budgets_month(month, category_code)`.
+
 ## `settings` — 애플리케이션 설정
 
 애플리케이션 설정을 키와 값으로 저장한다.
@@ -184,8 +247,14 @@
 | `setting_value` | TEXT | NOT NULL | 설정값 |
 | `updated_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 마지막 갱신 시각 |
 
-초기 설정: `settle_day`(결산일, `25`), `start_page`(첫화면, `dashboard`), `last_page`(최근 사용한 페이지, `dashboard`; 대시보드·가계부·통장·카드 중 하나를 정상 종료 시 저장), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `system`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). `start_page`는 `dashboard`, `ledger`, `accounts`, `cards`, `recent` 중 하나이며, `recent`는 마지막 정상 종료 시 대시보드·가계부·통장·카드 중 마지막 사용 화면을 다시 연다. `calculator_mode`는 `system` 또는 `component`이며, 기존 `windows`를 포함한 다른 값은 저장값을 변경하지 않고 `system`으로 처리한다. `font_family`에는 Windows 글꼴 이름 또는 `system-ui`를 저장할 수 있다. 개발 중인 macOS/Linux에서는 저장된 Windows 글꼴을 변경하지 않고 시스템 글꼴을 사용한다. 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
+초기 설정: `settle_day`(결산일, `25`), `start_page`(첫화면, `dashboard`), `last_page`(최근 사용한 페이지, `dashboard`; 요약·가계부·통장·카드 중 하나를 정상 종료 시 저장), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `system`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). `start_page`는 `dashboard`, `ledger`, `accounts`, `cards`, `recent` 중 하나이며, `recent`는 마지막 정상 종료 시 요약·가계부·통장·카드 중 마지막 사용 화면을 다시 연다. `calculator_mode`는 `system` 또는 `component`이며, 기존 `windows`를 포함한 다른 값은 저장값을 변경하지 않고 `system`으로 처리한다. `font_family`에는 Windows 글꼴 이름 또는 `system-ui`를 저장할 수 있다. 개발 중인 macOS/Linux에서는 저장된 Windows 글꼴을 변경하지 않고 시스템 글꼴을 사용한다. 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
 
 ## 스키마 버전
 
-`schema.sql`은 `PRAGMA user_version`을 `1`로 설정한다. 기존 데이터베이스 초기화 시 `src/storage.rs`가 `accounts`와 `cards`에 `sort_order`, `ledger`와 `account_entries`에 `transaction_date`가 없으면 해당 컬럼을 추가한다. 기존 거래의 실제 거래일은 추정하지 않고 NULL로 둔다.
+`schema.sql`은 `PRAGMA user_version`을 `2`로 설정한다.
+
+`src/migrations.rs` 에 데이터베이스 버전별 마이그레이션 로직을 구현한다.
+
+### 버전 2
+
+`ledger`와 `account_entries`에 `transaction_date`가 없으면 추가하고 고정 거래 규칙과 회차별 처리 이력을 생성한다. 기존 거래의 실제 거래일은 추정하지 않고 NULL로 둔다. 버전 갱신과 스키마 초기화는 하나의 트랜잭션으로 처리하며, 현재 버전보다 높은 데이터베이스는 변경하지 않고 오류를 반환한다. 기존 데이터베이스 초기화 시 `src/storage.rs`는 `account_entries`의 `category_code`와 `accounts`, `cards`의 `sort_order`가 없으면 추가한다.

@@ -218,30 +218,15 @@ pub(super) async fn report(
     State(state): State<AppState>,
     Query(query): Query<MonthQuery>,
 ) -> Response {
-    if !matches!(query.month.get(0..4), Some(year) if year.parse::<i32>().ok().filter(|year| *year >= 1000).is_some())
-        || query.month.get(4..5) != Some("-")
-        || !matches!(query.month.get(5..7), Some(month) if month.parse::<u32>().ok().filter(|month| (1..=12).contains(month)).is_some())
-    {
-        return error("month=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
-    }
-
-    let (year, month) = query.month.split_once('-').unwrap();
-    let year = year.parse::<i32>().unwrap();
-    let month = month.parse::<u32>().unwrap();
+    let (year, month) = match parse_month(&query.month) {
+        Ok(parts) => parts,
+        Err(response) => return response,
+    };
     let db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let settle_day = db
-        .query_row(
-            "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .filter(|day| (1..=28).contains(day))
-        .unwrap_or(25);
+    let settle_day = read_settle_day(&db);
     let current = match period(year, month, settle_day) {
         Ok(period) => period,
         Err(response) => return response,
@@ -301,6 +286,10 @@ pub(super) async fn report(
         Ok(value) => value,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
+    let budgets = match super::budgets::load_effective_budgets(&db, &query.month) {
+        Ok(value) => value,
+        Err(e) => return error(e, StatusCode::INTERNAL_SERVER_ERROR),
+    };
     let balance_before = |date: &str| {
         db.query_row(
             "SELECT COALESCE(SUM(income-expense),0) FROM ledger WHERE date<?",
@@ -310,26 +299,116 @@ pub(super) async fn report(
     };
     let previous_balance = balance_before(&previous.start).unwrap_or_default();
     let current_balance = balance_before(&current.start).unwrap_or_default();
+    let mut total_budget: Option<i64> = None;
+    let mut budgeted_expense: i64 = 0;
+    let mut total_expense: i64 = 0;
     for (group_code, group_name) in group_rows {
-        let mut rows = categories.iter()
+        let mut rows = Vec::new();
+        for (code, name) in categories
+            .iter()
             .filter(|(code, _)| code.starts_with(&group_code))
-            .map(|(code, name)| {
-                let previous_value = previous_sums.get(code).map(|values| if code.starts_with('0') { values.0 } else { values.1 }).unwrap_or_default();
-                let current_value = current_sums.get(code).map(|values| if code.starts_with('0') { values.0 } else { values.1 }).unwrap_or_default();
-                json!({"name": name, "prev": previous_value.to_string(), "cur": current_value.to_string()})
-            }).collect::<Vec<_>>();
+        {
+            let is_income = code.starts_with('0');
+            let previous_value = previous_sums
+                .get(code)
+                .map(|values| if is_income { values.0 } else { values.1 })
+                .unwrap_or_default();
+            let current_value = current_sums
+                .get(code)
+                .map(|values| if is_income { values.0 } else { values.1 })
+                .unwrap_or_default();
+            let budget_value = if is_income {
+                None
+            } else {
+                budgets.get(code).map(|b| b.amount)
+            };
+            if !is_income {
+                total_expense = match total_expense.checked_add(current_value) {
+                    Some(v) => v,
+                    None => {
+                        return error(
+                            "지출 합계가 정수 범위를 벗어났습니다.",
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                        )
+                    }
+                };
+                if let Some(budget_amount) = budget_value {
+                    total_budget =
+                        match super::budgets::checked_add_opt(total_budget, Some(budget_amount)) {
+                            Ok(v) => v,
+                            Err(e) => return error(e, StatusCode::INTERNAL_SERVER_ERROR),
+                        };
+                    budgeted_expense = match budgeted_expense.checked_add(current_value) {
+                        Some(v) => v,
+                        None => {
+                            return error(
+                                "예산 항목 지출 합계가 정수 범위를 벗어났습니다.",
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                            )
+                        }
+                    };
+                }
+            }
+            rows.push(json!({
+                "code": code,
+                "name": name,
+                "prev": previous_value.to_string(),
+                "cur": current_value.to_string(),
+                "budget": budget_value.map(|v| v.to_string()),
+            }));
+        }
         if group_code == "0" {
-            rows.insert(0, json!({"name": "전월 이월금", "prev": previous_balance.to_string(), "cur": current_balance.to_string()}));
+            rows.insert(
+                0,
+                json!({
+                    "code": null,
+                    "name": "전월 이월금",
+                    "prev": previous_balance.to_string(),
+                    "cur": current_balance.to_string(),
+                    "budget": null,
+                }),
+            );
         }
         if !rows.is_empty() {
             groups.push(json!({"code": group_code, "name": group_name, "rows": rows}));
         }
     }
+    let remaining = match total_budget {
+        Some(budget) => match budget.checked_sub(budgeted_expense) {
+            Some(v) => Some(v),
+            None => {
+                return error(
+                    "잔여 예산이 정수 범위를 벗어났습니다.",
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )
+            }
+        },
+        None => None,
+    };
+    let overall_remaining = match total_budget {
+        Some(budget) => match budget.checked_sub(total_expense) {
+            Some(v) => Some(v),
+            None => {
+                return error(
+                    "잔여 예산이 정수 범위를 벗어났습니다.",
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )
+            }
+        },
+        None => None,
+    };
     Json(json!({
         "month": query.month,
         "prev": {"start": previous.start, "last": previous.last, "end": previous.end},
         "cur": {"start": current.start, "last": current.last, "end": current.end},
         "groups": groups,
+        "budget_summary": {
+            "total_budget": total_budget.map(|v| v.to_string()),
+            "budgeted_expense": budgeted_expense.to_string(),
+            "total_expense": total_expense.to_string(),
+            "remaining": remaining.map(|v| v.to_string()),
+            "overall_remaining": overall_remaining.map(|v| v.to_string()),
+        },
     }))
     .into_response()
 }
@@ -338,29 +417,15 @@ pub(super) async fn chart(
     State(state): State<AppState>,
     Query(query): Query<MonthQuery>,
 ) -> Response {
-    if !matches!(query.month.get(0..4), Some(year) if year.parse::<i32>().ok().filter(|year| *year >= 1000).is_some())
-        || query.month.get(4..5) != Some("-")
-        || !matches!(query.month.get(5..7), Some(month) if month.parse::<u32>().ok().filter(|month| (1..=12).contains(month)).is_some())
-    {
-        return error("month=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
-    }
-    let (year, month) = query.month.split_once('-').unwrap();
-    let year = year.parse::<i32>().unwrap();
-    let month = month.parse::<u32>().unwrap();
+    let (year, month) = match parse_month(&query.month) {
+        Ok(parts) => parts,
+        Err(response) => return response,
+    };
     let db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let settle_day = db
-        .query_row(
-            "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .filter(|day| (1..=28).contains(day))
-        .unwrap_or(25);
+    let settle_day = read_settle_day(&db);
     let current = match period(year, month, settle_day) {
         Ok(period) => period,
         Err(response) => return response,
@@ -418,13 +483,25 @@ pub(super) async fn chart(
         Ok(value) => value,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
+    let budgets = match super::budgets::load_effective_budgets(&db, &query.month) {
+        Ok(value) => value,
+        Err(e) => return error(e, StatusCode::INTERNAL_SERVER_ERROR),
+    };
     let build = |income: bool| {
         groups.iter().filter_map(|(group_code, group_name)| {
             let rows = categories.iter().filter(|(code, _)| code.starts_with(group_code) && code.starts_with('0') == income)
                 .map(|(code, name)| {
                     let previous_value = previous_sums.get(code).map(|values| if income { values.0 } else { values.1 }).unwrap_or_default();
                     let current_value = current_sums.get(code).map(|values| if income { values.0 } else { values.1 }).unwrap_or_default();
-                    json!({"name": name, "values": [previous_value.to_string(), current_value.to_string()]})
+                    if income {
+                        json!({"name": name, "values": [previous_value.to_string(), current_value.to_string()]})
+                    } else {
+                        json!({
+                            "name": name,
+                            "values": [previous_value.to_string(), current_value.to_string()],
+                            "budget": budgets.get(code).map(|b| b.amount.to_string()),
+                        })
+                    }
                 }).collect::<Vec<_>>();
             (!rows.is_empty()).then(|| json!({"code": group_code, "name": group_name, "rows": rows}))
         }).collect::<Vec<_>>()
@@ -437,13 +514,40 @@ pub(super) async fn chart(
     })).into_response()
 }
 
-struct ReportPeriod {
-    start: String,
-    end: String,
-    last: String,
+pub(super) fn read_settle_day(db: &rusqlite::Connection) -> u32 {
+    db.query_row(
+        "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
+        [],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|value| value.parse::<u32>().ok())
+    .filter(|day| (1..=28).contains(day))
+    .unwrap_or(25)
 }
 
-fn period(year: i32, month: u32, day: u32) -> Result<ReportPeriod, Response> {
+pub(super) fn parse_month(value: &str) -> Result<(i32, u32), Response> {
+    if !matches!(value.get(0..4), Some(year) if year.parse::<i32>().ok().filter(|year| *year >= 1000).is_some())
+        || value.get(4..5) != Some("-")
+        || !matches!(value.get(5..7), Some(month) if month.parse::<u32>().ok().filter(|month| (1..=12).contains(month)).is_some())
+        || value.len() != 7
+    {
+        return Err(error(
+            "month=YYYY-MM이 필요합니다.",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+    let (year, month) = value.split_once('-').unwrap();
+    Ok((year.parse::<i32>().unwrap(), month.parse::<u32>().unwrap()))
+}
+
+pub(super) struct ReportPeriod {
+    pub(super) start: String,
+    pub(super) end: String,
+    pub(super) last: String,
+}
+
+pub(super) fn period(year: i32, month: u32, day: u32) -> Result<ReportPeriod, Response> {
     let date = NaiveDate::from_ymd_opt(year, month, day)
         .ok_or_else(|| error("결산기간을 계산할 수 없습니다.", StatusCode::BAD_REQUEST))?;
     let end = date
@@ -455,4 +559,71 @@ fn period(year: i32, month: u32, day: u32) -> Result<ReportPeriod, Response> {
         end: end.format("%Y-%m-%d").to_string(),
         last: last.format("%Y-%m-%d").to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use rusqlite::Connection;
+
+    #[tokio::test]
+    async fn monthly_report_and_chart_include_effective_budgets() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO category_groups(code,name) VALUES('0','수입'),('1','식비');
+             INSERT INTO categories(code,name) VALUES('01','급여'),('11','외식'),('12','간식');
+             INSERT INTO ledger(date,title,income,expense,category_code) VALUES
+                ('2026-01-25','월급',1000000,0,'01'),
+                ('2026-01-26','저녁',0,180000,'11'),
+                ('2026-01-27','커피',0,20000,'12');
+             INSERT INTO category_budgets(category_code,month,amount) VALUES
+                ('11','',150000),
+                ('11','2026-01',200000);",
+        )
+        .unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(std::sync::Mutex::new(db)),
+            unlocked: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        };
+
+        let rep = report(
+            State(state.clone()),
+            Query(MonthQuery {
+                month: "2026-01".into(),
+            }),
+        )
+        .await;
+        assert_eq!(rep.status(), StatusCode::OK);
+        let rep_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(rep.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(rep_json["groups"][0]["rows"][0]["budget"], json!(null));
+        assert_eq!(rep_json["groups"][1]["rows"][0]["budget"], "200000");
+        assert_eq!(rep_json["groups"][1]["rows"][1]["budget"], json!(null));
+        assert_eq!(rep_json["budget_summary"]["total_budget"], "200000");
+        assert_eq!(rep_json["budget_summary"]["budgeted_expense"], "180000");
+        assert_eq!(rep_json["budget_summary"]["total_expense"], "200000");
+        assert_eq!(rep_json["budget_summary"]["remaining"], "20000");
+        assert_eq!(rep_json["budget_summary"]["overall_remaining"], "0");
+
+        let ch = chart(
+            State(state),
+            Query(MonthQuery {
+                month: "2026-01".into(),
+            }),
+        )
+        .await;
+        assert_eq!(ch.status(), StatusCode::OK);
+        let ch_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(ch.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(
+            ch_json["expense"]["groups"][0]["rows"][0]["budget"],
+            "200000"
+        );
+        assert_eq!(
+            ch_json["expense"]["groups"][0]["rows"][1]["budget"],
+            json!(null)
+        );
+    }
 }

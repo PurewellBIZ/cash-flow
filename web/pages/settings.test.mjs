@@ -21,7 +21,7 @@ test('backup retention and folder buttons exist only in backup management', asyn
     assert.match(backups, /<button type="button" id="open-backup-path">백업 경로 열기<\/button>/);
     assert.doesNotMatch(backups, /id="(?:data-path|backup-path)"/);
     assert.ok(html.indexOf('id="settle-day"') < html.indexOf('id="start-page"'));
-    assert.match(html, /id="start-page"><option value="dashboard">대시보드 \(기본값\)<\/option><option value="ledger">가계부<\/option><option value="accounts">통장<\/option><option value="cards">카드<\/option><option value="recent">최근 사용한 페이지 \(종료할 때 저장\)<\/option>/);
+    assert.match(html, /id="start-page"><option value="dashboard">요약 \(기본값\)<\/option><option value="ledger">가계부<\/option><option value="accounts">통장<\/option><option value="cards">카드<\/option><option value="recent">최근 사용한 페이지 \(종료할 때 저장\)<\/option>/);
     assert.match(html, /<option value="system">시스템 계산기<\/option><option value="component">내장 계산기<\/option>/);
     assert.doesNotMatch(html, /id="save-/);
     assert.doesNotMatch(html, /id="(?:manual-backup|backup-selection|refresh-backups|validate-backup|prepare-restore|backup-validation-status|backup-validation-error)"/);

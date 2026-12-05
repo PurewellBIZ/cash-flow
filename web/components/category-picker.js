@@ -35,7 +35,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     const description = heading.querySelector('p');
     const groups = [];
     const byGroup = new Map();
-    const selectableCategories = categories.filter(isSelectable);
+    const selectableCategories = () => categories.filter(isSelectable);
     let groupCode = null;
     let activeIndex = 0;
     let optionButtons = [];
@@ -49,7 +49,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         },
     });
 
-    for (const category of selectableCategories) {
+    for (const category of categories) {
         const code = String(category.code || '');
         if (!code) continue;
         const first = code.slice(0, 1);
@@ -61,12 +61,15 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     }
 
     const selected = () => categories.find((category) => category.code === input.value);
+    const selectableGroups = () => groups.filter((group) =>
+        selectableCategories().some((category) => String(category.code).startsWith(group.code)));
     const choose = (code) => {
         if (groupCode === null) {
             groupCode = code;
             renderOptions();
             return;
         }
+        if (!selectableCategories().some((category) => category.code === code)) return;
         input.value = code;
         const category = selected();
         if (!manual) trigger.textContent = category ? `${category.code} ${category.name}` : '분류 선택';
@@ -75,8 +78,8 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     };
     const renderOptions = () => {
         const entries = groupCode === null
-            ? groups
-            : selectableCategories.filter((category) => String(category.code).startsWith(groupCode));
+            ? selectableGroups()
+            : selectableCategories().filter((category) => String(category.code).startsWith(groupCode));
         title.textContent = groupCode === null ? '첫 번째 코드 선택' : '두 번째 코드 선택';
         description.textContent = groupCode === null
             ? '분류 그룹을 선택하거나 코드 첫 글자를 입력하세요.'
@@ -129,7 +132,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         trigger.onclick = open;
         trigger.onkeydown = (event) => {
             const key = shortcutKey(event);
-            const group = key && groups.find((entry) => entry.code.toUpperCase() === key);
+            const group = key && selectableGroups().find((entry) => entry.code.toUpperCase() === key);
             if (group) {
                 event.preventDefault();
                 groupCode = group.code;
@@ -153,8 +156,8 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
             const key = shortcutKey(event);
             if (!key) return;
             const entry = groupCode === null
-                ? groups.find((item) => item.code.toUpperCase() === key)
-                : selectableCategories.find((item) => String(item.code).startsWith(groupCode) && String(item.code).slice(1).toUpperCase() === key);
+                ? selectableGroups().find((item) => item.code.toUpperCase() === key)
+                : selectableCategories().find((item) => String(item.code).startsWith(groupCode) && String(item.code).slice(1).toUpperCase() === key);
             if (entry) {
                 event.preventDefault();
                 choose(entry.code);

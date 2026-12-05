@@ -1,0 +1,73 @@
+<template id="page">
+    <div class="budgets-page">
+        <div class="tools budgets-tools">
+            <label>적용 대상
+                <select class="budgets-mode">
+                    <option value="default">기본 예산 (매월 공통)</option>
+                    <option value="month">월별 예산</option>
+                </select>
+            </label>
+            <div class="tools budgets-month-tools">
+                <button type="button" class="budgets-prev">이전 달</button>
+                <label><span class="budgets-month-label">참고 월</span> <input class="budgets-month" type="month" min="1000-01" max="9999-12" required></label>
+                <button type="button" class="budgets-query">조회</button>
+                <button type="button" class="budgets-next">다음 달</button>
+            </div>
+            <label>대분류
+                <select class="budgets-group-filter">
+                    <option value="">전체</option>
+                </select>
+            </label>
+            <div class="budgets-actions">
+                <button type="button" class="budgets-load-default" hidden>기본 예산 불러오기</button>
+                <button type="button" class="budgets-copy-prev" hidden>이전 달 복사</button>
+                <button type="button" class="budgets-clear-overrides" hidden>예외 초기화</button>
+                <button type="button" class="budgets-open-report">월결산 보기</button>
+                <button type="submit" form="budgets-form" class="go budgets-save">저장 (F12)</button>
+            </div>
+        </div>
+        <p class="budgets-reference-note"></p>
+        <p class="budgets-error search-error" role="alert" hidden></p>
+        <form id="budgets-form" class="budgets-form">
+            <div class="grid budgets-grid">
+                <table class="budgets-table">
+                    <thead>
+                        <tr>
+                            <th>대분류</th>
+                            <th>소분류</th>
+                            <th class="money-column">지난달 실지출</th>
+                            <th class="money-column">3개월 평균</th>
+                            <th class="money-column budgets-amount-heading">기본 예산</th>
+                            <th>비고</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <p class="budgets-empty search-empty" hidden>등록된 지출 계정과목이 없습니다.</p>
+            </div>
+        </form>
+        <div class="summary-dock budgets-summary-dock">
+            <div class="bar budgets-summary">
+                <span class="budgets-total-budget"></span>
+                <span class="budgets-total-prev"></span>
+                <span class="budgets-total-avg3"></span>
+                <span class="budgets-status"></span>
+            </div>
+        </div>
+    </div>
+</template>
+<template id="budget-row">
+    <tr>
+        <td class="budgets-group-cell"></td>
+        <td class="budgets-category-cell"></td>
+        <td class="budgets-prev-cell n"></td>
+        <td class="budgets-avg3-cell n"></td>
+        <td class="budgets-amount-cell">
+            <div class="budgets-amount-controls">
+                <input class="budgets-amount-input n" type="text" inputmode="numeric" autocomplete="off">
+                <button type="button" class="budgets-auto" title="3개월 평균을 천 원 단위로 올림">자동</button>
+            </div>
+        </td>
+        <td class="budgets-memo-cell"><input class="budgets-memo-input" type="text" maxlength="500"></td>
+    </tr>
+</template>

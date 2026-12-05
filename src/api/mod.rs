@@ -1,6 +1,7 @@
 mod accounts;
 mod assets;
 pub(crate) mod backups;
+mod budgets;
 mod card_schedule;
 mod cards;
 mod categories;
@@ -8,6 +9,7 @@ mod dashboard;
 mod items;
 mod ledger;
 mod name_templates;
+mod recurring;
 mod reports;
 mod search;
 mod settings;
@@ -158,6 +160,17 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/ledger/search.csv", get(search::export))
         .route("/api/cards/schedule", get(card_schedule::schedule))
         .route("/api/dashboard", get(dashboard::dashboard))
+        .route(
+            "/api/recurring",
+            get(recurring::list).post(recurring::create),
+        )
+        .route(
+            "/api/recurring/:id",
+            put(recurring::update).delete(recurring::delete),
+        )
+        .route("/api/recurring/apply", post(recurring::apply))
+        .route("/api/recurring/skip", post(recurring::skip))
+        .route("/api/budgets", get(budgets::list).put(budgets::save))
         .route("/api/categories", get(categories::categories))
         .route(
             "/api/categories/manage",

@@ -140,6 +140,82 @@ CREATE TABLE
 CREATE INDEX IF NOT EXISTS card_charges_card_date ON card_charges (card_id, used_date);
 
 CREATE TABLE
+    IF NOT EXISTS recurring_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'yearly')),
+        anchor_month TEXT NOT NULL,
+        execution_type TEXT NOT NULL CHECK (execution_type IN ('day', 'weekday')),
+        execution_day INTEGER CHECK (execution_day BETWEEN 1 AND 31),
+        execution_week INTEGER CHECK (execution_week BETWEEN 1 AND 5),
+        execution_weekday INTEGER CHECK (execution_weekday BETWEEN 1 AND 7),
+        anchor_date TEXT,
+        target_type TEXT NOT NULL CHECK (target_type IN ('ledger', 'account', 'card')),
+        target_id INTEGER,
+        sync_ledger INTEGER NOT NULL DEFAULT 0 CHECK (sync_ledger IN (0, 1)),
+        title TEXT NOT NULL,
+        amount INTEGER NOT NULL CHECK (amount >= 0),
+        category_code TEXT NOT NULL,
+        end_month TEXT,
+        memo TEXT,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        CHECK (
+            (target_type = 'ledger' AND target_id IS NULL AND sync_ledger = 0)
+            OR (target_type = 'account' AND target_id IS NOT NULL)
+            OR (target_type = 'card' AND target_id IS NOT NULL AND sync_ledger = 0)
+        ),
+        CHECK (
+            (frequency IN ('weekly', 'biweekly') AND execution_type = 'weekday'
+                AND execution_day IS NULL AND execution_week IS NULL
+                AND execution_weekday IS NOT NULL)
+            OR (frequency NOT IN ('weekly', 'biweekly') AND execution_type = 'day'
+                AND execution_day IS NOT NULL AND execution_week IS NULL
+                AND execution_weekday IS NULL AND anchor_date IS NULL)
+            OR (frequency NOT IN ('weekly', 'biweekly') AND execution_type = 'weekday'
+                AND execution_day IS NULL AND execution_week IS NOT NULL
+                AND execution_weekday IS NOT NULL AND anchor_date IS NULL)
+        ),
+        CHECK (
+            (frequency = 'biweekly' AND anchor_date IS NOT NULL)
+            OR (frequency != 'biweekly' AND anchor_date IS NULL)
+        )
+    );
+
+CREATE INDEX IF NOT EXISTS recurring_rules_order ON recurring_rules (sort_order, id);
+
+CREATE TABLE
+    IF NOT EXISTS recurring_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rule_id INTEGER NOT NULL REFERENCES recurring_rules(id) ON DELETE RESTRICT,
+        occurrence_date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('applied', 'skipped')),
+        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        applied_at TEXT,
+        applied_date TEXT,
+        applied_amount INTEGER,
+        applied_memo TEXT,
+        ledger_id INTEGER,
+        account_entry_id INTEGER,
+        card_charge_id INTEGER,
+        UNIQUE (rule_id, occurrence_date)
+    );
+
+CREATE INDEX IF NOT EXISTS recurring_runs_period ON recurring_runs (occurrence_date, status);
+
+CREATE TABLE
+    IF NOT EXISTS category_budgets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category_code TEXT NOT NULL,
+        month TEXT NOT NULL DEFAULT '',
+        amount INTEGER NOT NULL CHECK (amount >= 0),
+        memo TEXT,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (category_code, month)
+    );
+
+CREATE INDEX IF NOT EXISTS category_budgets_month ON category_budgets (month, category_code);
+
+CREATE TABLE
     IF NOT EXISTS settings (
         setting_key TEXT PRIMARY KEY NOT NULL,
         setting_value TEXT NOT NULL,
@@ -162,4 +238,4 @@ VALUES
     ('window_height', '800'),
     ('window_mode', 'normal');
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

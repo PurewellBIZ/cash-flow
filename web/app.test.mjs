@@ -5,10 +5,11 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
     './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'isCurrent', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showAlert', 'showError', 'runAction'],
-    './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/accounts.js': ['accounts'],
+    './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/recurring.js': ['recurring'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
     './pages/reports.js': ['monthlyReport', 'annualReport'],
+    './pages/budgets.js': ['budgets'],
     './pages/settings.js': ['settings'], './pages/backups.js': ['backups'], './pages/categories.js': ['categories'],
     './pages/items.js': ['items'], './pages/search.js': ['search'],
     './components/calculator.js': ['openCalculator'],
@@ -83,6 +84,39 @@ test('startup honors the selected first page and restores the recent page', asyn
         await new Promise((resolve) => setImmediate(resolve));
         assert.deepEqual(pages, [expected]);
     }
+});
+
+test('recurring navigation does not replace the last restorable page', async () => {
+    const calls = [];
+    const messages = [];
+    let version = 0;
+    const document = { activeElement: {}, addEventListener() {}, querySelector() { return {}; } };
+    const context = createContext({
+        document,
+        window: { ipc: { postMessage: (message) => messages.push(message) } },
+    });
+    const module = new SourceTextModule(
+        await readFile(new URL('./app.js', import.meta.url), 'utf8'),
+        { context },
+    );
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            const value = name === 'api' ? async (url) => url === '/api/unlock'
+                ? { locked: false } : { start_page: 'dashboard' }
+                : name === 'beginNavigation' ? () => ++version
+                    : name === 'isCurrent' ? () => true
+                        : name === 'recurring' ? () => { calls.push('recurring'); }
+                            : () => {};
+            this.setExport(name, value);
+        }
+    }, { context }));
+    await module.evaluate();
+    await new Promise((resolve) => setImmediate(resolve));
+    calls.length = 0;
+    messages.length = 0;
+    await context.window.go('recurring');
+    assert.deepEqual(calls, ['recurring']);
+    assert.deepEqual(messages, []);
 });
 
 test('accounts and card management redirect to account management when no accounts exist', async () => {
