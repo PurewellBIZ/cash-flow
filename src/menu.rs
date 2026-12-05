@@ -18,6 +18,7 @@ const MENU_YEAR_REPORT: usize = 1013;
 const MENU_SETTINGS: usize = 1014;
 const MENU_ABOUT: usize = 1016;
 const MENU_DASHBOARD: usize = 1017;
+const MENU_BACKUPS: usize = 1018;
 
 #[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -104,6 +105,7 @@ fn application_menu() -> Result<Menu, muda::Error> {
         &item(MENU_SETTINGS, "환경설정"),
         &item(MENU_CATEGORIES, "계정코드"),
         &item(MENU_ITEMS, "템플릿관리"),
+        &item(MENU_BACKUPS, "백업관리"),
         &PredefinedMenuItem::separator(),
         &item(MENU_ABOUT, "이것은"),
     ])?;
@@ -122,6 +124,7 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
         MENU_REPORT => Some("go('report')"),
         MENU_YEAR_REPORT => Some("go('year')"),
         MENU_SETTINGS => Some("go('settings')"),
+        MENU_BACKUPS => Some("go('backups')"),
         MENU_CATEGORIES => Some("go('categories')"),
         MENU_ITEMS => Some("go('items')"),
         MENU_ABOUT => Some("window.openAbout?.()"),
@@ -227,7 +230,8 @@ mod tests {
                 (3, 0, MENU_SETTINGS),
                 (3, 1, MENU_CATEGORIES),
                 (3, 2, MENU_ITEMS),
-                (3, 4, MENU_ABOUT),
+                (3, 3, MENU_BACKUPS),
+                (3, 5, MENU_ABOUT),
             ] {
                 let submenu = GetSubMenu(GetMenu(window), group);
                 let id = GetMenuItemID(submenu, index);

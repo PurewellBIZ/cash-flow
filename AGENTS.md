@@ -217,6 +217,8 @@ The canonical schema is in `schema.sql`. `open_db()` creates the parent
 directory, enables foreign keys and a busy timeout, then applies the schema
 to a new database. The application is not officially released: change the
 SQLite schema freely without adding migrations for existing databases.
+Increment `PRAGMA user_version` in `schema.sql` when the database schema
+changes. Creating or dropping indexes alone does not change the version.
 Keep `Schema.md` in sync whenever `schema.sql` or the effective SQLite schema
 initialization in `src\storage.rs` changes. Update its table/column details,
 constraints, indexes, defaults, and Korean purpose descriptions in the same
@@ -251,16 +253,14 @@ Existing document-folder backups are left unchanged. Previous MSIX package
 data may not be migrated automatically across package identities. Removing an
 MSIX can delete both its data and backups, so keep separate backups.
 
-Startup and confirmed normal exit update `cashflow-YYYYMMDD.sqlite` in the
-configured backup folder (on Windows, the executable directory's `backup`
-without INI).
-Pre-import snapshots use
-`cashflow-import-YYYYMMDD.sqlite` and are updated on repeated imports that day;
-together with older automatic backups, are retained for the configured
-`backup_retention_days` (default 15, counting today). Remove expired backups
-after a successful backup; there is no file-count limit. Do not apply retention
-to the live database, migration temporary files, or unrelated
-files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
+Startup, confirmed normal exit, and manual backups use
+`backup/YYYYMMDD_HHMM/cashflow.sqlite`. Pre-import snapshots use
+`backup/YYYYMMDD_HHMM-import/cashflow.sqlite`; a repeated backup of the same
+kind within a minute replaces that file. Both types are retained for the
+configured `backup_retention_days` (default 15, counting today). Remove expired
+backups after a successful backup; there is no file-count limit. Do not apply
+retention to restore safety snapshots, the live database, migration temporary
+files, or unrelated files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
 `gagyebu\data\cashflow.sqlite` file.
 
 For the planned macOS/Linux application, storage uses the platform's per-user

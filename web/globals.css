@@ -918,6 +918,33 @@ button.cancel-edit {
     width: auto
 }
 
+.backup-page {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    padding: 10px
+}
+
+#app:has(.backup-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh
+}
+
+.backup-page .grid {
+    flex: 1;
+    height: auto
+}
+
+.backup-summary-dock {
+    grid-template-columns: minmax(0, 1fr)
+}
+
+.backup-empty {
+    padding: 6px
+}
+
 .monthly-report {
    width: 100%;
    padding: 10px

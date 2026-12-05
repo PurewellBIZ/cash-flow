@@ -1,4 +1,5 @@
 use crate::{
+    api::backups::{stage_restore, RestorePlan, RestoreRequest},
     menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
     single_instance,
     storage::{backup_db, explorer_directory, same_file, Db, StoragePaths},
@@ -21,7 +22,10 @@ use tao::{
     dpi::PhysicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
+    platform::{
+        run_return::EventLoopExtRunReturn,
+        windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
+    },
     window::{Fullscreen, Icon, Window, WindowBuilder},
 };
 use webview2_com::{
@@ -61,6 +65,7 @@ const OPEN_DATA_DIRECTORY: usize = 2005;
 const OPEN_BACKUP_DIRECTORY: usize = 2006;
 const SAVE_SEARCH_CSV: usize = 2008;
 const SEARCH_CSV_FINISHED: usize = 2009;
+const RESTORE_BACKUP: usize = 2010;
 #[cfg(not(windows))]
 const ACTIVATE_WINDOW: usize = 2007;
 
@@ -194,8 +199,8 @@ pub(crate) fn run(
     paths: StoragePaths,
     unlocked: Arc<AtomicBool>,
     _instance: &mut single_instance::Instance,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let event_loop = EventLoopBuilder::<usize>::with_user_event().build();
+) -> Result<Option<RestorePlan>, Box<dyn std::error::Error>> {
+    let mut event_loop = EventLoopBuilder::<usize>::with_user_event().build();
     let window_settings = load_window_settings(&db)?;
     // winresource::set_icon embeds the application icon as resource 1.
     let window_icon = Icon::from_resource(1, None)?;
@@ -243,6 +248,10 @@ pub(crate) fn run(
     let csv_results = Rc::new(RefCell::new(VecDeque::<bool>::new()));
     let download_results = Rc::clone(&csv_results);
     let download_proxy = event_loop.create_proxy();
+    let restore_requests = Rc::new(RefCell::new(VecDeque::<RestoreRequest>::new()));
+    let ipc_restore_requests = Rc::clone(&restore_requests);
+    let restore_plan = Rc::new(RefCell::new(None));
+    let event_restore_plan = Rc::clone(&restore_plan);
     let webview = WebViewBuilder::new(&window)
         .with_web_context(&mut web_context)
         .with_url(&url)
@@ -251,7 +260,29 @@ pub(crate) fn run(
             let authorized = request.uri().scheme_str() == Some("http")
                 && request.uri().authority().map(|value| value.as_str())
                     == Some(ipc_authority.as_str());
-            let command = if authorized {
+            let command = if authorized && request.body().starts_with("restore-backup:") {
+                match serde_json::from_str::<RestoreRequest>(
+                    &request.body()["restore-backup:".len()..],
+                ) {
+                    Ok(selection) => {
+                        ipc_restore_requests.borrow_mut().push_back(selection);
+                        Some(RESTORE_BACKUP)
+                    }
+                    Err(err) => {
+                        let text = menu_text(&format!("복원 요청이 올바르지 않습니다: {err}"));
+                        let title = menu_text("복원 오류");
+                        unsafe {
+                            MessageBoxW(
+                                hwnd,
+                                PCWSTR(text.as_ptr()),
+                                PCWSTR(title.as_ptr()),
+                                MB_OK | MB_ICONERROR,
+                            );
+                        }
+                        None
+                    }
+                }
+            } else if authorized {
                 match request.body().as_str() {
                     "open-calculator" => Some(OPEN_CALCULATOR),
                     "window-mode:normal" => Some(SET_WINDOW_NORMAL),
@@ -273,6 +304,9 @@ pub(crate) fn run(
                         ("창 모드 변경 요청에 실패했습니다", "창 모드 오류")
                     } else if command == SAVE_SEARCH_CSV {
                         ("CSV 저장 요청에 실패했습니다", "CSV 저장 오류")
+                    } else if command == RESTORE_BACKUP {
+                        ipc_restore_requests.borrow_mut().pop_back();
+                        ("복원 요청에 실패했습니다", "복원 오류")
                     } else {
                         ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
                     };
@@ -359,7 +393,7 @@ pub(crate) fn run(
         core.add_ScriptDialogOpening(&dialog_handler, &mut _dialog_handler_token)?;
         core.Settings()?.SetAreDefaultScriptDialogsEnabled(false)?;
     }
-    event_loop.run(move |event, _, control_flow| {
+    let exit_code = event_loop.run_return(move |event, _, control_flow| {
         let _ = &web_context;
         let _ = &menu;
         match event {
@@ -458,6 +492,32 @@ pub(crate) fn run(
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
                     }
                     *control_flow = ControlFlow::Wait;
+                } else if command == RESTORE_BACKUP {
+                    let result = restore_requests.borrow_mut().pop_front()
+                        .ok_or_else(|| "복원 요청을 찾을 수 없습니다.".to_owned())
+                        .and_then(|request| {
+                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())?;
+                            if connection.path() != Some(request.database.as_str()) {
+                                return Err("대상 데이터베이스 경로가 변경되었습니다. 다시 확인해 주세요.".into());
+                            }
+                            stage_restore(&request.file, &paths, &connection)
+                        });
+                    match result {
+                        Ok(plan) => {
+                            *event_restore_plan.borrow_mut() = Some(plan);
+                            *control_flow = ControlFlow::Exit;
+                        }
+                        Err(err) => {
+                            let detail = serde_json::to_string(&err).unwrap_or_else(|_| "\"복원 오류\"".into());
+                            let script = format!("window.dispatchEvent(new CustomEvent('cashflow-restore-error', {{detail: {detail}}}))");
+                            if let Err(script_error) = webview.evaluate_script(&script) {
+                                let text = menu_text(&format!("복원 실패: {err}\n오류 표시 실패: {script_error}"));
+                                let title = menu_text("복원 오류");
+                                unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                            }
+                            *control_flow = ControlFlow::Wait;
+                        }
+                    }
                 } else if command == SAVE_SEARCH_CSV {
                     let result = choose_csv_path(hwnd).and_then(|path| {
                         if let Some(path) = &path {
@@ -551,6 +611,11 @@ pub(crate) fn run(
             _ => *control_flow = ControlFlow::Wait,
         }
     });
+    if exit_code != 0 {
+        return Err(format!("이벤트 루프 종료 오류: {exit_code}").into());
+    }
+    let result = restore_plan.borrow_mut().take();
+    Ok(result)
 }
 
 fn choose_csv_path(hwnd: HWND) -> Result<Option<PathBuf>, String> {

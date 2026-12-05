@@ -75,6 +75,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/settings.js"),
         ),
+        "pages/backups.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/backups.js"),
+        ),
         "pages/categories.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/categories.js"),
@@ -162,6 +166,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "pages/settings.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/pages/settings.html"),
+        ),
+        "pages/backups.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/backups.html"),
         ),
         "pages/categories.html" => (
             "text/html; charset=utf-8",

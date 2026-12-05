@@ -9,7 +9,7 @@ const exportsByModule = {
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
     './pages/reports.js': ['monthlyReport', 'annualReport'],
-    './pages/settings.js': ['settings'], './pages/categories.js': ['categories'],
+    './pages/settings.js': ['settings'], './pages/backups.js': ['backups'], './pages/categories.js': ['categories'],
     './pages/items.js': ['items'], './pages/search.js': ['search'],
     './components/calculator.js': ['openCalculator'],
     './components/modal.js': ['createModal'],

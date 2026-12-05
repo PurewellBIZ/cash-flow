@@ -1,4 +1,4 @@
-use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Local, NaiveDate, NaiveDateTime};
 use rusqlite::{Connection, DatabaseName, OpenFlags, Transaction};
 use serde::Deserialize;
 #[cfg(windows)]
@@ -276,7 +276,7 @@ pub(crate) fn backup_db(
     db: &Connection,
     directory: &FsPath,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    backup_daily(db, directory, Local::now().date_naive())
+    backup_daily(db, directory, Local::now().naive_local())
 }
 
 pub(crate) fn backup_manual(
@@ -291,31 +291,14 @@ fn backup_manual_at(
     directory: &FsPath,
     now: NaiveDateTime,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let days = backup_retention_days(db)?;
-    let live_db = db
-        .path()
-        .filter(|path| !path.is_empty())
-        .map(fs::canonicalize)
-        .transpose()?;
-    let prefix = format!("cashflow-manual-{}", now.format("%Y%m%d-%H%M%S"));
-    let path = unique_snapshot(db, directory, &prefix)?;
-    prune_backups(directory, &path, live_db.as_deref(), now.date(), days).map_err(|err| {
-        format!(
-            "백업 생성됨 ({}); 오래된 백업 정리 실패: {err}",
-            path.display()
-        )
-    })?;
-    Ok(path)
+    backup_daily(db, directory, now)
 }
 
 pub(crate) fn backup_before_restore(
     db: &Connection,
     directory: &FsPath,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let prefix = format!(
-        "cashflow-pre-restore-{}",
-        Local::now().format("%Y%m%d-%H%M%S")
-    );
+    let prefix = format!("{}-restore", Local::now().format("%Y%m%d_%H%M"));
     unique_snapshot(db, directory, &prefix)
 }
 
@@ -324,6 +307,7 @@ fn unique_snapshot(
     directory: &FsPath,
     prefix: &str,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    fs::create_dir_all(directory)?;
     let temporary = temporary_snapshot(db, directory)?;
     let mut index = 1u32;
     let published = loop {
@@ -332,13 +316,15 @@ fn unique_snapshot(
         } else {
             format!("-{index}")
         };
-        let path = directory.join(format!("{prefix}{suffix}.sqlite"));
-        match publish_new_backup(&temporary, &path) {
-            Ok(true) => break Ok(path),
-            Ok(false) => match index.checked_add(1) {
-                Some(next) => index = next,
-                None => break Err("백업 파일명을 생성할 수 없습니다.".to_owned()),
-            },
+        let folder = directory.join(format!("{prefix}{suffix}"));
+        match fs::create_dir(&folder) {
+            Ok(()) => break Ok(folder.join("cashflow.sqlite")),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                match index.checked_add(1) {
+                    Some(next) => index = next,
+                    None => break Err("백업 파일명을 생성할 수 없습니다.".to_owned()),
+                }
+            }
             Err(err) => break Err(err.to_string()),
         }
     };
@@ -351,6 +337,21 @@ fn unique_snapshot(
             return Err(format!("백업 저장 실패: {err}").into());
         }
     };
+    match publish_new_backup(&temporary, &path) {
+        Ok(true) => {}
+        Ok(false) => {
+            fs::remove_file(&temporary)?;
+            fs::remove_dir(path.parent().expect("backup path has parent"))?;
+            return Err("백업 파일이 이미 존재합니다.".into());
+        }
+        Err(err) => {
+            fs::remove_file(&temporary).map_err(|cleanup| {
+                format!("백업 저장 실패: {err}; 임시 백업 삭제 실패: {cleanup}")
+            })?;
+            let _ = fs::remove_dir(path.parent().expect("backup path has parent"));
+            return Err(format!("백업 저장 실패: {err}").into());
+        }
+    }
     #[cfg(not(windows))]
     fs::remove_file(&temporary).map_err(|err| {
         format!(
@@ -394,32 +395,32 @@ pub(crate) fn backup_before_import(
     db: &Connection,
     directory: &FsPath,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    backup_import(db, directory, Local::now().date_naive())
+    backup_import(db, directory, Local::now().naive_local())
 }
 
 fn backup_import(
     db: &Connection,
     directory: &FsPath,
-    date: NaiveDate,
+    now: NaiveDateTime,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     publish_backup(
         db,
         directory,
-        &format!("cashflow-import-{}.sqlite", date.format("%Y%m%d")),
-        date,
+        &format!("{}-import", now.format("%Y%m%d_%H%M")),
+        now.date(),
     )
 }
 
 fn backup_daily(
     db: &Connection,
     directory: &FsPath,
-    date: NaiveDate,
+    now: NaiveDateTime,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     publish_backup(
         db,
         directory,
-        &format!("cashflow-{}.sqlite", date.format("%Y%m%d")),
-        date,
+        &now.format("%Y%m%d_%H%M").to_string(),
+        now.date(),
     )
 }
 
@@ -449,7 +450,7 @@ fn temporary_snapshot(
 fn publish_backup(
     db: &Connection,
     directory: &FsPath,
-    name: &str,
+    folder: &str,
     date: NaiveDate,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let days = backup_retention_days(db)?;
@@ -458,7 +459,27 @@ fn publish_backup(
         .filter(|path| !path.is_empty())
         .map(fs::canonicalize)
         .transpose()?;
-    let path = directory.join(name);
+    fs::create_dir_all(directory)?;
+    let target_directory = directory.join(folder);
+    match fs::create_dir(&target_directory) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            let metadata = fs::symlink_metadata(&target_directory)?;
+            if !metadata.file_type().is_dir() {
+                return Err("백업 폴더 경로가 디렉터리가 아닙니다.".into());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+                if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+                    return Err("링크된 백업 폴더에는 저장할 수 없습니다.".into());
+                }
+            }
+        }
+        Err(err) => return Err(err.into()),
+    }
+    let path = target_directory.join("cashflow.sqlite");
     if let Some(live_db) = &live_db {
         if path.try_exists()? && fs::canonicalize(&path)? == *live_db {
             return Err("백업 경로가 사용 중인 데이터베이스와 같습니다.".into());
@@ -507,42 +528,9 @@ fn replace_backup(from: &FsPath, to: &FsPath) -> Result<(), Box<dyn std::error::
 }
 
 pub(crate) fn backup_date(name: &str) -> Option<NaiveDate> {
-    let stem = name.strip_prefix("cashflow-")?.strip_suffix(".sqlite")?;
-    if let Some(manual) = stem.strip_prefix("manual-") {
-        let (date, time_and_suffix) = manual.split_once('-')?;
-        let time = if let Some((time, suffix)) = time_and_suffix.split_once('-') {
-            if suffix.parse::<u32>().ok().filter(|n| *n >= 2)?.to_string() != suffix {
-                return None;
-            }
-            time
-        } else {
-            time_and_suffix
-        };
-        let timestamp = format!("{date}-{time}");
-        let parsed = NaiveDateTime::parse_from_str(&timestamp, "%Y%m%d-%H%M%S").ok()?;
-        return (parsed.format("%Y%m%d-%H%M%S").to_string() == timestamp).then_some(parsed.date());
-    }
-    if let Ok(date) = NaiveDate::parse_from_str(stem, "%Y-%m-%d") {
-        return (date.format("%Y-%m-%d").to_string() == stem).then_some(date);
-    }
-    let timestamped = stem.strip_prefix("import-").unwrap_or(stem);
-    if let Ok(date) = NaiveDate::parse_from_str(timestamped, "%Y%m%d") {
-        return (date.format("%Y%m%d").to_string() == timestamped).then_some(date);
-    }
-    let (nanos, pid) = timestamped.split_once('-')?;
-    if nanos.is_empty()
-        || pid.is_empty()
-        || !nanos.bytes().all(|c| c.is_ascii_digit())
-        || !pid.bytes().all(|c| c.is_ascii_digit())
-    {
-        return None;
-    }
-    let nanos = nanos.parse::<u128>().ok()?;
-    let seconds = i64::try_from(nanos / 1_000_000_000).ok()?;
-    Local
-        .timestamp_opt(seconds, (nanos % 1_000_000_000) as u32)
-        .single()
-        .map(|date| date.date_naive())
+    let timestamp = name.strip_suffix("-import").unwrap_or(name);
+    let parsed = NaiveDateTime::parse_from_str(timestamp, "%Y%m%d_%H%M").ok()?;
+    (parsed.format("%Y%m%d_%H%M").to_string() == timestamp).then_some(parsed.date())
 }
 
 fn prune_backups(
@@ -558,13 +546,15 @@ fn prune_backups(
         let Some(date) = name.to_str().and_then(backup_date) else {
             continue;
         };
-        if !entry.file_type()?.is_file()
+        if !entry.file_type()?.is_dir()
             || today.signed_duration_since(date).num_days() < i64::from(days)
-            || entry.path() == current
         {
             continue;
         }
-        let path = entry.path();
+        let path = entry.path().join("cashflow.sqlite");
+        if !path.is_file() || path == current {
+            continue;
+        }
         if let Some(live_db) = live_db {
             if fs::canonicalize(&path)? == live_db {
                 continue;
@@ -572,6 +562,9 @@ fn prune_backups(
         }
         fs::remove_file(&path)
             .map_err(|err| format!("오래된 백업 삭제 실패 ({}): {err}", path.display()))?;
+        if fs::read_dir(entry.path())?.next().transpose()?.is_none() {
+            fs::remove_dir(entry.path())?;
+        }
     }
     Ok(())
 }
@@ -751,6 +744,10 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(date: NaiveDate) -> NaiveDateTime {
+        date.and_hms_opt(0, 0, 0).unwrap()
+    }
 
     #[test]
     fn schema_migration_preserves_data_and_existing_values(
@@ -966,12 +963,14 @@ mod tests {
         db.execute("UPDATE ledger SET income=77 WHERE title='legacy'", [])?;
         let first = backup_db(&db, &root.join("backup"))?;
         let before_import = backup_before_import(&db, &root.join("backup"))?;
-        assert!(first.file_name().unwrap().to_string_lossy().len() == 24);
+        assert_eq!(first.file_name().unwrap(), "cashflow.sqlite");
         assert!(before_import
+            .parent()
+            .unwrap()
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("cashflow-import-"));
+            .ends_with("-import"));
         db.execute("UPDATE ledger SET income=88 WHERE title='legacy'", [])?;
         let second = backup_db(&db, &root.join("backup"))?;
         assert_eq!(first, second);
@@ -988,17 +987,20 @@ mod tests {
         std::fs::write(&invalid_directory, b"")?;
         assert!(backup_db(&db, &invalid_directory).is_err());
         let blocked_backup = root.join("blocked-backup");
-        let blocked_path = blocked_backup.join("cashflow-20260101.sqlite");
+        let blocked_path = blocked_backup.join("20260101_0000").join("cashflow.sqlite");
         fs::create_dir_all(&blocked_path)?;
         fs::write(blocked_path.join("keep"), b"existing")?;
         assert!(backup_daily(
             &db,
             &blocked_backup,
-            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()
+            at(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
         )
         .is_err());
         assert_eq!(fs::read(blocked_path.join("keep"))?, b"existing");
-        assert_eq!(fs::read_dir(&blocked_backup)?.count(), 1);
+        assert_eq!(
+            fs::read_dir(blocked_backup.join("20260101_0000"))?.count(),
+            1
+        );
         drop(db);
         drop(legacy);
         std::fs::remove_dir_all(root)?;
@@ -1155,7 +1157,7 @@ mod tests {
     }
 
     #[test]
-    fn daily_and_import_filenames_update_independently() -> Result<(), Box<dyn std::error::Error>> {
+    fn timestamped_backups_update_independently() -> Result<(), Box<dyn std::error::Error>> {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let root = std::env::temp_dir().join(format!(
             "cash-flow-names-test-{}-{timestamp}",
@@ -1165,15 +1167,21 @@ mod tests {
         let db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(1);")?;
-        let date = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
-        let daily = backup_daily(&db, &root, date)?;
-        let import = backup_import(&db, &root, date)?;
-        assert_eq!(daily, root.join("cashflow-20261120.sqlite"));
-        assert_eq!(import, root.join("cashflow-import-20261120.sqlite"));
+        let now = NaiveDate::from_ymd_opt(2026, 11, 20)
+            .unwrap()
+            .and_hms_opt(12, 34, 0)
+            .unwrap();
+        let daily = backup_daily(&db, &root, now)?;
+        let import = backup_import(&db, &root, now)?;
+        assert_eq!(daily, root.join("20261120_1234").join("cashflow.sqlite"));
+        assert_eq!(
+            import,
+            root.join("20261120_1234-import").join("cashflow.sqlite")
+        );
         db.execute("UPDATE sample SET value=2", [])?;
-        assert_eq!(backup_import(&db, &root, date)?, import);
+        assert_eq!(backup_import(&db, &root, now)?, import);
         db.execute("UPDATE sample SET value=3", [])?;
-        assert_eq!(backup_daily(&db, &root, date)?, daily);
+        assert_eq!(backup_daily(&db, &root, now)?, daily);
         for (path, expected) in [(daily, 3), (import, 2)] {
             let snapshot = Connection::open(path)?;
             assert_eq!(
@@ -1188,14 +1196,15 @@ mod tests {
     }
 
     #[test]
-    fn manual_backups_are_unique_and_respect_retention() -> Result<(), Box<dyn std::error::Error>> {
+    fn manual_backups_use_timestamp_folders_and_respect_retention(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!(
             "cash-flow-manual-test-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         ));
         fs::create_dir(&root)?;
-        let live = root.join("cashflow-manual-20261120-120000.sqlite");
+        let live = root.join("live.sqlite");
         let db = open_db(&live)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.execute_batch(
@@ -1208,48 +1217,27 @@ mod tests {
             .unwrap();
         let old = backup_manual_at(&db, &root, now - chrono::Duration::days(2))?;
         let yesterday = backup_manual_at(&db, &root, now - chrono::Duration::days(1))?;
-        let reserved = root.join("cashflow-manual-20261120-120000-2.sqlite");
-        let unrelated = root.join("cashflow-manual-20261118-120000-.sqlite");
-        fs::write(&reserved, b"preserve")?;
-        fs::write(&unrelated, b"unrelated")?;
         let first = backup_manual_at(&db, &root, now)?;
-        assert_eq!(first, root.join("cashflow-manual-20261120-120000-3.sqlite"));
+        assert_eq!(first, root.join("20261120_1200").join("cashflow.sqlite"));
         assert!(!old.exists());
         assert!(yesterday.exists());
         assert!(live.exists());
-        assert_eq!(fs::read(&reserved)?, b"preserve");
-        assert_eq!(fs::read(&unrelated)?, b"unrelated");
         db.execute("UPDATE sample SET value=2", [])?;
         let second = backup_manual_at(&db, &root, now)?;
-        assert_eq!(
-            second,
-            root.join("cashflow-manual-20261120-120000-4.sqlite")
-        );
-        for (path, expected) in [(&first, 1), (&second, 2)] {
+        assert_eq!(second, first);
+        for path in [&first, &second] {
             let snapshot = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             assert_eq!(
                 snapshot.query_row("SELECT value FROM sample", [], |row| row.get::<_, i64>(0))?,
-                expected
+                2
             );
         }
-        backup_daily(&db, &root, now.date() + chrono::Duration::days(2))?;
+        backup_daily(&db, &root, now + chrono::Duration::days(2))?;
         assert!(!first.exists());
-        assert!(!second.exists());
         assert!(live.exists());
-        assert!(unrelated.exists());
         drop(db);
-        for path in [&first, &second] {
-            for suffix in ["-wal", "-shm"] {
-                let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
-                if sidecar.exists() {
-                    fs::remove_file(sidecar)?;
-                }
-            }
-        }
         fs::remove_file(live)?;
-        fs::remove_file(unrelated)?;
-        fs::remove_file(root.join("cashflow-20261122.sqlite"))?;
-        fs::remove_dir(root)?;
+        fs::remove_dir_all(root)?;
         Ok(())
     }
 
@@ -1273,20 +1261,16 @@ mod tests {
     }
 
     #[test]
-    fn manual_retention_recognizes_only_valid_generated_names() {
+    fn retention_recognizes_only_valid_timestamped_folders() {
         let date = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
-        for name in [
-            "cashflow-manual-20261120-120000.sqlite",
-            "cashflow-manual-20261120-120000-2.sqlite",
-        ] {
+        for name in ["20261120_1200", "20261120_1200-import"] {
             assert_eq!(backup_date(name), Some(date));
         }
         for name in [
-            "cashflow-manual-20261120-120000-.sqlite",
-            "cashflow-manual-20261120-120000-1.sqlite",
-            "cashflow-manual-20261120-120000-02.sqlite",
-            "cashflow-manual-20261120-250000.sqlite",
-            "cashflow-manual-20261120-120000-2-other.sqlite",
+            "20261120_120",
+            "20261120_2500",
+            "20261120_1200-restore",
+            "20261120_1200-import-extra",
         ] {
             assert_eq!(backup_date(name), None);
         }
@@ -1304,14 +1288,25 @@ mod tests {
         let db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(1);")?;
-        let prefix = "cashflow-pre-restore-20200101-000000";
+        let prefix = "20200101_0000-restore";
         let first = unique_snapshot(&db, &root, prefix)?;
         db.execute("UPDATE sample SET value=2", [])?;
         let second = unique_snapshot(&db, &root, prefix)?;
-        assert_eq!(first, root.join(format!("{prefix}.sqlite")));
-        assert_eq!(second, root.join(format!("{prefix}-2.sqlite")));
+        assert_eq!(first, root.join(prefix).join("cashflow.sqlite"));
+        assert_eq!(
+            second,
+            root.join(format!("{prefix}-2")).join("cashflow.sqlite")
+        );
         for (path, expected) in [(&first, 1), (&second, 2)] {
-            assert!(backup_date(path.file_name().unwrap().to_str().unwrap()).is_none());
+            assert!(backup_date(
+                path.parent()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+            )
+            .is_none());
             let snapshot = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             assert_eq!(
                 snapshot.query_row("SELECT value FROM sample", [], |row| row.get::<_, i64>(0))?,
@@ -1319,13 +1314,11 @@ mod tests {
             );
         }
         let date = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
-        let daily = backup_daily(&db, &root, date)?;
+        let daily = backup_daily(&db, &root, at(date))?;
         assert!(first.exists());
         assert!(second.exists());
-        fs::remove_file(first)?;
-        fs::remove_file(second)?;
         fs::remove_file(daily)?;
-        fs::remove_dir(root)?;
+        fs::remove_dir_all(root)?;
         Ok(())
     }
 
@@ -1363,44 +1356,33 @@ mod tests {
         let db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch("CREATE TABLE sample(value INTEGER); INSERT INTO sample VALUES(42);")?;
-        let legacy = root.join("cashflow-1600000000000000000-1.sqlite");
-        let import_time = Local
-            .with_ymd_and_hms(2026, 10, 10, 12, 0, 0)
-            .single()
-            .unwrap()
-            .timestamp_nanos_opt()
-            .unwrap();
-        let import = root.join(format!("cashflow-import-{import_time}-1.sqlite"));
-        let daily_import = root.join("cashflow-import-20261010.sqlite");
-        let old_daily = root.join("cashflow-2026-09-30.sqlite");
-        let future = root.join("cashflow-20261017.sqlite");
-        let unrelated = root.join("cashflow-not-a-backup.sqlite");
-        fs::write(&legacy, b"old backup")?;
-        fs::write(&import, b"pre-import backup")?;
-        fs::write(&daily_import, b"new pre-import backup")?;
-        fs::write(&old_daily, b"old daily backup")?;
-        fs::write(&future, b"future backup")?;
-        fs::write(&unrelated, b"keep")?;
+        let import = root.join("20261010_1200-import").join("cashflow.sqlite");
+        let daily_import = root.join("20261010_1300-import").join("cashflow.sqlite");
+        let old_daily = root.join("20260930_1200").join("cashflow.sqlite");
+        let future = root.join("20261017_1200").join("cashflow.sqlite");
+        let unrelated = root.join("not-a-backup").join("keep");
+        for path in [&import, &daily_import, &old_daily, &future, &unrelated] {
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, b"backup")?;
+        }
         let first = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
         db.execute(
             "UPDATE settings SET setting_value='0' WHERE setting_key='backup_retention_days'",
             [],
         )?;
-        assert!(backup_daily(&db, &root, first).is_err());
-        assert!(legacy.exists());
+        assert!(backup_daily(&db, &root, at(first)).is_err());
         db.execute(
             "UPDATE settings SET setting_value='15' WHERE setting_key='backup_retention_days'",
             [],
         )?;
         for day in 0..16 {
-            backup_daily(&db, &root, first + chrono::Duration::days(day))?;
+            backup_daily(&db, &root, at(first + chrono::Duration::days(day)))?;
         }
-        assert!(!legacy.exists());
         assert!(!old_daily.exists());
-        assert!(!root.join("cashflow-20261001.sqlite").exists());
-        assert!(root.join("cashflow-20261002.sqlite").is_file());
-        assert!(root.join("cashflow-20261003.sqlite").is_file());
-        assert!(root.join("cashflow-20261016.sqlite").is_file());
+        assert!(!root.join("20261001_0000").exists());
+        assert!(root.join("20261002_0000/cashflow.sqlite").is_file());
+        assert!(root.join("20261003_0000/cashflow.sqlite").is_file());
+        assert!(root.join("20261016_0000/cashflow.sqlite").is_file());
         assert!(import.is_file());
         assert!(daily_import.is_file());
         assert!(unrelated.is_file());
@@ -1409,7 +1391,7 @@ mod tests {
             .filter(|entry| entry.file_name().to_str().and_then(backup_date).is_some())
             .count();
         assert_eq!(backups, 18);
-        let snapshot = Connection::open(root.join("cashflow-20261016.sqlite"))?;
+        let snapshot = Connection::open(root.join("20261016_0000/cashflow.sqlite"))?;
         assert_eq!(
             snapshot.query_row("SELECT value FROM sample", [], |r| r.get::<_, i64>(0))?,
             42
@@ -1419,13 +1401,13 @@ mod tests {
             "UPDATE settings SET setting_value='1' WHERE setting_key='backup_retention_days'",
             [],
         )?;
-        let current = backup_import(&db, &root, first + chrono::Duration::days(15))?;
+        let current = backup_import(&db, &root, at(first + chrono::Duration::days(15)))?;
         assert!(current.is_file());
-        assert!(root.join("cashflow-20261016.sqlite").is_file());
+        assert!(root.join("20261016_0000/cashflow.sqlite").is_file());
         assert!(future.is_file());
         assert!(!import.exists());
         assert!(!daily_import.exists());
-        assert!(!root.join("cashflow-20261015.sqlite").exists());
+        assert!(!root.join("20261015_0000").exists());
         drop(db);
         fs::remove_dir_all(root)?;
         Ok(())
@@ -1440,12 +1422,14 @@ mod tests {
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         ));
         fs::create_dir(&root)?;
-        let path = root.join("cashflow-20200101.sqlite");
+        let path = root.join("20200101_0000").join("cashflow.sqlite");
         let db = open_db(&path)?;
-        let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        let today = at(NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
         backup_daily(&db, &root, today)?;
         assert!(path.is_file());
-        assert!(backup_daily(&db, &root, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).is_err());
+        assert!(
+            backup_daily(&db, &root, at(NaiveDate::from_ymd_opt(2020, 1, 1).unwrap())).is_err()
+        );
         assert!(path.is_file());
         drop(db);
         fs::remove_dir_all(root)?;

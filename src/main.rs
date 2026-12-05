@@ -5,6 +5,8 @@ mod api;
 mod desktop;
 mod menu;
 #[cfg(windows)]
+mod restore_windows;
+#[cfg(windows)]
 mod single_instance;
 #[cfg(not(windows))]
 #[path = "single_instance_unix.rs"]
@@ -39,7 +41,18 @@ pub(crate) const MIN_WINDOW_HEIGHT: u32 = 800;
 
 fn main() {
     let result = match single_instance::acquire() {
-        Ok(Some(mut instance)) => run(&mut instance),
+        Ok(Some(mut instance)) => {
+            let result = run(&mut instance);
+            drop(instance);
+            result.and_then(|restart| {
+                if restart {
+                    std::process::Command::new(std::env::current_exe()?)
+                        .spawn()
+                        .map_err(|err| format!("복원은 완료됐지만 재시작에 실패했습니다. 직접 실행해 주세요: {err}"))?;
+                }
+                Ok(())
+            })
+        }
         Ok(None) => return,
         Err(err) => Err(err),
     };
@@ -69,7 +82,7 @@ fn show_startup_error(err: &dyn std::error::Error) {
 }
 
 #[tokio::main]
-async fn run(instance: &mut single_instance::Instance) -> Result<(), Box<dyn std::error::Error>> {
+async fn run(instance: &mut single_instance::Instance) -> Result<bool, Box<dyn std::error::Error>> {
     let directories = application_directories(&executable_directory()?)?;
     let path = application_db_path(&directories)?;
     let backup_directory = directories.backup;
@@ -85,8 +98,38 @@ async fn run(instance: &mut single_instance::Instance) -> Result<(), Box<dyn std
     let app = api::router(db_for_api, Arc::clone(&unlocked)).layer(axum::Extension(paths.clone()));
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr: SocketAddr = listener.local_addr()?;
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    desktop::run(addr, db, paths, unlocked, instance)
+    #[cfg(windows)]
+    {
+        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = shutdown_rx.await;
+                })
+                .await
+        });
+        let result = desktop::run(addr, Arc::clone(&db), paths, unlocked, instance);
+        let _ = shutdown.send(());
+        server.await??;
+        let plan = result?;
+        if let Some(plan) = plan {
+            let db = Arc::try_unwrap(db)
+                .map_err(|_| "데이터베이스가 아직 사용 중입니다.")?
+                .into_inner()
+                .map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
+            db.close()
+                .map_err(|(_, err)| format!("데이터베이스를 닫지 못했습니다: {err}"))?;
+            restore_windows::restore(&plan)
+                .map_err(|err| format!("복원 실패. 앱을 다시 실행해 주세요: {err}"))?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+    #[cfg(not(windows))]
+    {
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        desktop::run(addr, db, paths, unlocked, instance).map(|_| false)
+    }
 }

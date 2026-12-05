@@ -6,6 +6,7 @@ import { cardPayment, cards } from './pages/cards.js';
 import { paymentMethodManager } from './components/payment-method-manager.js';
 import { monthlyReport, annualReport } from './pages/reports.js';
 import { settings } from './pages/settings.js';
+import { backups } from './pages/backups.js';
 import { categories } from './pages/categories.js';
 import { items } from './pages/items.js';
 import { search as searchPage } from './pages/search.js';
@@ -42,6 +43,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
         if (page === 'report') return await monthlyReport(version);
         if (page === 'year') return await annualReport(version);
         if (page === 'settings') return await settings(version);
+        if (page === 'backups') return await backups(version);
         if (page === 'categories') return await categories(version);
         return await items(version);
     } catch (error) {

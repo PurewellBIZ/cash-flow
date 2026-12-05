@@ -1,6 +1,6 @@
 mod accounts;
 mod assets;
-mod backups;
+pub(crate) mod backups;
 mod card_schedule;
 mod cards;
 mod categories;
@@ -154,6 +154,11 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/storage-paths", get(settings::storage_paths))
         .route("/api/backups/manual", post(settings::manual_backup))
         .route("/api/backups", get(backups::list))
+        .route("/api/backups/database", get(backups::database_info))
+        .route(
+            "/api/backups/files",
+            get(backups::files).delete(backups::delete_file),
+        )
         .route("/api/backups/validate", post(backups::validate))
         .route("/api/backups/restore-target", get(backups::restore_target))
         .route(
@@ -330,13 +335,25 @@ mod tests {
             .unwrap();
         });
         let expected = root.clone();
-        let (path, safety) = tokio::task::spawn_blocking(move || {
+        let _ = tokio::task::spawn_blocking(move || {
             assert_eq!(
                 request_with_status(address, "POST", "/api/backups/manual", "").0,
                 401
             );
             assert_eq!(
                 request_with_status(address, "GET", "/api/backups", "").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "GET", "/api/backups/files", "").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "GET", "/api/backups/database", "").0,
+                401
+            );
+            assert_eq!(
+                request_with_status(address, "DELETE", "/api/backups/files", "{}").0,
                 401
             );
             assert_eq!(
@@ -357,7 +374,15 @@ mod tests {
             );
             let result = request(address, "POST", "/api/backups/manual", "");
             let path = std::path::PathBuf::from(result["path"].as_str().unwrap());
-            assert_eq!(path.parent(), Some(expected.as_path()));
+            let name = path
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert_eq!(path.file_name().unwrap(), "cashflow.sqlite");
+            assert_eq!(path.parent().unwrap().parent(), Some(expected.as_path()));
             let snapshot =
                 Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                     .unwrap();
@@ -369,7 +394,6 @@ mod tests {
             );
             drop(snapshot);
             let entries = request(address, "GET", "/api/backups", "");
-            let name = path.file_name().unwrap().to_str().unwrap();
             assert_eq!(entries[0]["name"], name);
             let selection = serde_json::json!({ "name": name }).to_string();
             assert_eq!(
@@ -396,10 +420,8 @@ mod tests {
         .unwrap();
         server.abort();
         let _ = server.await;
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_file(safety).unwrap();
         std::fs::remove_file(root.join("live.sqlite")).unwrap();
-        std::fs::remove_dir(root).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

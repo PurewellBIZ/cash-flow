@@ -1,0 +1,33 @@
+<template id="page">
+    <div class="backup-page">
+        <div class="grid">
+            <table class="transaction-table fixed-action-table">
+                <thead><tr><th>마지막 수정</th><th>이름</th><th>용량</th><th>버전</th><th>호환여부</th><th class="action-column"></th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <p class="backup-empty" hidden>백업 폴더에 파일이 없습니다.</p>
+        </div>
+    </div>
+    <div class="summary-dock backup-summary-dock">
+        <div class="bar">
+            <span id="database-version"></span>
+            <span id="database-modified"></span>
+        </div>
+    </div>
+</template>
+<template id="row">
+    <tr><td class="modified"></td><td class="name"></td><td class="size n"></td><td class="version"></td><td class="compatible"></td><td class="action-column"><button type="button" class="restore">복원</button> <button type="button" class="del">삭제</button></td></tr>
+</template>
+<template id="restore-dialog">
+    <div>
+        <h2 class="restore-heading" id="restore-heading">백업 복원</h2>
+        <p>현재 가계부와 설정, 비밀번호가 선택한 백업으로 교체되며 앱이 재시작됩니다.</p>
+        <p>현재 데이터는 복원 시각별 백업 폴더에 보관됩니다. 복원 후에는 백업에 저장된 비밀번호를 사용해야 합니다.</p>
+        <p>선택한 파일: <strong class="restore-name"></strong></p>
+        <p>대상 데이터베이스: <strong class="restore-target"></strong></p>
+        <p class="restore-error red" role="alert" hidden></p>
+        <p class="restore-status" role="status"></p>
+        <button type="button" class="restore-cancel">취소</button>
+        <button type="button" class="restore-confirm">복원</button>
+    </div>
+</template>
