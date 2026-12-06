@@ -40,7 +40,7 @@ function global:cargo {
 });
 
 for (const kind of ['dmg', 'pkg']) {
-    test(`macOS ${kind} bundle includes license and third-party notices`, async () => {
+        test(`macOS ${kind} packages the built app bundle`, async () => {
         const temp = await mkdtemp(join(tmpdir(), 'cash-flow-package-test-'));
         const repo = join(temp, 'project with spaces');
         const bin = join(temp, 'bin');
@@ -57,15 +57,15 @@ for (const kind of ['dmg', 'pkg']) {
 set -eu
 [ "$MACOS_ARCH" = host ]
 root=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
-mkdir -p "$root/dist/macos"
-cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES_MACOS.md" "$root/dist/macos/"
-printf executable > "$root/dist/macos/cash-flow"
+app="$root/dist/macos/Cash Flow.app"
+mkdir -p "$app/Contents/Resources"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES_MACOS.md" "$app/Contents/Resources/"
+printf icon > "$app/Contents/Resources/icon.icns"
 `);
             for (const [name, content] of Object.entries({
                 uname: 'if [ "$1" = "-s" ]; then echo Darwin; else echo arm64; fi',
-                codesign: 'for app do :; done\ncp "$app/Contents/Resources/LICENSE" "$app/Contents/Resources/THIRD_PARTY_NOTICES_MACOS.md" "$TEST_OUTPUT/"',
-                hdiutil: ':',
-                pkgbuild: ':',
+                hdiutil: 'cp -R "$TEST_REPO/dist/dmg-stage/Cash Flow.app/Contents/Resources/." "$TEST_OUTPUT/"',
+                pkgbuild: 'cp -R "$TEST_REPO/dist/pkg-stage/Cash Flow.app/Contents/Resources/." "$TEST_OUTPUT/"',
                 ln: ':',
             })) {
                 const path = join(bin, name);
@@ -74,11 +74,12 @@ printf executable > "$root/dist/macos/cash-flow"
             }
             const env = {
                 ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`,
-                TEST_BIN: bin, TEST_OUTPUT: output, MACOS_ARCH: 'all',
+                TEST_BIN: bin, TEST_OUTPUT: output, TEST_REPO: repo, MACOS_ARCH: 'all',
             };
             const shellArgs = process.platform === 'win32'
                 ? ['-c', `PATH="$(cygpath -u "$TEST_BIN"):$PATH"; export PATH
 TEST_OUTPUT=$(cygpath -u "$TEST_OUTPUT"); export TEST_OUTPUT
+TEST_REPO=$(cygpath -u "$TEST_REPO"); export TEST_REPO
 exec sh "$(cygpath -u "$1")"`, 'test', join(repo, `build-${kind}.sh`)]
                 : [join(repo, `build-${kind}.sh`)];
             const result = spawnSync('sh', shellArgs, { cwd: temp, env, encoding: 'utf8' });
@@ -86,6 +87,7 @@ exec sh "$(cygpath -u "$1")"`, 'test', join(repo, `build-${kind}.sh`)]
             for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES_MACOS.md']) {
                 assert.equal(await readFile(join(output, name), 'utf8'), await readFile(join(repo, name), 'utf8'));
             }
+            assert.equal(await readFile(join(output, 'icon.icns'), 'utf8'), 'icon');
         } finally {
             await rm(temp, { recursive: true, force: true });
         }
@@ -112,6 +114,11 @@ for (const [platform, os, host] of [
             const noticeFile = `THIRD_PARTY_NOTICES_${platform.toUpperCase()}.md`;
             await copyFile(fileURLToPath(new URL(`../${noticeFile}`, import.meta.url)), join(repo, noticeFile));
             await copyFile(fileURLToPath(new URL('../LICENSE', import.meta.url)), join(repo, 'LICENSE'));
+            if (platform === 'macos') {
+                await mkdir(join(repo, 'assets'));
+                await copyFile(fileURLToPath(new URL('../assets/icon.icns', import.meta.url)), join(repo, 'assets', 'icon.icns'));
+                await writeFile(join(repo, 'Cargo.toml'), 'version = "1.0.0"\n');
+            }
             for (const [name, content] of Object.entries({
                 uname: 'printf "%s\\n" "$TEST_OS"',
                 rustc: `if [ "$1" = "-vV" ]; then
@@ -128,12 +135,15 @@ printf '%s\\n' cargo >> "$TEST_ORDER"
 if [ "\${TEST_FAIL:-0}" = 1 ]; then exit 7; fi
 mkdir -p "$(dirname "$TEST_BINARY")"
 printf 'new executable' > "$TEST_BINARY"`,
+                codesign: ':',
             })) {
                 const path = join(bin, name);
                 await writeFile(path, `#!/bin/sh\nset -eu\n${content}\n`);
                 await chmod(path, 0o755);
             }
-            const output = join(repo, 'dist', platform, 'cash-flow');
+            const output = platform === 'macos'
+                ? join(repo, 'dist', platform, 'Cash Flow.app', 'Contents', 'MacOS', 'cash-flow')
+                : join(repo, 'dist', platform, 'cash-flow');
             const args = join(temp, 'cargo-args');
             const order = join(temp, 'build-order');
             const env = {
@@ -154,6 +164,14 @@ exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build.sh')]
             let result = run();
             assert.equal(result.status, 0, result.stderr);
             assert.equal(await readFile(output, 'utf8'), 'new executable');
+            if (platform === 'macos') {
+                const contents = join(repo, 'dist', platform, 'Cash Flow.app', 'Contents');
+                assert.deepEqual(await readFile(join(contents, 'Resources', 'icon.icns')), await readFile(join(repo, 'assets', 'icon.icns')));
+                assert.match(await readFile(join(contents, 'Info.plist'), 'utf8'), /<key>CFBundleIconFile<\/key><string>icon\.icns<\/string>/);
+                for (const name of ['LICENSE', noticeFile]) {
+                    assert.equal(await readFile(join(contents, 'Resources', name), 'utf8'), await readFile(join(repo, name), 'utf8'));
+                }
+            }
             assert.equal(
                 await readFile(join(repo, 'dist', platform, 'LICENSE'), 'utf8'),
                 await readFile(fileURLToPath(new URL('../LICENSE', import.meta.url)), 'utf8'),
@@ -200,6 +218,9 @@ test('macOS build selects architectures and preserves outputs when a build fails
             await copyFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), join(repo, name));
         }
         await writeFile(join(repo, 'sync-cargo-version.sh'), 'exit 0\n');
+        await writeFile(join(repo, 'Cargo.toml'), 'version = "1.0.0"\n');
+        await mkdir(join(repo, 'assets'));
+        await copyFile(fileURLToPath(new URL('../assets/icon.icns', import.meta.url)), join(repo, 'assets', 'icon.icns'));
         for (const [name, content] of Object.entries({
             uname: 'echo Darwin',
             rustc: 'printf "host: aarch64-apple-darwin\\n"',
@@ -214,6 +235,7 @@ printf '%s\\n' "$target" >> "$TEST_LOG"
 if [ "\${TEST_FAIL_TARGET:-}" = "$target" ]; then exit 7; fi
 mkdir -p "$target_dir/$target/release"
 printf '%s' "$target" > "$target_dir/$target/release/cash-flow"`,
+            codesign: 'if [ "${TEST_FAIL_SIGN:-0}" = 1 ]; then exit 7; fi',
         })) {
             await writeFile(join(bin, name), `#!/bin/sh\nset -eu\n${content}\n`);
             await chmod(join(bin, name), 0o755);
@@ -226,10 +248,10 @@ TEST_LOG=$(cygpath -u "$TEST_LOG"); export TEST_LOG
 exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build-macos.sh')]
             : [join(repo, 'build-macos.sh')];
         const run = (extra) => spawnSync('sh', shellArgs, { cwd: temp, env: { ...env, ...extra }, encoding: 'utf8' });
-        const output = (arch) => join(repo, 'dist', 'macos', `cash-flow-${arch}`);
+        const output = (arch) => join(repo, 'dist', 'macos', `Cash Flow${arch ? `-${arch}` : ''}.app`, 'Contents', 'MacOS', 'cash-flow');
         let result = run({ MACOS_ARCH: undefined });
         assert.equal(result.status, 0, result.stderr);
-        assert.equal(await readFile(join(repo, 'dist', 'macos', 'cash-flow'), 'utf8'), 'aarch64-apple-darwin');
+        assert.equal(await readFile(output(''), 'utf8'), 'aarch64-apple-darwin');
         for (const [selection, arch, target] of [
             ['x86', 'x86_64', 'x86_64-apple-darwin'],
             ['x86_64', 'x86_64', 'x86_64-apple-darwin'],
@@ -250,6 +272,10 @@ exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build-macos.sh')]
         await writeFile(output('x86_64'), 'existing x86');
         await writeFile(output('arm64'), 'existing arm');
         result = run({ MACOS_ARCH: 'all', TEST_FAIL_TARGET: 'aarch64-apple-darwin' });
+        assert.notEqual(result.status, 0);
+        assert.equal(await readFile(output('x86_64'), 'utf8'), 'existing x86');
+        assert.equal(await readFile(output('arm64'), 'utf8'), 'existing arm');
+        result = run({ MACOS_ARCH: 'all', TEST_FAIL_SIGN: '1' });
         assert.notEqual(result.status, 0);
         assert.equal(await readFile(output('x86_64'), 'utf8'), 'existing x86');
         assert.equal(await readFile(output('arm64'), 'utf8'), 'existing arm');

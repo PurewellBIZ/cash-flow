@@ -74,15 +74,16 @@ The `legacy-import` feature enables the Windows-only importer; without it,
 Cargo builds only the main application. Do not enable it for other targets.
 
 On macOS run `sh ./build-macos.sh`; on Linux run `sh ./build-linux.sh`.
-Each defaults to the host-target main executable without the importer and copies it,
+Each defaults to the host-target main application without the importer and copies it,
 `LICENSE` and the matching notice to `dist/macos` or `dist/linux`. On macOS,
 set `MACOS_ARCH` to `x86_64` (or `x86`), `arm64` (or `aarch64`), or `all` to
-build the selected Rust targets. These produce `dist/macos/cash-flow-x86_64`
-and/or `dist/macos/cash-flow-arm64`; install the corresponding Rust targets
-first. `MACOS_ARCH=host` or an unset variable retains `dist/macos/cash-flow`.
+build the selected Rust targets. These produce `dist/macos/Cash Flow-x86_64.app`
+and/or `dist/macos/Cash Flow-arm64.app`; install the corresponding Rust targets
+first. `MACOS_ARCH=host` or an unset variable produces `dist/macos/Cash Flow.app`.
 macOS also has `build-dmg.sh` and `build-pkg.sh`, which always build for the
-host, regardless of `MACOS_ARCH`, and package an ad-hoc
-signed app bundle under `dist/macos`. An ad-hoc signature is not a trusted
+host, regardless of `MACOS_ARCH`, and package the same app bundle.
+Each app bundle is ad-hoc signed and uses `assets/icon.icns`, generated from
+`assets/icon.svg`. An ad-hoc signature is not a trusted
 distribution signature or notarization; the app bundle includes `LICENSE` and
 the macOS third-party notices in `Contents/Resources`. Linux needs GTK 3 and WebKitGTK
 development and runtime libraries. Verify platform-native behavior before
@@ -223,7 +224,8 @@ manually, and trust the new public certificate. The MSIX does not include
   the nearest reachable Git version tag before Cargo builds.
 - `sync-cargo-version.ps1`, `sync-cargo-version.sh`: platform entry points for
   the pre-build Cargo version synchronization.
-- `assets\icon.ico`: copied application icon used for the Windows executable.
+- `assets\icon.ico`: application icon used for the Windows executable.
+- `assets\icon.icns`: macOS app icon generated from `assets\icon.svg`.
 - `build-windows.ps1`: Windows x64 release build wrapper.
 - `build-macos.sh`, `build-linux.sh`: release build wrappers; macOS supports target selection.
 - `build-dmg.sh`, `build-pkg.sh`: macOS app bundle and package wrappers.
