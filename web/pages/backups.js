@@ -3,7 +3,7 @@ import { createModal } from '../components/modal.js';
 
 function formatModified(value) {
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) throw Error('수정 시각이 올바르지 않아.');
+    if (Number.isNaN(date.getTime())) throw Error('수정 시각이 올바르지 않습니다.');
     const pad = (part) => String(part).padStart(2, '0');
     return `${pad(date.getFullYear() % 100)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
@@ -65,7 +65,7 @@ export async function backups(version) {
         };
         for (const kind of ['data', 'backup']) {
             page.querySelector(`#open-${kind}-path`).onclick = () => runAction(async () => {
-                if (!window.ipc?.postMessage) throw Error('폴더를 열 수 없어.');
+                if (!window.ipc?.postMessage) throw Error('폴더를 열 수 없습니다.');
                 window.ipc.postMessage(`open-${kind}-directory`);
             });
         }
@@ -113,7 +113,7 @@ export async function backups(version) {
                 confirm.onclick = () => {
                     if (saving) return;
                     if (!window.ipc?.postMessage) {
-                        onError({ detail: '복원 요청을 전달할 수 없어.' });
+                        onError({ detail: '복원 요청을 전달할 수 없습니다.' });
                         return;
                     }
                     saving = true;
@@ -141,7 +141,7 @@ export async function backups(version) {
             compatible.textContent = file.compatible === null ? '확인 전'
                 : file.compatible ? '호환' : '호환 안 됨';
             compatible.title = file.reason || (file.compatible === null
-                ? '백업 파일을 아직 확인하지 않았어.' : '현재 스키마와 호환돼.');
+                ? '백업 파일을 아직 확인하지 않았습니다.' : '현재 스키마와 호환됩니다.');
             if (file.compatible === null) {
                 restore.textContent = '확인';
                 restore.disabled = false;
@@ -170,8 +170,8 @@ export async function backups(version) {
             }
             restore.textContent = '복원';
             restore.disabled = !file.compatible || platform() !== 'windows';
-            restore.title = !file.compatible ? (file.reason || '호환되지 않는 파일이야.')
-                : platform() !== 'windows' ? '이 플랫폼에서는 복원을 지원하지 않아.' : '';
+            restore.title = !file.compatible ? (file.reason || '호환되지 않는 파일입니다.')
+                : platform() !== 'windows' ? '이 플랫폼에서는 복원을 지원하지 않습니다.' : '';
             restore.onclick = () => restoreFile(item);
         };
 
@@ -194,7 +194,7 @@ export async function backups(version) {
             updateItem(item);
             const remove = row.querySelector('.del');
             remove.onclick = () => {
-                if (!window.confirm(`"${file.name}" 백업을 삭제할까?`)) return;
+                if (!window.confirm(`"${file.name}" 백업을 삭제할까요?`)) return;
                 runAction(async () => {
                     remove.disabled = true;
                     try {

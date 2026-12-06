@@ -229,7 +229,7 @@ test('dynamic selectable categories update the available picker groups and optio
         elements['.category-picker-add-form'].onsubmit({ preventDefault() {} });
         await new Promise((resolve) => setTimeout(resolve, 0));
         assert.deepEqual(requests[0], { kind: 'group', code: '2', name: '기타' });
-        assert.equal(options.children[0].textContent, '선택할 수 있는 소분류가 없어.');
+        assert.equal(options.children[0].textContent, '선택할 수 있는 소분류가 없습니다.');
         assert.equal(elements['.category-picker-add-form'].hidden, false);
         assert.equal(elements['.category-picker-add-form']['.category-picker-add-code'].textContent, '20');
         assert.equal(elements['.category-picker-add-form'].elements.name.focusCount, 2);

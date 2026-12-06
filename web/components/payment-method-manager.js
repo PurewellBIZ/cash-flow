@@ -49,7 +49,7 @@ const emptyForm = (config) => Object.fromEntries(config.fields.map(([key, , type
 
 export async function paymentMethodManager(version, type, selectedId = '') {
     const config = configs[type];
-    if (!config) throw Error(`지원하지 않는 결제수단이야: ${type}`);
+    if (!config) throw Error(`지원하지 않는 결제수단입니다: ${type}`);
     const [templates, amountTemplates, options, accounts, selected, nameTemplates] = await Promise.all([
         loadTemplates('components/payment-method-manager'),
         loadTemplates('components/amount-input'),
@@ -243,6 +243,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 if (kind === 'cvc') { input.inputMode = 'numeric'; input.maxLength = 4; input.pattern = '[0-9]{3,4}'; }
             }
             input.required = required;
+            if (key === 'memo') input.title = '메모에 #해시태그를 쓸 수 있습니다. 예: #여행';
             input.dataset.field = key;
             input.value = values[key] ?? '';
             input.oninput = () => {
@@ -285,7 +286,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 if (key === 'billing_end_day') {
                     const warning = document.createElement('small');
                     warning.className = 'billing-legacy-warning';
-                    warning.textContent = '기존 청구기간 코드를 변환하지 못했어. 기간을 직접 입력해야 해.';
+                    warning.textContent = '기존 청구기간 코드를 변환하지 못했습니다. 기간을 직접 입력해야 합니다.';
                     warning.hidden = true;
                     billingGroup.append(warning);
                 }
@@ -348,7 +349,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     const deleteMethod = async (item) => {
         const id = String(item.id);
         if (id === managedId && !canLeave()) return;
-        if (!confirm(`${config.label} "${item.name || item.bank || item.company}"과 모든 거래 내역을 삭제할까?`)) return;
+        if (!confirm(`${config.label} "${item.name || item.bank || item.company}"과 모든 거래 내역을 삭제할까요?`)) return;
         setBusy(true);
         setError('');
         try {

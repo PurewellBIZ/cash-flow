@@ -16,9 +16,9 @@ const isIncome = (code) => String(code || '').startsWith('0');
 let ledgerRequest = 0;
 const amountValue = (value) => {
     const text = String(value ?? '').replace(/,/g, '').trim();
-    if (!/^\d+$/.test(text)) throw Error('금액은 0 이상의 정수로 입력해야 해.');
+    if (!/^\d+$/.test(text)) throw Error('금액은 0 이상의 정수로 입력해야 합니다.');
     const amount = BigInt(text);
-    if (amount > 9223372036854775807n) throw Error('금액이 저장 가능한 범위를 벗어났어.');
+    if (amount > 9223372036854775807n) throw Error('금액이 저장 가능한 범위를 벗어났습니다.');
     return text;
 };
 
@@ -117,7 +117,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             element.querySelector('.balance').textContent = money(row.balance);
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
-                if (confirm('삭제할까?')) runAction(async () => {
+                if (confirm('삭제할까요?')) runAction(async () => {
                     await api('/api/ledger/' + row.id, { method: 'DELETE' });
                     if (state.edit?.id === row.id) resetEdit();
                     await ledger(version);

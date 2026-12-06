@@ -45,8 +45,14 @@ fn message(
 ) -> Result<MESSAGEBOX_RESULT, Box<dyn Error>> {
     let text: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
     let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
-    let result =
-        unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) };
+    let result = unsafe {
+        MessageBoxW(
+            Some(owner),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            style,
+        )
+    };
     if result.0 == 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -86,7 +92,7 @@ fn has_mdb(folder: &Path) -> Result<bool, Box<dyn Error>> {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let instance = single_instance::try_acquire()?
-        .ok_or("가계부 또는 가져오기 프로그램이 실행 중이야. 종료한 뒤 다시 시도해야 해.")?;
+        .ok_or("가계부 또는 가져오기 프로그램이 실행 중입니다. 종료한 뒤 다시 시도해야 합니다.")?;
     let event_loop = EventLoopBuilder::<ImportEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("예전 가계부 가져오기")
@@ -97,14 +103,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let hwnd = HWND(window.hwnd() as *mut _);
     single_instance::mark_window(hwnd)?;
     let data_directory = dirs::data_local_dir()
-        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없어.")?
+        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
         .join("CashFlowRust")
         .join("WebView2");
     let mut web_context = WebContext::new(Some(data_directory));
     let proxy = event_loop.create_proxy();
     let ready_proxy = proxy.clone();
-    let webview = WebViewBuilder::new(&window)
-        .with_web_context(&mut web_context)
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_ipc_handler(move |request| {
             if request.body() == "ready" {
                 if let Err(err) = ready_proxy.send_event(ImportEvent::Ready) {
@@ -113,7 +118,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         })
         .with_html(include_str!("../web/import.html"))
-        .build()?;
+        .build(&window)?;
     let mut importing = false;
     let mut started = false;
     let mut progress_error_shown = false;
@@ -132,11 +137,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(false);
                     };
                     if !has_mdb(&folder)? {
-                        return Err("선택한 폴더에 MDB 파일이 있어야 해.".into());
+                        return Err("선택한 폴더에 MDB 파일이 있어야 합니다.".into());
                     }
                     if message(
                         hwnd,
-                        "예전 가계부를 가져오면 현재 데이터가 모두 삭제되고\n선택한 자료로 대체돼.\n예전 가계부 데이터는 안전해\n먼저 현재 데이터 백업을 만들고 계속할까?",
+                        "예전 가계부를 가져오면 현재 데이터가 모두 삭제되고\n선택한 자료로 대체됩니다.\n예전 가계부 데이터는 안전해\n먼저 현재 데이터 백업을 만들고 계속할까요?",
                         "예전 가계부 가져오기",
                         MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2,
                     )? != IDYES {
@@ -163,7 +168,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 let detail = panic.downcast_ref::<String>().map(String::as_str)
                                     .or_else(|| panic.downcast_ref::<&str>().copied())
                                     .unwrap_or("알 수 없는 오류");
-                                Err(format!("가져오기 중 예상치 못한 오류가 발생했어: {detail}"))
+                                Err(format!("가져오기 중 예상치 못한 오류가 발생했습니다: {detail}"))
                             }
                         };
                         if let Err(err) = worker_proxy.send_event(ImportEvent::Finished(result)) {
@@ -188,7 +193,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if let Err(err) = webview.evaluate_script(&format!("setProgress({value}, {status})")) {
                     if !progress_error_shown {
                         progress_error_shown = true;
-                        let text = format!("진행 상황을 표시하지 못했어. 가져오기는 계속 진행돼.\n{err}");
+                        let text = format!("진행 상황을 표시하지 못했습니다. 가져오기는 계속 진행됩니다.\n{err}");
                         if let Err(dialog_error) = message(hwnd, &text, "가져오기 오류", MB_ICONERROR | MB_OK) {
                             eprintln!("{text}\n오류 대화상자 표시 실패: {dialog_error}");
                         }
@@ -198,7 +203,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             Event::UserEvent(ImportEvent::Finished(result)) => {
                 importing = false;
                 let (text, title, style, exit_code) = match result {
-                    Ok(()) => ("예전 가계부를 가져왔어.".to_owned(), "가져오기 완료", MB_OK, 0),
+                    Ok(()) => ("예전 가계부를 가져왔습니다.".to_owned(), "가져오기 완료", MB_OK, 0),
                     Err(err) => (format!("가져오기 프로그램 오류:\n{err}"), "가져오기 오류", MB_ICONERROR | MB_OK, 1),
                 };
                 if let Err(err) = message(hwnd, &text, title, style) {
@@ -208,7 +213,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 if importing {
-                    if let Err(err) = message(hwnd, "가져오는 중에는 종료할 수 없어.", "예전 가계부 가져오기", MB_OK) {
+                    if let Err(err) = message(hwnd, "가져오는 중에는 종료할 수 없습니다.", "예전 가계부 가져오기", MB_OK) {
                         eprintln!("가져오기 상태 알림 실패: {err}");
                     }
                 } else {
@@ -335,7 +340,7 @@ mod tests {
             .next()
             .unwrap()?
             .path();
-        let backup_db = Connection::open(backup)?;
+        let backup_db = Connection::open(backup.join("cashflow.sqlite"))?;
         let income: i64 = backup_db.query_row(
             "SELECT income FROM ledger WHERE title='before import'",
             [],

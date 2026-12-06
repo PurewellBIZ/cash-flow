@@ -31,6 +31,69 @@ test('row selection supports modifier toggles and inclusive shift ranges', async
     assert.deepEqual([...selected], [1]);
 });
 
+test('card context menu runs bulk actions for the selected rows', async () => {
+    class Element {
+        constructor() {
+            this.children = [];
+            this.dataset = {};
+            this.style = {};
+            this.classList = { contains: () => false, toggle() {} };
+        }
+        append(...children) { this.children.push(...children); }
+        setAttribute() {}
+        addEventListener(type, handler) { this[type] = handler; }
+        closest(selector) { return selector === 'tr.ledger-row' ? this : null; }
+        getBoundingClientRect() { return { width: 100, height: 100 }; }
+        focus() {}
+    }
+    const rows = ['10', '11'].map((id) => {
+        const row = new Element();
+        row.dataset.id = id;
+        return row;
+    });
+    const wrap = new Element();
+    const body = new Element();
+    body.querySelectorAll = () => rows;
+    body.closest = () => wrap;
+    body.contains = (target) => rows.includes(target);
+    let actionCall;
+    const document = {
+        createElement: () => new Element(),
+        querySelector: () => new Element(),
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    const { attachRowSelection } = await loadSelection(
+        { document, Element, window: { innerWidth: 1000, innerHeight: 1000 } },
+        {
+            '../lib.js': {
+                primaryModifier: (event) => event.ctrlKey && !event.metaKey,
+                runAction: (action) => action(),
+            },
+        },
+    );
+    attachRowSelection(body, {
+        kind: 'card_charge',
+        rowsById: new Map(rows.map((row) => [row.dataset.id, { paid: false }])),
+        contextActions: [{
+            label: '결제일 일괄보정',
+            enabled: (ids) => ids.length > 0,
+            run: (ids, trigger) => { actionCall = { ids, trigger }; },
+        }],
+    });
+    body.click({ target: rows[0], ctrlKey: true });
+    body.click({ target: rows[1], ctrlKey: true });
+    body.contextmenu({ target: rows[0], preventDefault() {}, clientX: 0, clientY: 0 });
+
+    const menu = wrap.children[0];
+    const action = menu.children.find((item) => item.textContent === '결제일 일괄보정');
+    assert.equal(action.hidden, false);
+    await action.onclick();
+    assert.deepEqual(Array.from(actionCall.ids), ['10', '11']);
+    assert.equal(actionCall.trigger, rows[0]);
+    assert.equal(menu.hidden, true);
+});
+
 test('bulk ledger memo replacement warns that tags may be lost', async () => {
     class Element {
         constructor() {
@@ -77,10 +140,11 @@ test('bulk ledger memo replacement warns that tags may be lost', async () => {
     body.contextmenu({ target: row, preventDefault() {}, clientX: 0, clientY: 0 });
     wrap.children[0].children.find((item) => item.textContent === '메모 한 번에 바꾸기').onclick();
     const form = modalOptions.content;
+    assert.equal(form.children[0].children[0].title, '메모에 #해시태그를 쓸 수 있습니다. 예: #여행');
     form.children[0].children[0].value = '새 메모';
     form.onsubmit({ preventDefault() {} });
     await new Promise(setImmediate);
-    assert.match(confirmation, /기존 #태그가 삭제될 수 있어/);
+    assert.match(confirmation, /기존 #태그가 삭제될 수 있습니다/);
 });
 
 test('context menu totals the selected rows exactly and opens a modal', async () => {
@@ -138,6 +202,7 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
         let copied;
         let copyError;
         let duplicated;
+        let selectedIds;
         const document = {
             createElement: () => new Element(),
             querySelector: () => app,
@@ -161,10 +226,12 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
         attachRowSelection(body, {
             kind, rowsById: new Map(data.map((row, index) => [String(index), row])),
             onSingleSelect() {},
+            onSelectionChange(ids) { selectedIds = ids; },
             onDuplicate(row) { duplicated = row; },
         });
         body.click({ target: rows[0], ctrlKey: true });
         body.click({ target: rows[1], ctrlKey: true });
+        assert.deepEqual([...selectedIds], ['0', '1']);
         const menu = wrap.children[0];
         body.contextmenu({ target: rows[0], preventDefault() {}, clientX: 0, clientY: 0 });
         const duplicate = menu.children.find((item) => item.textContent === '새 거래로 복제');
@@ -184,10 +251,10 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
             assert.equal(input.readOnly, true);
             await copy.onclick();
             assert.equal(copied, amount);
-            assert.equal(message.textContent, '복사했어.');
+            assert.equal(message.textContent, '복사했습니다.');
             copyError = true;
             await copy.onclick();
-            assert.equal(message.textContent, '복사하지 못했어: 권한 거부');
+            assert.equal(message.textContent, '복사하지 못했습니다: 권한 거부');
             copyError = false;
             assert.equal(opened.trigger, rows[0]);
             assert.equal(menu.hidden, true);

@@ -4,13 +4,13 @@ This application uses the third-party components listed below. Source and licens
 
 ## SQLite
 
-**Version:** 3.46.0
+**Version:** 3.54.1
 
 **Source:** [SQLite](https://www.sqlite.org/copyright.html)
 
 **License:** Public Domain
 
-Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
+Bundled by `rusqlite` through `libsqlite3-sys` 0.40.0.
 
 ## Rust packages
 
@@ -20,53 +20,29 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** 0BSD OR MIT OR Apache-2.0
 
-### ahash 0.8.15
-
-**Source:** [crates.io](https://crates.io/crates/ahash/0.8.15)
-
-**License:** MIT OR Apache-2.0
-
-### async-trait 0.1.92
-
-**Source:** [crates.io](https://crates.io/crates/async-trait/0.1.92)
-
-**License:** MIT OR Apache-2.0
-
 ### atomic-waker 1.1.2
 
 **Source:** [crates.io](https://crates.io/crates/atomic-waker/1.1.2)
 
 **License:** Apache-2.0 OR MIT
 
-### axum 0.7.9
+### axum 0.8.9
 
-**Source:** [crates.io](https://crates.io/crates/axum/0.7.9)
-
-**License:** MIT
-
-### axum-core 0.4.5
-
-**Source:** [crates.io](https://crates.io/crates/axum-core/0.4.5)
+**Source:** [crates.io](https://crates.io/crates/axum/0.8.9)
 
 **License:** MIT
 
-### bitflags 1.3.2
+### axum-core 0.5.6
 
-**Source:** [crates.io](https://crates.io/crates/bitflags/1.3.2)
+**Source:** [crates.io](https://crates.io/crates/axum-core/0.5.6)
 
-**License:** MIT/Apache-2.0
+**License:** MIT
 
 ### bitflags 2.13.2
 
 **Source:** [crates.io](https://crates.io/crates/bitflags/2.13.2)
 
 **License:** MIT OR Apache-2.0
-
-### block 0.1.6
-
-**Source:** [crates.io](https://crates.io/crates/block/0.1.6)
-
-**License:** MIT
 
 ### block2 0.6.2
 
@@ -92,15 +68,9 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### cocoa 0.26.1
+### cookie 0.18.3
 
-**Source:** [crates.io](https://crates.io/crates/cocoa/0.26.1)
-
-**License:** MIT OR Apache-2.0
-
-### cocoa-foundation 0.2.1
-
-**Source:** [crates.io](https://crates.io/crates/cocoa-foundation/0.2.1)
+**Source:** [crates.io](https://crates.io/crates/cookie/0.18.3)
 
 **License:** MIT OR Apache-2.0
 
@@ -116,9 +86,9 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### core-graphics 0.24.0
+### core-graphics 0.25.0
 
-**Source:** [crates.io](https://crates.io/crates/core-graphics/0.24.0)
+**Source:** [crates.io](https://crates.io/crates/core-graphics/0.25.0)
 
 **License:** MIT OR Apache-2.0
 
@@ -146,23 +116,23 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### dirs 5.0.1
+### deranged 0.5.9
 
-**Source:** [crates.io](https://crates.io/crates/dirs/5.0.1)
-
-**License:** MIT OR Apache-2.0
-
-### dirs-sys 0.4.1
-
-**Source:** [crates.io](https://crates.io/crates/dirs-sys/0.4.1)
+**Source:** [crates.io](https://crates.io/crates/deranged/0.5.9)
 
 **License:** MIT OR Apache-2.0
 
-### dispatch 0.2.0
+### dirs 7.0.0
 
-**Source:** [crates.io](https://crates.io/crates/dispatch/0.2.0)
+**Source:** [crates.io](https://crates.io/crates/dirs/7.0.0)
 
-**License:** MIT
+**License:** MIT OR Apache-2.0
+
+### dirs-sys 0.5.0
+
+**Source:** [crates.io](https://crates.io/crates/dirs-sys/0.5.0)
+
+**License:** MIT OR Apache-2.0
 
 ### dispatch2 0.3.1
 
@@ -206,6 +176,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
+### foldhash 0.2.0
+
+**Source:** [crates.io](https://crates.io/crates/foldhash/0.2.0)
+
+**License:** Zlib
+
 ### foreign-types 0.5.0
 
 **Source:** [crates.io](https://crates.io/crates/foreign-types/0.5.0)
@@ -248,15 +224,15 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### hashbrown 0.14.5
+### hashbrown 0.17.2
 
-**Source:** [crates.io](https://crates.io/crates/hashbrown/0.14.5)
+**Source:** [crates.io](https://crates.io/crates/hashbrown/0.17.2)
 
 **License:** MIT OR Apache-2.0
 
-### hashlink 0.9.1
+### hashlink 0.12.2
 
-**Source:** [crates.io](https://crates.io/crates/hashlink/0.9.1)
+**Source:** [crates.io](https://crates.io/crates/hashlink/0.12.2)
 
 **License:** MIT OR Apache-2.0
 
@@ -362,27 +338,15 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** Apache-2.0 OR MIT
 
-### instant 0.1.13
-
-**Source:** [crates.io](https://crates.io/crates/instant/0.1.13)
-
-**License:** BSD-3-Clause
-
 ### itoa 1.0.19
 
 **Source:** [crates.io](https://crates.io/crates/itoa/1.0.19)
 
 **License:** MIT OR Apache-2.0
 
-### keyboard-types 0.7.0
+### keyboard-types 0.8.3
 
-**Source:** [crates.io](https://crates.io/crates/keyboard-types/0.7.0)
-
-**License:** MIT OR Apache-2.0
-
-### lazy_static 1.5.1
-
-**Source:** [crates.io](https://crates.io/crates/lazy_static/1.5.1)
+**Source:** [crates.io](https://crates.io/crates/keyboard-types/0.8.3)
 
 **License:** MIT OR Apache-2.0
 
@@ -392,9 +356,9 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### libsqlite3-sys 0.30.1
+### libsqlite3-sys 0.40.0
 
-**Source:** [crates.io](https://crates.io/crates/libsqlite3-sys/0.30.1)
+**Source:** [crates.io](https://crates.io/crates/libsqlite3-sys/0.40.0)
 
 **License:** MIT
 
@@ -410,21 +374,15 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### malloc_buf 0.0.6
+### matchit 0.8.4
 
-**Source:** [crates.io](https://crates.io/crates/malloc_buf/0.0.6)
-
-**License:** MIT
-
-### matchit 0.7.3
-
-**Source:** [crates.io](https://crates.io/crates/matchit/0.7.3)
+**Source:** [crates.io](https://crates.io/crates/matchit/0.8.4)
 
 **License:** MIT AND BSD-3-Clause
 
-### memchr 2.8.3
+### memchr 2.8.4
 
-**Source:** [crates.io](https://crates.io/crates/memchr/2.8.3)
+**Source:** [crates.io](https://crates.io/crates/memchr/2.8.4)
 
 **License:** Unlicense OR MIT
 
@@ -452,23 +410,23 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT
 
-### muda 0.15.3
+### muda 0.22.2
 
-**Source:** [crates.io](https://crates.io/crates/muda/0.15.3)
+**Source:** [crates.io](https://crates.io/crates/muda/0.22.2)
 
 **License:** Apache-2.0 OR MIT
+
+### num-conv 0.2.2
+
+**Source:** [crates.io](https://crates.io/crates/num-conv/0.2.2)
+
+**License:** MIT OR Apache-2.0
 
 ### num-traits 0.2.19
 
 **Source:** [crates.io](https://crates.io/crates/num-traits/0.2.19)
 
 **License:** MIT OR Apache-2.0
-
-### objc 0.2.7
-
-**Source:** [crates.io](https://crates.io/crates/objc/0.2.7)
-
-**License:** MIT
 
 ### objc2 0.6.5
 
@@ -488,53 +446,35 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** Zlib OR Apache-2.0 OR MIT
 
-### objc2-foundation 0.3.2
-
-**Source:** [crates.io](https://crates.io/crates/objc2-foundation/0.3.2)
-
-**License:** MIT
-
-### objc_exception 0.1.2
-
-**Source:** [crates.io](https://crates.io/crates/objc_exception/0.1.2)
-
-**License:** MIT
-
-### objc_id 0.1.1
-
-**Source:** [crates.io](https://crates.io/crates/objc_id/0.1.1)
-
-**License:** MIT
-
-### objc-sys 0.3.5
-
-**Source:** [crates.io](https://crates.io/crates/objc-sys/0.3.5)
-
-**License:** MIT
-
-### objc2 0.5.3
-
-**Source:** [crates.io](https://crates.io/crates/objc2/0.5.3)
-
-**License:** MIT
-
-### objc2-app-kit 0.2.2
-
-**Source:** [crates.io](https://crates.io/crates/objc2-app-kit/0.2.2)
-
-**License:** MIT
-
 ### objc2-encode 4.1.0
 
 **Source:** [crates.io](https://crates.io/crates/objc2-encode/4.1.0)
 
 **License:** MIT
 
-### objc2-foundation 0.2.2
+### objc2-exception-helper 0.1.1
 
-**Source:** [crates.io](https://crates.io/crates/objc2-foundation/0.2.2)
+**Source:** [crates.io](https://crates.io/crates/objc2-exception-helper/0.1.1)
+
+**License:** Zlib OR Apache-2.0 OR MIT
+
+### objc2-foundation 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-foundation/0.3.2)
 
 **License:** MIT
+
+### objc2-uniform-type-identifiers 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-uniform-type-identifiers/0.3.2)
+
+**License:** Zlib OR Apache-2.0 OR MIT
+
+### objc2-web-kit 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-web-kit/0.3.2)
+
+**License:** Zlib OR Apache-2.0 OR MIT
 
 ### once_cell 1.21.4
 
@@ -560,9 +500,9 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** Apache-2.0 OR MIT
 
-### png 0.17.16
+### png 0.18.1
 
-**Source:** [crates.io](https://crates.io/crates/png/0.17.16)
+**Source:** [crates.io](https://crates.io/crates/png/0.18.1)
 
 **License:** MIT OR Apache-2.0
 
@@ -571,6 +511,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 **Source:** [crates.io](https://crates.io/crates/potential_utf/0.1.6)
 
 **License:** Unicode-3.0
+
+### powerfmt 0.2.1
+
+**Source:** [crates.io](https://crates.io/crates/powerfmt/0.2.1)
+
+**License:** MIT OR Apache-2.0
 
 ### proc-macro2 1.0.107
 
@@ -602,35 +548,23 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0 OR Zlib
 
-### rfd 0.15.4
+### rfd 0.18.0
 
-**Source:** [crates.io](https://crates.io/crates/rfd/0.15.4)
-
-**License:** MIT
-
-### rusqlite 0.32.1
-
-**Source:** [crates.io](https://crates.io/crates/rusqlite/0.32.1)
+**Source:** [crates.io](https://crates.io/crates/rfd/0.18.0)
 
 **License:** MIT
 
-### rustversion 1.0.23
+### rusqlite 0.43.0
 
-**Source:** [crates.io](https://crates.io/crates/rustversion/1.0.23)
+**Source:** [crates.io](https://crates.io/crates/rusqlite/0.43.0)
 
-**License:** MIT OR Apache-2.0
+**License:** MIT
 
 ### ryu 1.0.23
 
 **Source:** [crates.io](https://crates.io/crates/ryu/1.0.23)
 
 **License:** Apache-2.0 OR BSL-1.0
-
-### scopeguard 1.2.0
-
-**Source:** [crates.io](https://crates.io/crates/scopeguard/1.2.0)
-
-**License:** MIT OR Apache-2.0
 
 ### serde 1.0.229
 
@@ -698,21 +632,15 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT OR Apache-2.0
 
-### syn 2.0.119
-
-**Source:** [crates.io](https://crates.io/crates/syn/2.0.119)
-
-**License:** MIT OR Apache-2.0
-
 ### syn 3.0.10
 
 **Source:** [crates.io](https://crates.io/crates/syn/3.0.10)
 
 **License:** MIT OR Apache-2.0
 
-### sync_wrapper 1.0.2
+### sync_wrapper 1.0.3
 
-**Source:** [crates.io](https://crates.io/crates/sync_wrapper/1.0.2)
+**Source:** [crates.io](https://crates.io/crates/sync_wrapper/1.0.3)
 
 **License:** Apache-2.0
 
@@ -722,21 +650,39 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT
 
-### tao 0.30.8
+### tao 0.38.0
 
-**Source:** [crates.io](https://crates.io/crates/tao/0.30.8)
+**Source:** [crates.io](https://crates.io/crates/tao/0.38.0)
 
 **License:** Apache-2.0
 
-### thiserror 1.0.69
+### thiserror 2.0.21
 
-**Source:** [crates.io](https://crates.io/crates/thiserror/1.0.69)
+**Source:** [crates.io](https://crates.io/crates/thiserror/2.0.21)
 
 **License:** MIT OR Apache-2.0
 
-### thiserror-impl 1.0.69
+### thiserror-impl 2.0.21
 
-**Source:** [crates.io](https://crates.io/crates/thiserror-impl/1.0.69)
+**Source:** [crates.io](https://crates.io/crates/thiserror-impl/2.0.21)
+
+**License:** MIT OR Apache-2.0
+
+### time 0.3.55
+
+**Source:** [crates.io](https://crates.io/crates/time/0.3.55)
+
+**License:** MIT OR Apache-2.0
+
+### time-core 0.1.9
+
+**Source:** [crates.io](https://crates.io/crates/time-core/0.1.9)
+
+**License:** MIT OR Apache-2.0
+
+### time-macros 0.2.32
+
+**Source:** [crates.io](https://crates.io/crates/time-macros/0.2.32)
 
 **License:** MIT OR Apache-2.0
 
@@ -800,27 +746,21 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** (MIT OR Apache-2.0) AND Unicode-3.0
 
-### unicode-segmentation 1.13.3
-
-**Source:** [crates.io](https://crates.io/crates/unicode-segmentation/1.13.3)
-
-**License:** MIT OR Apache-2.0
-
 ### url 2.5.9
 
 **Source:** [crates.io](https://crates.io/crates/url/2.5.9)
 
 **License:** MIT OR Apache-2.0
 
-### utf_types 1.0.0
-
-**Source:** [crates.io](https://crates.io/crates/utf_types/1.0.0)
-
-**License:** Apache-2.0 OR MIT
-
 ### utf8_iter 1.1.0
 
 **Source:** [crates.io](https://crates.io/crates/utf8_iter/1.1.0)
+
+**License:** Apache-2.0 OR MIT
+
+### utf_types 1.0.0
+
+**Source:** [crates.io](https://crates.io/crates/utf_types/1.0.0)
 
 **License:** Apache-2.0 OR MIT
 
@@ -830,9 +770,9 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** Unicode-3.0
 
-### wry 0.45.0
+### wry 0.58.2
 
-**Source:** [crates.io](https://crates.io/crates/wry/0.45.0)
+**Source:** [crates.io](https://crates.io/crates/wry/0.58.2)
 
 **License:** Apache-2.0 OR MIT
 
@@ -847,12 +787,6 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 **Source:** [crates.io](https://crates.io/crates/yoke-derive/0.8.4)
 
 **License:** Unicode-3.0
-
-### zerocopy 0.8.66
-
-**Source:** [crates.io](https://crates.io/crates/zerocopy/0.8.66)
-
-**License:** BSD-2-Clause OR Apache-2.0 OR MIT
 
 ### zerofrom 0.1.8
 

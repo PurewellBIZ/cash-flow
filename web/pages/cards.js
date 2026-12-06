@@ -18,6 +18,49 @@ const selectedPaymentPreview = (cardId, ids) => api(`/api/cards/${encodeURICompo
     body: JSON.stringify({ ids }),
 });
 
+function cardPayDateDialog(container, modalTemplates, message, confirmLabel, trigger) {
+    return new Promise((resolve) => {
+        const heading = document.createElement('h2');
+        heading.id = 'card-pay-date-dialog-title';
+        heading.textContent = '결제일 일괄보정';
+        const content = document.createElement('div');
+        content.className = 'box';
+        const text = document.createElement('p');
+        text.textContent = message;
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = confirmLabel ? 'cancel-edit' : 'go';
+        cancel.textContent = confirmLabel ? '취소' : '확인';
+        content.append(text, cancel);
+        let confirmed = false;
+        const modal = createModal(modalTemplates, {
+            trigger,
+            heading,
+            content,
+            onClose: () => {
+                setNavigationGuard(null);
+                modal.element.remove();
+                resolve(confirmed);
+            },
+        });
+        cancel.onclick = () => modal.close();
+        if (confirmLabel) {
+            const confirm = document.createElement('button');
+            confirm.type = 'button';
+            confirm.className = 'go';
+            confirm.textContent = confirmLabel;
+            confirm.onclick = () => {
+                confirmed = true;
+                modal.close();
+            };
+            content.append(confirm);
+        }
+        container.append(modal.element);
+        setNavigationGuard(() => false);
+        modal.open();
+    });
+}
+
 function attachCardSchedule(page, templates, modalTemplates) {
     const trigger = page.querySelector('#card-schedule-open');
     trigger.onclick = () => openCardSchedule(page, templates, modalTemplates, trigger);
@@ -91,7 +134,7 @@ let payMonth = today().slice(0, 7);
 let currentPage = 1;
 let cardsRequest = 0;
 
-export async function cards(version, requestedId = '', resetMonth = true, focusRequest = null) {
+export async function cards(version, requestedId = '', resetMonth = true, focusRequest = null, draft = null) {
     const request = ++cardsRequest;
     try {
         const [templates, modalTemplates, amountTemplates, itemTemplates, categoryTemplates, cardsData, categories, items] = await Promise.all([
@@ -106,10 +149,11 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         ]);
         if (request !== cardsRequest) return;
         const page = cloneTemplate(templates);
+        const container = page.querySelector('.transaction-wrap');
         attachCardSchedule(page, templates, modalTemplates);
         const cardId = String(requestedId || cardsData[0]?.id || '');
         const selectedCard = cardsData.find((card) => String(card.id) === cardId);
-        const nextPayment = selectedCard ? nextCardPayDate(today(), selectedCard.pay_day) : '';
+        const nextPayment = selectedCard ? nextCardPayDate(today(), selectedCard) : '';
         if (resetMonth) {
             payMonth = (nextPayment || today()).slice(0, 7);
             currentPage = 1;
@@ -206,6 +250,9 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             onChange: (value) => { form.elements.namedItem('title').value = value; },
         });
         itemInput.setTemplates(items.items);
+        const installmentInput = form.elements.namedItem('installments');
+        const installmentHelp = installmentInput.title;
+        const payDateInput = form.elements.namedItem('pay_date');
         let amount = '';
         let fee = '0';
         let edit = null;
@@ -228,9 +275,9 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
 
         const setPayDate = () => {
             if (!payDateManual && selectedCard) {
-                const next = nextCardPayDate(form.elements.namedItem('used_date').value, selectedCard.pay_day);
-                form.elements.namedItem('pay_date').value = next;
-                form.querySelector('#pay-date-help').textContent = next ? '자동 입력된 날짜는 거래일 이후 가장 가까운 결제일이야.' : '카드 결제일을 확인하고 첫 결제일을 직접 입력해야 해.';
+                const next = nextCardPayDate(form.elements.namedItem('used_date').value, selectedCard);
+                payDateInput.value = next;
+                payDateInput.title = next ? '자동 입력된 날짜는 거래일과 카드 설정에 따라 계산했습니다.' : '카드 결제일을 확인하고 첫 결제일을 직접 입력해야 합니다.';
             }
 
         };
@@ -241,11 +288,11 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             payDateManual = false;
             form.reset();
             form.elements.namedItem('used_date').value = today();
+            installmentInput.title = installmentHelp;
             form.querySelector('#card-entry-id-field').hidden = true;
             form.querySelector('#card-charge-cancel').hidden = true;
-            form.querySelector('#card-duplicate-note').hidden = true;
             form.querySelector('.go').textContent = '저장하기 (F12)';
-            form.elements.namedItem('installments').disabled = false;
+            installmentInput.disabled = false;
             form.querySelector('#pay-date-label').textContent = '첫 결제일';
             itemInput.setValue('');
             categoryPicker.setValue('');
@@ -262,12 +309,12 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             form.elements.namedItem('used_date').value = row.used_date || '';
             form.elements.namedItem('pay_date').value = row.pay_date || '';
             form.elements.namedItem('installments').value = row.installments || 0;
-            form.elements.namedItem('installments').disabled = true;
+            installmentInput.disabled = true;
             form.elements.namedItem('memo').value = row.memo || '';
             form.elements.namedItem('category_code').value = row.category_code || '';
             form.querySelector('#card-entry-id-field').hidden = false;
             form.querySelector('#card-charge-cancel').hidden = false;
-            form.querySelector('#card-duplicate-note').hidden = true;
+            installmentInput.title = installmentHelp;
             form.querySelector('.go').textContent = '수정하기 (F12)';
             form.querySelector('#pay-date-label').textContent = '결제일';
             itemInput.setValue(row.title || '');
@@ -278,7 +325,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         for (const row of result.rows) {
             const element = cloneTemplate(templates, 'row').firstElementChild;
             element.dataset.id = row.id;
-            element.classList.toggle('selected', edit?.id === row.id);
+            element.classList.toggle('selected', draft?.selectedIds.includes(row.id) ?? false);
             element.querySelector('.id').textContent = row.id;
             element.querySelector('.used-date').textContent = shortDate(row.used_date);
             element.querySelector('.used-date').title = row.used_date || '';
@@ -295,7 +342,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             element.querySelector('.memo').textContent = row.memo || '';
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
-                if (confirm('이 회차만 삭제할까?')) runAction(async () => {
+                if (confirm('이 회차만 삭제할까요?')) runAction(async () => {
                     await api(`/api/cards/${cardId}/charges?entry=${row.id}`, { method: 'DELETE' });
                     await cards(version, cardId, false);
                 });
@@ -303,6 +350,62 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             body.append(element);
         }
         const rowsById = new Map(result.rows.map((row) => [String(row.id), row]));
+        let correctingPayDates = false;
+        const recalculatePayDates = async (ids, trigger) => {
+            if (correctingPayDates) return;
+            correctingPayDates = true;
+            try {
+                if (!await cardPayDateDialog(
+                    container,
+                    modalTemplates,
+                    `선택한 ${ids.length}건의 결제일을 카드 설정과 할부 회차에 맞게 다시 계산할까요?`,
+                    '보정하기',
+                    trigger,
+                )) return;
+                const draft = {
+                    editRow: edit ? { ...edit } : null,
+                    selectedIds: [...ids],
+                    values: Object.fromEntries(new FormData(form)),
+                    installments: form.elements.namedItem('installments').value,
+                    installmentTitle: installmentInput.title,
+                    amount,
+                    fee,
+                    payDateManual,
+                    installmentsDisabled: form.elements.namedItem('installments').disabled,
+                    cancelHidden: form.querySelector('#card-charge-cancel').hidden,
+                    submitText: form.querySelector('.go').textContent,
+                    payDateLabel: form.querySelector('#pay-date-label').textContent,
+                    payDateTitle: payDateInput.title,
+                };
+                form.inert = true;
+                setNavigationGuard(() => !correctingPayDates);
+                const result = await api(`/api/cards/${encodeURIComponent(cardId)}/charges/pay-date`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ ids }),
+                });
+                if (!container.isConnected) return;
+                const updatedEdit = result.updated.find((row) => row.id === String(draft.editRow?.id));
+                if (updatedEdit) {
+                    draft.editRow.pay_date = updatedEdit.pay_date;
+                    draft.values.pay_date = updatedEdit.pay_date;
+                }
+                for (const row of result.updated) {
+                    const month = row.pay_date.slice(0, 7);
+                    if (month > payMonth) payMonth = month;
+                }
+                await cardPayDateDialog(container, modalTemplates, `결제예정일 ${result.count}건을 보정했습니다.`, null, trigger);
+                if (container.isConnected) await cards(version, cardId, false, null, draft);
+            } catch (error) {
+                console.error(error);
+                if (container.isConnected) {
+                    await cardPayDateDialog(container, modalTemplates, `결제일을 보정하지 못했습니다: ${error.message}`, null, trigger);
+                }
+            } finally {
+                if (form.isConnected) form.inert = false;
+                correctingPayDates = false;
+                setNavigationGuard(null);
+            }
+        };
         attachRowSelection(body, {
             onSingleSelect: (element) => selectRow(rowsById.get(element.dataset.id)),
             onDuplicate: (row) => {
@@ -312,7 +415,9 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
                 form.elements.namedItem('installments').value = '0';
                 form.elements.namedItem('memo').value = row.memo || '';
                 form.querySelector('#card-charge-cancel').hidden = false;
-                form.querySelector('#card-duplicate-note').hidden = !(row.installments > 0);
+                installmentInput.title = row.installments > 0
+                    ? `${installmentHelp} 선택한 할부 회차의 금액과 수수료를 일시불로 복제합니다.`
+                    : installmentHelp;
                 itemInput.setValue(row.title || '');
                 amountInput.setValue(amount);
                 feeInput.setValue(fee);
@@ -329,7 +434,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             ownerId: cardId,
             onUpdated: () => cards(version, cardId, false),
             isSelectable: (category) => !String(category.code).startsWith('0'),
-            contextAction: {
+            contextActions: [{
                 label: '선택한 것 결제하기',
                 enabled: (ids) => ids.length > 0 && ids.every((id) => rowsById.get(id)?.paid === false),
                 run: async (ids) => {
@@ -339,7 +444,11 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
                         await window.go('card-payment', cardId, month, preview, ids);
                     }
                 },
-            },
+            }, {
+                label: '결제일 일괄보정',
+                enabled: (ids) => ids.length > 0 && ids.every((id) => rowsById.get(id)?.paid === false),
+                run: recalculatePayDates,
+            }],
         });
 
         const payment = result.payment;
@@ -351,14 +460,14 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             page.querySelector('#card-payment-amount').textContent = `결제 예정 금액: ${money(payment.amount)}원`;
             paymentSummary.classList.toggle('card-payment-urgent', days !== null && days <= 3);
         } else {
-            page.querySelector('#card-payment-date').textContent = '결제일이 지정된 미결제 내역이 없어.';
+            page.querySelector('#card-payment-date').textContent = '결제일이 지정된 미결제 내역이 없습니다.';
         }
         if (result.undatedCount > 0) {
             page.querySelector('#card-payment-note').textContent = `결제일 미입력 미결제 ${result.undatedCount}건 제외`;
         }
         page.querySelector('#card-empty').hidden = result.rows.length !== 0;
         form.elements.namedItem('used_date').onchange = () => { payDateManual = false; setPayDate(); };
-        form.elements.namedItem('pay_date').onchange = () => { payDateManual = true; };
+        payDateInput.onchange = () => { payDateManual = true; };
         form.onsubmit = (event) => {
             event.preventDefault();
             const submit = form.querySelector('.go');
@@ -383,7 +492,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
                     const url = edit ? `/api/cards/${cardId}/charges?entry=${edit.id}` : `/api/cards/${cardId}/charges`;
                     const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
                     saved = true;
-                    if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했어.`);
+                    if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했습니다.`);
                     await cards(version, cardId, false, focus);
                 } finally {
                     submit.disabled = saved;
@@ -392,9 +501,33 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         };
         form.querySelector('#card-charge-cancel').onclick = reset;
         reset();
+        if (draft) {
+            if (draft.editRow) selectRow(draft.editRow);
+            const values = draft.values;
+            form.elements.namedItem('used_date').value = values.used_date || '';
+            form.elements.namedItem('pay_date').value = values.pay_date || '';
+            form.elements.namedItem('installments').value = draft.installments;
+            installmentInput.title = draft.installmentTitle;
+            form.elements.namedItem('memo').value = values.memo || '';
+            form.elements.namedItem('category_code').value = values.category_code || '';
+            itemInput.setValue(values.title || '');
+            amount = draft.amount;
+            fee = draft.fee;
+            amountInput.setValue(amount);
+            feeInput.setValue(fee);
+            categoryPicker.setValue(values.category_code || '');
+            payDateManual = draft.payDateManual;
+            installmentInput.disabled = draft.installmentsDisabled;
+            form.querySelector('#card-charge-cancel').hidden = draft.cancelHidden;
+            form.querySelector('.go').textContent = draft.submitText;
+            form.querySelector('#pay-date-label').textContent = draft.payDateLabel;
+            payDateInput.title = draft.payDateTitle;
+        }
         const restoreFocus = focusRequest && (!focusRequest.form || focusRequest.form.isConnected) &&
             document.activeElement === focusRequest.active;
-        if (request === cardsRequest && shell('카드', page, version, true) && restoreFocus) itemInput.input.focus();
+        if (request === cardsRequest && shell('카드', page, version, true)) {
+            if (restoreFocus) itemInput.input.focus();
+        }
     } catch (error) {
         if (request === cardsRequest) showError(error, version, '카드');
     }
@@ -416,7 +549,7 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
     page.querySelector('#payment-heading').textContent = `${preview.company || ''} ${preview.name || ''} · ${paymentIds ? '선택 내역' : month} 결제 예정`.trim();
     page.querySelector('#payment-account').textContent = preview.account_exists
         ? `연결 통장: ${[preview.account_bank, preview.account_number, preview.account_owner].filter(Boolean).join(' / ')}`
-        : '연결 통장이 없어. 통장에 추가하려면 카드 관리에서 연결해야 해.';
+        : '연결 통장이 없습니다. 통장에 추가하려면 카드 관리에서 연결해야 합니다.';
     let amountTotal = 0n;
     let feeTotal = 0n;
     for (const row of preview.rows) {
@@ -463,11 +596,11 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
                 }),
             });
             completed = true;
-            await showAlert(`${result.count}건을 결제했어.`);
+            await showAlert(`${result.count}건을 결제했습니다.`);
             busy = false;
             await window.go('cards', cardId, month);
         } catch (reason) {
-            error.textContent = completed ? `결제는 완료됐지만 화면을 갱신하지 못했어: ${reason.message}` : reason.message;
+            error.textContent = completed ? `결제는 완료됐지만 화면을 갱신하지 못했습니다: ${reason.message}` : reason.message;
             error.hidden = false;
             busy = false;
             submit.disabled = completed;

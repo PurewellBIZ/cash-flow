@@ -45,7 +45,7 @@ pub(super) async fn create_item(
 ) -> Response {
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 100 {
-        return error("품목은 1~100자여야 해.", StatusCode::BAD_REQUEST);
+        return error("품목은 1~100자여야 합니다.", StatusCode::BAD_REQUEST);
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -63,7 +63,7 @@ pub(super) async fn update_item(
 ) -> Response {
     let title = input.title.trim();
     if input.id < 1 || title.is_empty() || title.chars().count() > 100 {
-        return error("품목은 1~100자여야 해.", StatusCode::BAD_REQUEST);
+        return error("품목은 1~100자여야 합니다.", StatusCode::BAD_REQUEST);
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -73,7 +73,7 @@ pub(super) async fn update_item(
         "UPDATE item_templates SET title=? WHERE id=?",
         params![title, input.id],
     ) {
-        Ok(0) => error("품목 템플릿을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => error("품목 템플릿을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => template_write_error(e, "품목"),
     }
@@ -92,7 +92,7 @@ pub(super) async fn delete_item(
         Err(e) => return e,
     };
     match db.execute("DELETE FROM item_templates WHERE id=?", [id]) {
-        Ok(0) => error("품목 템플릿을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => error("품목 템플릿을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }

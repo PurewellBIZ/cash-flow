@@ -1,5 +1,5 @@
 use chrono::{Local, NaiveDate, NaiveDateTime};
-use rusqlite::{Connection, DatabaseName, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, MAIN_DB};
 use serde::Deserialize;
 #[cfg(windows)]
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
@@ -83,7 +83,7 @@ impl StoragePaths {
         let db_path = std::path::absolute(db_path)?;
         let data = db_path
             .parent()
-            .ok_or("데이터 파일의 상위 폴더를 찾을 수 없어.")?
+            .ok_or("데이터 파일의 상위 폴더를 찾을 수 없습니다.")?
             .to_path_buf();
         Ok(Self {
             data,
@@ -96,9 +96,9 @@ impl StoragePaths {
 pub(crate) fn explorer_directory(path: &FsPath) -> Result<String, Box<dyn std::error::Error>> {
     let path = fs::canonicalize(path)?;
     if !path.is_dir() {
-        return Err(format!("폴더가 아니야: {}", path.display()).into());
+        return Err(format!("폴더가 아닙니다: {}", path.display()).into());
     }
-    let text = path.to_str().ok_or("폴더 경로를 표시할 수 없어.")?;
+    let text = path.to_str().ok_or("폴더 경로를 표시할 수 없습니다.")?;
     if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         Ok(format!(r"\\{unc}"))
     } else if let Some(disk) = text
@@ -117,7 +117,7 @@ pub(crate) fn application_directories(
     #[cfg(not(windows))]
     {
         let _ = executable;
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
         return Ok(user_directories(&local));
     }
 
@@ -178,7 +178,7 @@ fn parse_application_directories(
         if line.starts_with('[') && line.ends_with(']') {
             in_main = line[1..line.len() - 1].trim().eq_ignore_ascii_case("main");
             if in_main && std::mem::replace(&mut main_seen, true) {
-                return Err("[main] 섹션이 중복됐어.".into());
+                return Err("[main] 섹션이 중복됐습니다.".into());
             }
             continue;
         }
@@ -196,29 +196,33 @@ fn parse_application_directories(
         };
         let value = value.trim();
         if value.is_empty() || target.replace(value).is_some() {
-            return Err(format!("설정이 비어 있거나 중복됐어: {}", key.trim()));
+            return Err(format!("설정이 비어 있거나 중복됐습니다: {}", key.trim()));
         }
     }
-    let method = method.ok_or("[main] install_method가 없어.")?;
+    let method = method.ok_or("[main] install_method가 없습니다.")?;
     let path = |value: Option<&str>, name: &str| -> Result<PathBuf, String> {
-        let value = value.ok_or_else(|| format!("[main] {name}가 없어."))?;
+        let value = value.ok_or_else(|| format!("[main] {name}가 없습니다."))?;
         let path = if let Some(suffix) = value.strip_prefix("%LOCALDATA%") {
             if !suffix.is_empty() && !suffix.starts_with('\\') && !suffix.starts_with('/') {
-                return Err(format!("{name}: %LOCALDATA% 뒤에는 경로 구분자가 필요해."));
+                return Err(format!(
+                    "{name}: %LOCALDATA% 뒤에는 경로 구분자가 필요합니다."
+                ));
             }
-            let local = local_data.ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
+            let local = local_data.ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
             local.join(suffix.trim_start_matches(['\\', '/']))
         } else {
             PathBuf::from(value)
         };
         if !path.is_absolute() || value.contains('%') && !value.starts_with("%LOCALDATA%") {
-            return Err(format!("{name}: 절대 경로 또는 %LOCALDATA% 경로가 필요해."));
+            return Err(format!(
+                "{name}: 절대 경로 또는 %LOCALDATA% 경로가 필요합니다."
+            ));
         }
         if value
             .strip_prefix("%LOCALDATA%")
             .is_some_and(|suffix| suffix.contains('%'))
         {
-            return Err(format!("{name}: 알 수 없는 환경 변수가 있어."));
+            return Err(format!("{name}: 알 수 없는 환경 변수가 있습니다."));
         }
         Ok(path)
     };
@@ -233,7 +237,7 @@ pub(crate) fn executable_directory() -> Result<PathBuf, Box<dyn std::error::Erro
     let exe = std::env::current_exe()?;
     Ok(exe
         .parent()
-        .ok_or("실행 파일의 상위 폴더를 찾을 수 없어.")?
+        .ok_or("실행 파일의 상위 폴더를 찾을 수 없습니다.")?
         .to_path_buf())
 }
 
@@ -261,7 +265,7 @@ fn resolve_db_path(
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     if let Some(path) = override_path {
         if path.is_empty() {
-            return Err("CASHFLOW_DB_PATH가 비어 있어.".into());
+            return Err("CASHFLOW_DB_PATH가 비어 있습니다.".into());
         }
         return Ok(PathBuf::from(path));
     }
@@ -326,7 +330,7 @@ fn unique_snapshot(
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 match index.checked_add(1) {
                     Some(next) => index = next,
-                    None => break Err("백업 파일명을 생성할 수 없어.".to_owned()),
+                    None => break Err("백업 파일명을 생성할 수 없습니다.".to_owned()),
                 }
             }
             Err(err) => break Err(err.to_string()),
@@ -346,7 +350,7 @@ fn unique_snapshot(
         Ok(false) => {
             fs::remove_file(&temporary)?;
             fs::remove_dir(path.parent().expect("backup path has parent"))?;
-            return Err("백업 파일이 이미 존재해.".into());
+            return Err("백업 파일이 이미 존재합니다.".into());
         }
         Err(err) => {
             fs::remove_file(&temporary).map_err(|cleanup| {
@@ -442,7 +446,7 @@ fn temporary_snapshot(
         .write(true)
         .create_new(true)
         .open(&path)?;
-    if let Err(err) = db.backup(DatabaseName::Main, &path, None) {
+    if let Err(err) = db.backup(MAIN_DB, &path, rusqlite::backup::NO_PROGRESS) {
         fs::remove_file(&path).map_err(|cleanup| {
             format!("백업 실패: {err}; 불완전한 백업 파일 삭제 실패: {cleanup}")
         })?;
@@ -470,14 +474,14 @@ fn publish_backup(
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
             let metadata = fs::symlink_metadata(&target_directory)?;
             if !metadata.file_type().is_dir() {
-                return Err("백업 폴더 경로가 디렉터리가 아니야.".into());
+                return Err("백업 폴더 경로가 디렉터리가 아닙니다.".into());
             }
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
                 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
                 if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                    return Err("링크된 백업 폴더에는 저장할 수 없어.".into());
+                    return Err("링크된 백업 폴더에는 저장할 수 없습니다.".into());
                 }
             }
         }
@@ -486,7 +490,7 @@ fn publish_backup(
     let path = target_directory.join("cashflow.sqlite");
     if let Some(live_db) = &live_db {
         if path.try_exists()? && fs::canonicalize(&path)? == *live_db {
-            return Err("백업 경로가 사용 중인 데이터베이스와 같아.".into());
+            return Err("백업 경로가 사용 중인 데이터베이스와 같습니다.".into());
         }
     }
     let temporary = temporary_snapshot(db, directory)?;
@@ -507,7 +511,8 @@ fn backup_retention_days(db: &Connection) -> Result<u32, Box<dyn std::error::Err
         [],
         |row| row.get(0),
     )?;
-    parse_backup_retention_days(&value).ok_or_else(|| "백업 보관 일수 설정이 올바르지 않아.".into())
+    parse_backup_retention_days(&value)
+        .ok_or_else(|| "백업 보관 일수 설정이 올바르지 않습니다.".into())
 }
 
 #[cfg(windows)]
@@ -579,7 +584,7 @@ pub(crate) fn migrate_legacy_db(
     if path.try_exists()? || !legacy.try_exists()? {
         return Ok(());
     }
-    let parent = path.parent().ok_or("데이터 폴더를 찾을 수 없어.")?;
+    let parent = path.parent().ok_or("데이터 폴더를 찾을 수 없습니다.")?;
     let source = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     source.busy_timeout(std::time::Duration::from_secs(5))?;
     let temporary = temporary_snapshot(&source, parent)?;
@@ -676,7 +681,7 @@ const DEFAULT_HOLIDAYS: &[(&str, &str)] =
 fn current_app_version() -> Result<String, Box<dyn std::error::Error>> {
     let timestamp = env!("CASHFLOW_BUILD_TIMESTAMP").parse::<i64>()?;
     let date = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
-        .ok_or_else(|| std::io::Error::other("빌드 날짜가 올바르지 않아."))?;
+        .ok_or_else(|| std::io::Error::other("빌드 날짜가 올바르지 않습니다."))?;
     Ok(format!(
         "{}-{}",
         env!("CASHFLOW_VERSION"),
@@ -719,7 +724,7 @@ fn parse_holidays(
             || !matches!(holiday.lunar, 0 | 1)
         {
             return Err(format!(
-                "{filename} 휴일 유형 또는 여부가 올바르지 않아: {}",
+                "{filename} 휴일 유형 또는 여부가 올바르지 않습니다: {}",
                 holiday.name
             )
             .into());
@@ -769,7 +774,7 @@ pub(crate) fn import_holiday_file(
     let filename = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or("파일 이름이 올바르지 않아.")?;
+        .ok_or("파일 이름이 올바르지 않습니다.")?;
     let json = fs::read_to_string(path).map_err(|err| format!("{filename} 읽기 실패: {err}"))?;
     let holidays = parse_holidays(filename, &json, false)?;
     let mut missing = false;
@@ -804,7 +809,7 @@ pub(crate) fn seed_default_templates(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let defaults: DefaultTemplates =
         serde_json::from_str(include_str!("../defaults/templates.json"))
-            .map_err(|err| format!("기본 템플릿을 읽지 못했어: {err}"))?;
+            .map_err(|err| format!("기본 템플릿을 읽지 못했습니다: {err}"))?;
     for (enabled, values, sql) in [
         (
             banks,
@@ -824,7 +829,7 @@ pub(crate) fn seed_default_templates(
         for value in values {
             let title = value.trim();
             if title.is_empty() || title.chars().count() > 100 {
-                return Err("기본 템플릿 이름은 1~100자여야 해.".into());
+                return Err("기본 템플릿 이름은 1~100자여야 합니다.".into());
             }
             stmt.execute([title])?;
         }
@@ -845,7 +850,7 @@ fn seed_default_categories(
     let valid_name = |name: &str| !name.trim().is_empty() && name.trim().chars().count() <= 50;
     for group in groups {
         if !valid_code(&group.code) || !valid_name(&group.group) {
-            return Err("기본 대분류의 코드 또는 이름이 올바르지 않아.".into());
+            return Err("기본 대분류의 코드 또는 이름이 올바르지 않습니다.".into());
         }
         tx.execute(
             "INSERT INTO category_groups(code,name) VALUES(?1,?2)",
@@ -853,7 +858,7 @@ fn seed_default_categories(
         )?;
         for category in &group.subcategories {
             if !valid_code(&category.code) || !valid_name(&category.name) {
-                return Err("기본 소분류의 코드 또는 이름이 올바르지 않아.".into());
+                return Err("기본 소분류의 코드 또는 이름이 올바르지 않습니다.".into());
             }
             tx.execute(
                 "INSERT INTO categories(code,name) VALUES(?1,?2)",
@@ -907,7 +912,7 @@ fn initialize_schema(
     if new_database {
         let defaults: DefaultTemplates =
             serde_json::from_str(include_str!("../defaults/templates.json"))
-                .map_err(|err| format!("기본 템플릿을 읽지 못했어: {err}"))?;
+                .map_err(|err| format!("기본 템플릿을 읽지 못했습니다: {err}"))?;
         seed_default_categories(&tx, &defaults.categories)?;
     }
     if !bank_templates_exist || !card_templates_exist {
@@ -1022,7 +1027,14 @@ mod tests {
                     r.get(0)
                 })
             };
-            let normalize = |sql: String| sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            let normalize = |sql: String| {
+                sql.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .replace(" (", "(")
+                    .replace("( ", "(")
+                    .replace(" )", ")")
+            };
             assert_eq!(normalize(sql(&db)?), normalize(sql(&fresh)?), "{name}");
         }
         db.execute_batch(
@@ -1404,9 +1416,11 @@ mod tests {
     #[test]
     fn default_holidays_seed_new_and_migrated_databases_without_overwriting_existing_data(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let (_, json) = DEFAULT_HOLIDAYS.first().ok_or("기본 휴일 파일이 없어")?;
+        let (_, json) = DEFAULT_HOLIDAYS
+            .first()
+            .ok_or("기본 휴일 파일이 없습니다.")?;
         let defaults: Vec<HolidayRecord> = serde_json::from_str(json)?;
-        let first = defaults.first().ok_or("기본 휴일 데이터가 없어")?;
+        let first = defaults.first().ok_or("기본 휴일 데이터가 없습니다.")?;
         let count = |db: &Connection| -> rusqlite::Result<i64> {
             db.query_row("SELECT COUNT(*) FROM holidays", [], |row| row.get(0))
         };
@@ -1560,7 +1574,10 @@ mod tests {
         };
         assert_eq!(imported(&db, "2090-01-02")?, 1);
         assert_eq!(imported(&db, "2091-01-01")?, 0);
-        let backup_folder = fs::read_dir(&backup)?.next().ok_or("백업이 없어")??.path();
+        let backup_folder = fs::read_dir(&backup)?
+            .next()
+            .ok_or("백업이 없습니다.")??
+            .path();
         let snapshot = Connection::open(backup_folder.join("cashflow.sqlite"))?;
         assert_eq!(imported(&snapshot, "2090-01-01")?, 1);
         assert_eq!(imported(&snapshot, "2090-01-02")?, 0);
@@ -1802,7 +1819,7 @@ mod tests {
         let config = "[main]\ninstall_method=[misx]\ndata_path=%LOCALDATA%\\cash-flow\\data\nbackup_path=%LOCALDATA%\\cash-flow\\backup\n";
         fs::write(root.join("cash-flow.ini"), config)?;
         let directories = application_directories(&root)?;
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
         assert_eq!(directories.data, local.join("cash-flow").join("data"));
         assert_eq!(directories.backup, local.join("cash-flow").join("backup"));
         fs::write(root.join("cash-flow.ini"), "[main]\n")?;
@@ -1815,7 +1832,7 @@ mod tests {
     #[test]
     fn user_paths_do_not_use_executable_directory_or_migrate_legacy_data(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
         let directories = application_directories(FsPath::new("/unused-executable"))?;
         assert_eq!(directories.data, local.join("cash-flow").join("data"));
         assert_eq!(directories.backup, local.join("cash-flow").join("backup"));

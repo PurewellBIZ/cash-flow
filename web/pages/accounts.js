@@ -115,7 +115,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             content.querySelector('.transfer-fee input').setAttribute('aria-label', '이체수수료');
             content.querySelector('.transfer-fee input').name = 'fee';
             const validateAccounts = () => {
-                to.setCustomValidity(from.value && from.value === to.value ? '출금통장과 입금통장은 달라야 해.' : '');
+                to.setCustomValidity(from.value && from.value === to.value ? '출금통장과 입금통장은 달라야 합니다.' : '');
             };
             from.onchange = to.onchange = validateAccounts;
             attachEnterNavigation(transferForm, null, { includeSelect: true });
@@ -129,7 +129,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 const fee = values.get('fee').replace(/,/g, '');
                 if (BigInt(amount) === 0n) {
                     const input = content.querySelector('.transfer-amount input');
-                    input.setCustomValidity('이체금액은 0보다 커야 해.');
+                    input.setCustomValidity('이체금액은 0보다 커야 합니다.');
                     input.reportValidity();
                     input.setCustomValidity('');
                     return;
@@ -238,7 +238,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 element.querySelector('.memo').textContent = row.memo || '';
                 element.querySelector('.del').onclick = (event) => {
                     event.stopPropagation();
-                    if (confirm('삭제할까?')) runAction(async () => {
+                    if (confirm('삭제할까요?')) runAction(async () => {
                         await api(`/api/accounts/${selectedId}/entries/${row.id}`, { method: 'DELETE' });
                         if (edit?.id === row.id) reset();
                         await accounts(version, selectedId);

@@ -45,7 +45,7 @@ export async function items(version, previousForm = null) {
             const remove = row.querySelector('.template-delete');
             remove.dataset.id = template.id;
             remove.onclick = () => {
-                if (confirm(`${label} 템플릿을 삭제할까?`)) runAction(async () => {
+                if (confirm(`${label} 템플릿을 삭제할까요?`)) runAction(async () => {
                     await api(`${endpoint}?id=${template.id}`, { method: 'DELETE' });
                     await items(version);
                 });

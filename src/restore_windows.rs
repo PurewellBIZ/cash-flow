@@ -20,15 +20,15 @@ pub(crate) fn restore(plan: &RestorePlan) -> Result<(), String> {
             .share_mode(FILE_SHARE_DELETE.0 | FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(&plan.database)
-            .map_err(|err| format!("데이터베이스를 독점할 수 없어: {err}"))?;
+            .map_err(|err| format!("데이터베이스를 독점할 수 없습니다: {err}"))?;
         let metadata = live.metadata().map_err(|err| err.to_string())?;
         if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-            return Err("데이터베이스가 일반 파일이 아니야.".into());
+            return Err("데이터베이스가 일반 파일이 아닙니다.".into());
         }
         // SQLite uses these bytes for rollback-journal reader and writer locks.
         unsafe {
             LockFile(HANDLE(live.as_raw_handle()), 0x4000_0000, 0, 512, 0)
-                .map_err(|err| format!("데이터베이스가 사용 중이야: {err}"))?;
+                .map_err(|err| format!("데이터베이스가 사용 중입니다: {err}"))?;
         }
         for suffix in ["-wal", "-shm", "-journal"] {
             let mut name = plan.database.as_os_str().to_os_string();
@@ -36,7 +36,7 @@ pub(crate) fn restore(plan: &RestorePlan) -> Result<(), String> {
             match fs::symlink_metadata(&name) {
                 Ok(_) => {
                     return Err(format!(
-                        "데이터베이스 보조 파일이 남아 있어: {}",
+                        "데이터베이스 보조 파일이 남아 있습니다: {}",
                         Path::new(&name).display()
                     ))
                 }
@@ -54,13 +54,13 @@ pub(crate) fn restore(plan: &RestorePlan) -> Result<(), String> {
             .map_err(|err| err.to_string())?;
         let metadata = source.metadata().map_err(|err| err.to_string())?;
         if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-            return Err("복원 파일이 일반 파일이 아니야.".into());
+            return Err("복원 파일이 일반 파일이 아닙니다.".into());
         }
         validate_file(&plan.staged, None)?;
         let parent = plan
             .database
             .parent()
-            .ok_or("데이터 폴더를 확인할 수 없어.")?;
+            .ok_or("데이터 폴더를 확인할 수 없습니다.")?;
         let temporary = (1u32..)
             .find_map(|index| {
                 let path = parent.join(format!(
@@ -73,7 +73,7 @@ pub(crate) fn restore(plan: &RestorePlan) -> Result<(), String> {
                     Err(err) => Some(Err(err.to_string())),
                 }
             })
-            .ok_or("임시 파일명을 생성할 수 없어.")??;
+            .ok_or("임시 파일명을 생성할 수 없습니다.")??;
         let (temporary_path, mut temporary_file) = temporary;
         let copy =
             io::copy(&mut source, &mut temporary_file).and_then(|_| temporary_file.sync_all());

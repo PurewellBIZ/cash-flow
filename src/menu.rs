@@ -1,4 +1,5 @@
 use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use tao::platform::unix::WindowExtUnix;
 #[cfg(windows)]
@@ -47,7 +48,7 @@ pub(crate) fn install_application_menu(
         menu.init_for_hwnd(window.hwnd() as isize)?;
         let hwnd = windows::Win32::Foundation::HWND(window.hwnd() as *mut _);
         if windows::Win32::UI::WindowsAndMessaging::GetMenu(hwnd).is_invalid() {
-            return Err("네이티브 메뉴를 창에 연결하지 못했어.".into());
+            return Err("네이티브 메뉴를 창에 연결하지 못했습니다.".into());
         }
     }
     #[cfg(target_os = "linux")]
@@ -58,7 +59,7 @@ pub(crate) fn install_application_menu(
         menu.init_for_nsapp();
     }
 
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         if let Ok(command) = event.id.0.parse::<usize>() {
             if menu_script(command).is_none() && command != MENU_EXIT {
                 eprintln!("알 수 없는 메뉴 명령: {command}");
@@ -70,7 +71,7 @@ pub(crate) fn install_application_menu(
         } else {
             eprintln!("잘못된 메뉴 명령: {}", event.id.0);
         }
-    }));
+    })));
     Ok(menu)
 }
 
@@ -279,7 +280,12 @@ mod tests {
                 let submenu = GetSubMenu(GetMenu(window), group);
                 let id = GetMenuItemID(submenu, index);
                 assert_ne!(id, u32::MAX);
-                SendMessageW(window, WM_COMMAND, WPARAM(id as usize), LPARAM(0));
+                SendMessageW(
+                    window,
+                    WM_COMMAND,
+                    Some(WPARAM(id as usize)),
+                    Some(LPARAM(0)),
+                );
                 let event = MenuEvent::receiver().try_recv().unwrap();
                 assert_eq!(event.id.0, command.to_string());
             }

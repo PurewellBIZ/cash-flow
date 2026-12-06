@@ -5,7 +5,7 @@ export function requireCategory(form) {
     const code = form.elements.namedItem('category_code').value.trim();
     if (!code) {
         form.querySelector('#category-picker-trigger').focus();
-        throw Error('소분류를 선택해야 해.');
+        throw Error('소분류를 선택해야 합니다.');
     }
     return code;
 }
@@ -121,8 +121,8 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
             ? '대분류 선택'
             : `소분류 선택: ${group?.name || ''} (${groupCode})`;
         description.textContent = addingGroup
-            ? '대분류를 선택하거나 대분류 코드 첫 글자를 입력할 수 있어.'
-            : `${byGroup.get(groupCode)?.name || groupCode} 대분류의 소분류를 선택할 수 있어. 소분류 코드 둘째 글자를 입력하면 바로 선택돼.`;
+            ? '대분류를 선택하거나 대분류 코드 첫 글자를 입력할 수 있습니다.'
+            : `${byGroup.get(groupCode)?.name || groupCode} 대분류의 소분류를 선택할 수 있습니다. 소분류 코드 둘째 글자를 입력하면 바로 선택됩니다.`;
         back.hidden = groupCode === null;
         options.replaceChildren();
         optionButtons = [];
@@ -139,7 +139,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         }
         if (!optionButtons.length) {
             const empty = document.createElement('p');
-            empty.textContent = `선택할 수 있는 ${addingGroup ? '대분류' : '소분류'}가 없어.`;
+            empty.textContent = `선택할 수 있는 ${addingGroup ? '대분류' : '소분류'}가 없습니다.`;
             options.append(empty);
         }
         if (!modal.element.hidden) {

@@ -61,13 +61,13 @@ fn calculate(
                 .checked_add_months(Months::new(offset))
                 .filter(|date| date.year() <= 9999)
                 .map(|date| date.format("%Y-%m").to_string())
-                .ok_or_else(|| "청구 예정 기간이 지원 범위를 벗어났어.".to_string())
+                .ok_or_else(|| "청구 예정 기간이 지원 범위를 벗어났습니다.".to_string())
         })
         .collect::<Result<Vec<_>, _>>()?;
     let end = start
         .checked_add_months(Months::new(count))
         .filter(|date| date.year() <= 9999)
-        .ok_or_else(|| "청구 예정 기간이 지원 범위를 벗어났어.".to_string())?;
+        .ok_or_else(|| "청구 예정 기간이 지원 범위를 벗어났습니다.".to_string())?;
     let mut cards = Vec::<(i64, String, Amounts)>::new();
     let mut indices = HashMap::new();
     let mut statement = db
@@ -111,7 +111,7 @@ fn calculate(
         let (id, date, amount, fee) = row.map_err(|err| err.to_string())?;
         let amount = amount
             .checked_add(fee)
-            .ok_or("카드 청구 금액이 정수 범위를 벗어났어.")?;
+            .ok_or("카드 청구 금액이 정수 범위를 벗어났습니다.")?;
         let index = *indices.entry(id).or_insert_with(|| {
             let index = cards.len();
             cards.push((
@@ -136,11 +136,11 @@ fn calculate(
             };
             *bucket = bucket
                 .checked_add(amount)
-                .ok_or("카드 청구 합계가 정수 범위를 벗어났어.")?;
+                .ok_or("카드 청구 합계가 정수 범위를 벗어났습니다.")?;
             sums.total = sums
                 .total
                 .checked_add(amount)
-                .ok_or("카드 청구 합계가 정수 범위를 벗어났어.")?;
+                .ok_or("카드 청구 합계가 정수 범위를 벗어났습니다.")?;
         }
     }
     Ok(json!({
@@ -162,7 +162,7 @@ pub(super) async fn schedule(
         "12" => 12,
         _ => {
             return error(
-                "조회 기간은 3, 6, 12개월이어야 해.",
+                "조회 기간은 3, 6, 12개월이어야 합니다.",
                 StatusCode::BAD_REQUEST,
             )
         }
@@ -174,7 +174,12 @@ pub(super) async fn schedule(
     {
         "true" => true,
         "false" => false,
-        _ => return error("할부 조회 조건이 올바르지 않아.", StatusCode::BAD_REQUEST),
+        _ => {
+            return error(
+                "할부 조회 조건이 올바르지 않습니다.",
+                StatusCode::BAD_REQUEST,
+            )
+        }
     };
     let today = Local::now().date_naive();
     let start = today.with_day(1).expect("current month has a first day");
@@ -185,7 +190,7 @@ pub(super) async fn schedule(
     match calculate(&db, start, count, installments_only) {
         Ok(result) => Json(result).into_response(),
         Err(err) => error(
-            format!("카드 청구 예정표를 계산할 수 없어: {err}"),
+            format!("카드 청구 예정표를 계산할 수 없습니다: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }

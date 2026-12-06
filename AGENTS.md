@@ -237,8 +237,10 @@ manually, and trust the new public certificate. The MSIX does not include
 - `build-msix.ps1` and `AppxManifest.in.xml`: MSIX packaging and manifest template.
 - `README.md`: keep content concise and limited to information useful to
   general users, such as the app overview, core features, and essential usage
-  guidance. Keep developer build instructions, implementation details, and
-  exhaustive behavior notes in `AGENTS.md` or the relevant technical docs.
+  guidance. Use the same formal Korean declarative style as user-facing UI
+  text (for example, `앱을 실행하면 요약 화면이 열립니다.`). Keep developer
+  build instructions, implementation details, and exhaustive behavior notes in
+  `AGENTS.md` or the relevant technical docs.
 - `THIRD_PARTY_NOTICES_WINDOWS.md`, `THIRD_PARTY_NOTICES_MACOS.md`, and
   `THIRD_PARTY_NOTICES_LINUX.md`: platform-specific dependency license
   inventories; the matching file is embedded in the application and copied
@@ -627,9 +629,10 @@ platform-specific mapping above.
 - Reuse existing UI components where possible.
 - Preserve the Korean user-facing text and the existing compact desktop
   layout unless the task explicitly asks for a UX change.
-- Use informal Korean declarative sentences for user-facing messages (for
-  example, `저장했어.` and `삭제할 수 없어.`); keep confirmation prompts as questions.
-  Do not change `web\components\about-notice.md` for this convention.
+- Use formal Korean declarative sentences for user-facing messages (for
+  example, `저장했습니다.` and `삭제할 수 없습니다.`); keep confirmation prompts
+  as polite questions (for example, `삭제할까요?`). Do not change
+  `web\components\about-notice.md` for this convention.
 - Populate template elements using `textContent` and form `value` properties
   for user-provided content instead of interpolating HTML strings.
 - Keep form validation and error messages visible; do not silently ignore

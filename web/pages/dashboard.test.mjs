@@ -49,7 +49,7 @@ test('dashboard renders exact amounts and distinguishes payment buckets', async 
     await module.evaluate();
     await module.namespace.dashboard(4);
     assert.equal(nodes.get('#dashboard-date').textContent, '기준일: 2026-01-24');
-    assert.equal(nodes.get('#dashboard-weekday').textContent, '오늘은 4번째 토요일이야.');
+    assert.equal(nodes.get('#dashboard-weekday').textContent, '오늘은 4번째 토요일입니다.');
     assert.equal(nodes.get('#dashboard-weekday').hidden, false);
     assert.equal(nodes.get('#dashboard-balance').textContent, '9,007,199,254,740,993');
     assert.equal(nodes.get('#dashboard-remainder').classList.red, true);
@@ -83,9 +83,9 @@ test('formatWeekdayNotice computes nth weekday and marks the last occurrence in 
     }, { context }));
     await module.evaluate();
     const { formatWeekdayNotice } = module.namespace;
-    assert.equal(formatWeekdayNotice('2026-12-05'), '오늘은 1번째 토요일이야.');
-    assert.equal(formatWeekdayNotice('2025-02-24'), '오늘은 4번째 월요일이야. (마지막)');
-    assert.equal(formatWeekdayNotice('2026-01-31'), '오늘은 5번째 토요일이야. (마지막)');
-    assert.equal(formatWeekdayNotice('2024-02-29'), '오늘은 5번째 목요일이야. (마지막)');
-    assert.equal(formatWeekdayNotice('2024-02-22'), '오늘은 4번째 목요일이야.');
+    assert.equal(formatWeekdayNotice('2026-12-05'), '오늘은 1번째 토요일입니다.');
+    assert.equal(formatWeekdayNotice('2025-02-24'), '오늘은 4번째 월요일입니다. (마지막)');
+    assert.equal(formatWeekdayNotice('2026-01-31'), '오늘은 5번째 토요일입니다. (마지막)');
+    assert.equal(formatWeekdayNotice('2024-02-29'), '오늘은 5번째 목요일입니다. (마지막)');
+    assert.equal(formatWeekdayNotice('2024-02-22'), '오늘은 4번째 목요일입니다.');
 });

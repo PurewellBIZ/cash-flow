@@ -20,23 +20,23 @@ required-features = ["legacy-import"]
 legacy-import = ["dep:jetdb"]
 
 [dependencies]
-axum = "0.7"
+axum = "0.8"
 chrono = "0.4"
-dirs = "5"
-muda = { version = "=0.15.3", default-features = false }
+dirs = "7"
+muda = { version = "=0.22.2", default-features = false, features = ["gtk3"] }
+tao = "0.38"
+wry = "0.58.2"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-rusqlite = { version = "0.32", features = ["bundled", "backup", "functions"] }
-rfd = "0.15"
+rusqlite = { version = "0.43", features = ["bundled", "backup", "functions"] }
+rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tao = "0.30"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
-wry = "0.45"
 
 [target.'cfg(windows)'.dependencies]
 jetdb = { version = "0.4", optional = true }
-webview2-com = "0.33"
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+webview2-com = "0.39"
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

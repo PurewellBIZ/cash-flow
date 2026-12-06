@@ -12,7 +12,7 @@ export function formatWeekdayNotice(today) {
     const nth = Math.floor((day - 1) / 7) + 1;
     const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const lastSuffix = day + 7 > daysInMonth ? ' (마지막)' : '';
-    return `오늘은 ${nth}번째 ${weekdays[date.getUTCDay()]}이야.${lastSuffix}`;
+    return `오늘은 ${nth}번째 ${weekdays[date.getUTCDay()]}입니다.${lastSuffix}`;
 }
 
 export async function dashboard(version) {

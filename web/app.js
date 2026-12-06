@@ -28,7 +28,7 @@ let calendarUpdateTrigger = null;
 window.startCalendarUpdate = () => {
     if (!unlocked || calendarUpdateActive || document.querySelector('.modal-backdrop:not([hidden])')) return;
     if (!window.ipc?.postMessage) {
-        runAction(async () => { throw Error('파일 선택 창을 열 수 없어.'); });
+        runAction(async () => { throw Error('파일 선택 창을 열 수 없습니다.'); });
         return;
     }
     calendarUpdateTrigger = document.activeElement;
@@ -87,7 +87,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
         if (page === 'accounts' || page === 'cards-manage') {
             const accountList = await api('/api/accounts');
             if (accountList.length === 0) {
-                await showAlert('등록된 통장이 없어. 통장을 먼저 추가해야 해.');
+                await showAlert('등록된 통장이 없습니다. 통장을 먼저 추가해야 합니다.');
                 return await show('accounts', () => paymentMethodManager(version, 'accounts'));
             }
         }
@@ -128,7 +128,7 @@ window.openAbout = () => {
             ]);
             if (!app.isConnected || !trigger.isConnected || document.querySelector('.modal-backdrop:not([hidden])')) return;
             const date = new Date(Number(info.build_timestamp) * 1000);
-            if (Number.isNaN(date.getTime())) throw Error('빌드 날짜가 올바르지 않아.');
+            if (Number.isNaN(date.getTime())) throw Error('빌드 날짜가 올바르지 않습니다.');
             const about = cloneTemplate(aboutTemplates, 'about');
             const heading = about.querySelector('.about-heading');
             const content = about.querySelector('.about-content');
@@ -147,7 +147,7 @@ window.openAbout = () => {
             about.querySelector('#about-open-source-notices').addEventListener('click', (event) => {
                 event.preventDefault();
                 runAction(async () => {
-                    if (!window.ipc?.postMessage) throw Error('오픈소스 알림 창을 열 수 없어.');
+                    if (!window.ipc?.postMessage) throw Error('오픈소스 알림 창을 열 수 없습니다.');
                     window.ipc.postMessage('open-third-party-notices');
                 });
             });
@@ -266,7 +266,7 @@ document.addEventListener('keydown', (event) => {
         if (event.key === 'F11') {
             event.preventDefault();
             runAction(async () => {
-                if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없어.');
+                if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.');
                 window.ipc.postMessage('window-mode:toggle');
             });
             return;
@@ -321,7 +321,7 @@ async function start() {
     const app = document.querySelector('#app');
     try {
         const status = await api('/api/unlock');
-        if (typeof status.locked !== 'boolean') throw Error('비밀번호 설정 응답이 올바르지 않아.');
+        if (typeof status.locked !== 'boolean') throw Error('비밀번호 설정 응답이 올바르지 않습니다.');
         if (!status.locked) {
             unlocked = true;
             const settings = await api('/api/settings');
@@ -344,7 +344,7 @@ async function start() {
                     method: 'POST',
                     body: JSON.stringify({ password: password.value }),
                 });
-                if (result.ok !== true) throw Error('비밀번호 확인 응답이 올바르지 않아.');
+                if (result.ok !== true) throw Error('비밀번호 확인 응답이 올바르지 않습니다.');
                 unlocked = true;
                 const settings = await api('/api/settings');
                 setFontFamily(settings.font_family);
@@ -366,7 +366,7 @@ async function start() {
         const message = document.createElement('p');
         message.className = 'search-error';
         message.setAttribute('role', 'alert');
-        message.textContent = `앱을 시작하지 못했어: ${error.message}`;
+        message.textContent = `앱을 시작하지 못했습니다: ${error.message}`;
         const retry = document.createElement('button');
         retry.textContent = '다시 시도';
         retry.onclick = start;

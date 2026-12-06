@@ -17,13 +17,13 @@ pub(super) struct CalendarQuery {
 
 fn month_range(month: &str) -> Result<(NaiveDate, NaiveDate), String> {
     let start = NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d")
-        .map_err(|_| "month=YYYY-MM 형식으로 입력해야 해.".to_string())?;
+        .map_err(|_| "month=YYYY-MM 형식으로 입력해야 합니다.".to_string())?;
     if start.format("%Y-%m").to_string() != month || !(1..=9999).contains(&start.year()) {
-        return Err("month=YYYY-MM 형식으로 입력해야 해.".into());
+        return Err("month=YYYY-MM 형식으로 입력해야 합니다.".into());
     }
     let end = start
         .checked_add_months(Months::new(1))
-        .ok_or_else(|| "조회할 월이 지원 범위를 벗어났어.".to_string())?;
+        .ok_or_else(|| "조회할 월이 지원 범위를 벗어났습니다.".to_string())?;
     Ok((start, end))
 }
 
@@ -178,7 +178,7 @@ pub(super) async fn calendar(
     match calendar_data(&db, start, end) {
         Ok(data) => Json(data).into_response(),
         Err(err) => error(
-            format!("달력 정보를 불러오지 못했어: {err}"),
+            format!("달력 정보를 불러오지 못했습니다: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }

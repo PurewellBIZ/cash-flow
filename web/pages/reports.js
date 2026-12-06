@@ -68,7 +68,7 @@ export async function monthlyReport(version, initialMonth = '') {
                 appendSummaryItem('소진율', formatRate(budgetedExpense, totalBudget), budgetedExpense > totalBudget);
                 budgetSummary.hidden = false;
             } else {
-                budgetSummary.textContent = '설정된 지출 예산이 없어.';
+                budgetSummary.textContent = '설정된 지출 예산이 없습니다.';
                 budgetSummary.hidden = false;
             }
 
@@ -348,7 +348,7 @@ export async function annualReport(version) {
         const showYear = (value) => {
             const nextYear = Number(value);
             if (!Number.isInteger(nextYear) || nextYear < 1000 || nextYear > 9999) {
-                error.textContent = '연도는 1000~9999 사이로 입력해야 해.';
+                error.textContent = '연도는 1000~9999 사이로 입력해야 합니다.';
                 error.hidden = false;
                 return;
             }

@@ -90,7 +90,7 @@ async function setup(rows = [], fetchAccount = null) {
             '../components/category-picker.js': {
                 requireCategory: (form) => {
                     const code = form.fields.category_code.value;
-                    if (!code) throw Error('계정과목을 선택해야 해.');
+                    if (!code) throw Error('계정과목을 선택해야 합니다.');
                     return code;
                 },
                 attachCategoryPicker: (_, __, ___, ____, _____, onChange) => {
