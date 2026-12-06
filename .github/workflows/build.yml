@@ -1,3 +1,4 @@
+
 name: Build desktop applications
 
 on:
@@ -17,10 +18,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install Rust target
-        run: rustup target add x86_64-pc-windows-msvc
+
       - name: Build Windows x64
         run: ./build-windows.ps1
+
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
@@ -32,6 +33,7 @@ jobs:
             dist/LICENSE
             dist/THIRD_PARTY_NOTICES_WINDOWS.md
           if-no-files-found: error
+          retention-days: 14
 
   macos:
     runs-on: macos-15
@@ -39,19 +41,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - name: Verify Apple Silicon runner
         run: |
           test "$(uname -m)" = arm64
           rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+
       - name: Build macOS DMG
         run: sh ./build-dmg.sh
+
       - name: Verify application architecture and signature
         run: |
-          lipo -verify_arch arm64 "dist/macos/Cash Flow.app/Contents/MacOS/cash-flow"
+          lipo "dist/macos/Cash Flow.app/Contents/MacOS/cash-flow" -verify_arch arm64
           codesign --verify --deep --strict "dist/macos/Cash Flow.app"
+
       - name: Upload macOS build
         uses: actions/upload-artifact@v4
         with:
           name: cash-flow-macos-arm64
           path: dist/macos/*.dmg
           if-no-files-found: error
+          retention-days: 14

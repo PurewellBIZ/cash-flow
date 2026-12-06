@@ -11,7 +11,7 @@
 //   node --env-file=.env.holiday scripts/update-holiday-data.mjs --years=2026,2027
 //   node scripts/update-holiday-data.mjs --from=2025 --to=2028 --anniversary --dry-run
 //
-// 요구사항: Node 20+ (내장 fetch, AbortSignal.timeout, parseArgs). 외부 의존성 없음.
+// 요구사항: Node 26+ (내장 fetch, AbortSignal.timeout, parseArgs). 외부 의존성 없음.
 
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
