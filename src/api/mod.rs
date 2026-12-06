@@ -235,6 +235,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             post(backups::prepare_restore),
         )
         .route("/api/about", get(assets::about))
+        .route("/api/third-party-notices", get(assets::third_party_notices))
         .route("/api/accounts", get(accounts::accounts))
         .route("/api/accounts/order", put(accounts::move_account))
         .route("/api/accounts/transfer", post(accounts::transfer_accounts))
@@ -668,6 +669,7 @@ mod tests {
                 "/api/settings",
                 "/api/cards",
                 "/api/about",
+                "/api/third-party-notices",
                 "/api/dashboard",
             ] {
                 assert_eq!(request_with_status(address, "GET", path, "").0, 401);

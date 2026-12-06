@@ -10,6 +10,8 @@ try {
     $releaseDirectory = Join-Path $targetDirectory 'x86_64-pc-windows-msvc\release'
     $distDirectory = Join-Path $PSScriptRoot 'dist'
 
+    & (Join-Path $PSScriptRoot 'sync-cargo-version.ps1')
+
     cargo build --release --features legacy-import --target x86_64-pc-windows-msvc --target-dir $targetDirectory
     if ($LASTEXITCODE -ne 0) {
         throw "Cargo build failed with exit code $LASTEXITCODE."
@@ -19,7 +21,7 @@ try {
     foreach ($name in @('cash-flow.exe', 'cash-flow-import.exe')) {
         Copy-Item -LiteralPath (Join-Path $releaseDirectory $name) -Destination (Join-Path $distDirectory $name) -Force
     }
-    foreach ($name in @('README.md', 'THIRD_PARTY_NOTICES.txt')) {
+    foreach ($name in @('README.md', 'THIRD_PARTY_NOTICES_WINDOWS.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $distDirectory $name) -Force
     }
     Write-Host "Built executables and copied MSIX inputs to $distDirectory"

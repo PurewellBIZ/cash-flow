@@ -5,7 +5,15 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
 use serde_json::json;
+
+#[cfg(target_os = "windows")]
+const THIRD_PARTY_NOTICES: &str = include_str!("../../THIRD_PARTY_NOTICES_WINDOWS.md");
+#[cfg(target_os = "macos")]
+const THIRD_PARTY_NOTICES: &str = include_str!("../../THIRD_PARTY_NOTICES_MACOS.md");
+#[cfg(target_os = "linux")]
+const THIRD_PARTY_NOTICES: &str = include_str!("../../THIRD_PARTY_NOTICES_LINUX.md");
 
 pub(super) async fn about() -> Json<serde_json::Value> {
     Json(json!({
@@ -15,7 +23,44 @@ pub(super) async fn about() -> Json<serde_json::Value> {
         "license": if env!("CARGO_PKG_LICENSE").is_empty() { "미정" } else { env!("CARGO_PKG_LICENSE") },
         "author": env!("CARGO_PKG_AUTHORS"),
         "copyright": env!("CARGO_PKG_AUTHORS"),
+        "notice": include_str!("../../web/components/about-notice.txt"),
     }))
+}
+
+pub(super) async fn third_party_notices() -> Response {
+    let content = render_markdown(THIRD_PARTY_NOTICES);
+    let page = include_str!("../../web/pages/third-party-notices.html")
+        .replace("__NOTICE_CONTENT__", &content);
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
+}
+
+fn render_markdown(markdown: &str) -> String {
+    let events = Parser::new_ext(markdown, Options::empty()).filter_map(|event| match event {
+        Event::Html(html) | Event::InlineHtml(html) => Some(Event::Text(html)),
+        Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) => {
+            let dest_url = if dest_url.starts_with("https://") {
+                dest_url
+            } else {
+                "#".into()
+            };
+            Some(Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }))
+        }
+        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => None,
+        event => Some(event),
+    });
+    let mut html = String::new();
+    html::push_html(&mut html, events);
+    html
 }
 
 pub(super) async fn index() -> Response {
@@ -287,6 +332,10 @@ mod tests {
     async fn about_exposes_build_metadata_and_embedded_icon() {
         let Json(info) = about().await;
         assert_eq!(info["version"], env!("CASHFLOW_VERSION"));
+        assert_eq!(
+            info["notice"],
+            include_str!("../../web/components/about-notice.txt")
+        );
         assert_eq!(info["author"], "NeoGenius");
         assert_eq!(info["copyright"], "NeoGenius");
         assert_eq!(info["license"], "미정");
@@ -313,5 +362,40 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&body[..], include_bytes!("../../web/components/about.html"));
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("id=\"about-open-source-notices\""));
+        assert!(html.contains("href=\"/api/third-party-notices\""));
+    }
+
+    #[tokio::test]
+    async fn third_party_notices_are_embedded_and_rendered_as_html() {
+        let response = third_party_notices().await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let page = std::str::from_utf8(&body).unwrap();
+        assert!(page.contains("<h1>NOTICES AND INFORMATION</h1>"));
+        assert!(page.contains("<h2>Rust packages</h2>"));
+        assert!(page.contains("<strong>Source:</strong> <a href=\"https://crates.io/crates/"));
+        assert!(page.contains("<strong>License:</strong>"));
+        assert!(!page.contains("__NOTICE_CONTENT__"));
+    }
+
+    #[test]
+    fn markdown_formats_content_and_rejects_unsafe_markup_and_links() {
+        let html = render_markdown(
+            "# Notice\n\n**License:** MIT\n\n[Source](https://example.com)\n\n<script>alert(1)</script>\n\n[Unsafe](javascript:alert(1))",
+        );
+        assert!(html.contains("<h1>Notice</h1>"));
+        assert!(html.contains("<strong>License:</strong> MIT"));
+        assert!(html.contains("<a href=\"https://example.com\">Source</a>"));
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("href=\"javascript:"));
     }
 }

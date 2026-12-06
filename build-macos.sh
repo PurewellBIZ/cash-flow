@@ -15,7 +15,9 @@ case "$host" in
 esac
 
 cd "$root"
+sh "$root/sync-cargo-version.sh"
 cargo build --release --bin cash-flow --no-default-features --target "$host" --target-dir "$root/target"
 mkdir -p "$root/dist/macos"
 cp "$root/target/$host/release/cash-flow" "$root/dist/macos/cash-flow"
+cp "$root/THIRD_PARTY_NOTICES_MACOS.md" "$root/dist/macos/"
 echo "Built and copied to $root/dist/macos"

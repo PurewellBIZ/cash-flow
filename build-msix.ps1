@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $dist = Join-Path $PSScriptRoot 'dist'
 $readme = Join-Path $dist 'README.md'
-$notices = Join-Path $dist 'THIRD_PARTY_NOTICES.txt'
+$notices = Join-Path $dist 'THIRD_PARTY_NOTICES_WINDOWS.md'
 if (-not $PSBoundParameters.ContainsKey('Executable')) {
     $missingInput = $false
     foreach ($path in @($Executable, $readme, $notices)) {

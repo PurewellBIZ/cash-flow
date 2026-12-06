@@ -401,11 +401,19 @@ test('about menu opens one modal with build details without navigating', async (
     let opened;
     let apiCalls = 0;
     let navigationCalls = 0;
+    let noticeClick;
+    let defaultPrevented = false;
+    const messages = [];
     const templateNames = [];
-    const fields = Object.fromEntries(['name', 'version', 'build-date', 'author', 'copyright'].map((name) => [`#about-${name}`, {}]));
+    const fields = Object.fromEntries(['name', 'version', 'build-date', 'author', 'copyright', 'notice'].map((name) => [`#about-${name}`, {}]));
     const content = {};
     const heading = {};
-    const about = { querySelector: (selector) => selector === '.about-heading' ? heading : selector === '.about-content' ? content : fields[selector] };
+    const noticeLink = { addEventListener: (type, handler) => { assert.equal(type, 'click'); noticeClick = handler; } };
+    const about = {
+        querySelector: (selector) => selector === '.about-heading' ? heading
+            : selector === '.about-content' ? content
+                : selector === '#about-open-source-notices' ? noticeLink : fields[selector],
+    };
     const app = { isConnected: true, append(element) { this.modal = element; } };
     const trigger = { isConnected: true, focus() {} };
     const document = {
@@ -413,7 +421,10 @@ test('about menu opens one modal with build details without navigating', async (
         addEventListener() {},
         querySelector(selector) { return selector === '#app' ? app : null; },
     };
-    const context = createContext({ document, window: {} });
+    const context = createContext({
+        document,
+        window: { ipc: { postMessage: (message) => messages.push(message) } },
+    });
     const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
     const module = new SourceTextModule(source, { context });
     await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
@@ -422,7 +433,7 @@ test('about menu opens one modal with build details without navigating', async (
                 if (url === '/api/unlock') return { locked: false };
                 if (url === '/api/about') {
                     apiCalls++;
-                    return { name: 'Cash Flow', version: '0.1.0', build_timestamp: '1704067200', license: '미정', author: 'NeoGenius', copyright: '권리자' };
+                    return { name: 'Cash Flow', version: '0.1.0', build_timestamp: '1704067200', license: '미정', author: 'NeoGenius', copyright: '권리자', notice: '테스트 주의사항' };
                 }
                 return {};
             } : name === 'beginNavigation' ? () => { navigationCalls++; return 1; }
@@ -454,4 +465,9 @@ test('about menu opens one modal with build details without navigating', async (
     assert.match(fields['#about-build-date'].textContent, /.+/);
     assert.equal(fields['#about-author'].textContent, 'NeoGenius');
     assert.equal(fields['#about-copyright'].textContent, '권리자');
+    assert.equal(fields['#about-notice'].value, '테스트 주의사항');
+    noticeClick({ preventDefault() { defaultPrevented = true; } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(defaultPrevented, true);
+    assert.deepEqual(messages, ['open-third-party-notices']);
 });

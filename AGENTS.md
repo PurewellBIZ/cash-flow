@@ -24,12 +24,15 @@ requests a source comparison or migration change.
 - Required app build tools: Visual Studio Build Tools Desktop C++ workload,
   Windows SDK, and WebView2 Runtime. MSIX packaging additionally requires
   Windows SDK MakeAppx and SignTool.
-- Application and Windows executable versions come from the nearest reachable
-  Git tag matching `vX.Y.Z`, with the leading `v` removed. Each component
-  must fit a Windows version word (0–65535). Builds require Git and at least
-  one reachable matching tag; do not silently fall back to Cargo's package
-  version. Tag and Git reference changes must invalidate Cargo's cached build
-  script output.
+- Build wrappers and direct VS Code Cargo tasks first run the platform
+  `sync-cargo-version` script. It uses `scripts\sync-cargo-version.rs` to set
+  the `Cargo.toml` package version from the nearest reachable Git tag matching
+  `vX.Y.Z`, with the leading `v` removed. Cargo updates the root package entry
+  in `Cargo.lock` during the build. Application and Windows executable
+  versions use the same tag; each component must fit a Windows version word
+  (0–65535). Builds require Git and at least one reachable matching tag; do
+  not silently fall back to Cargo's package version. Tag and Git reference
+  changes must invalidate Cargo's cached build script output.
 
 From PowerShell in this directory:
 
@@ -38,9 +41,11 @@ From PowerShell in this directory:
 ```
 
 The release executables are written to `target\x86_64-pc-windows-msvc\release`
-as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both and
-`README.md` and `THIRD_PARTY_NOTICES.txt` to `dist` without touching existing
-data or backups. It does not create an MSIX package. Keep the portable
+as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both,
+`README.md`, and `THIRD_PARTY_NOTICES_WINDOWS.md` to `dist` without touching
+existing data or backups. The macOS and Linux wrappers copy their matching
+notice file alongside the executable in `dist\macos` or `dist\linux`. The
+Windows script does not create an MSIX package. Keep the portable
 executables in the same folder; absent `cash-flow.ini`, the folder containing
 the executable must be writable and holds its data and backups. Running from
 `dist` and `target` therefore uses different data.
@@ -49,6 +54,7 @@ Equivalent direct commands are:
 
 ```powershell
 cargo fmt -- --check
+.\sync-cargo-version.ps1
 cargo build --release --features legacy-import --target x86_64-pc-windows-msvc
 node --check .\web\app.js
 ```
@@ -56,6 +62,7 @@ node --check .\web\app.js
 To verify legacy import against the example MDB files:
 
 ```powershell
+.\sync-cargo-version.ps1
 cargo test --features legacy-import --target x86_64-pc-windows-msvc imports_example_databases -- --ignored
 ```
 
@@ -69,8 +76,8 @@ For the in-progress macOS/Linux port, run `sh ./build-macos.sh` on macOS or
 `sh ./build-linux.sh` on Linux. Each builds only the host-target main executable
 without default features and copies it to `dist/macos` or `dist/linux`; neither
 creates an installer. The native desktop port is incomplete, so these scripts
-cannot currently produce a working app. The existing third-party inventory is
-Windows-specific and must be updated for each platform before distribution.
+cannot currently produce a working app. Keep each platform's third-party
+inventory current before distribution.
 
 For VS Code, install the Microsoft C/C++ and rust-analyzer extensions.
 `Ctrl+Shift+B` runs the debug build (the release task is also available),
@@ -82,7 +89,7 @@ The debug executables share their executable-directory database and lock.
 
 `build-msix.ps1` alone builds `dist\cash-flow-<version>-x64.msix` and exports
 the public certificate as `dist\cash-flow-msix.cer`. It packages the
-`cash-flow.exe`, `README.md`, and `THIRD_PARTY_NOTICES.txt` inputs in `dist`
+`cash-flow.exe`, `README.md`, and `THIRD_PARTY_NOTICES_WINDOWS.md` inputs in `dist`
 and generates `target\msix\AppxManifest.xml` from `AppxManifest.in.xml`. Run
 `.\build-msix.ps1` to package the prepared files; if any are absent, it runs
 `build-windows.ps1` to build and copy them first. Run `build-windows.ps1` to
@@ -154,6 +161,8 @@ manually, and trust the new public certificate. The MSIX does not include
   stays below all sections and refreshes after changes.
 - Bank and card-company templates are suggested in the corresponding management forms.
 - `web\pages\*.html`: embedded native HTML templates used by the page modules.
+- `web\pages\third-party-notices.html`: standalone page shell for rendering
+  the embedded platform-specific third-party notices.
 - `web\components\category-picker.js` and
   `web\components\category-picker.html`: reusable account-code picker.
 - `web\components\amount-input.js` and
@@ -172,6 +181,11 @@ manually, and trust the new public certificate. The MSIX does not include
   shell used by the category picker and report chart. Its
   `beforeClose(reason)` callback can block closing, including on Escape;
   reasons are `button`, `escape`, and `action`.
+- `web\components\about.html` and `about-notice.txt`: About dialog template
+  and notice text. Embed the notice in `/api/about` with `include_str!` and
+  assign it to the textarea through its `value`. The open-source link opens
+  the target-specific Markdown notice, rendered as HTML, in a native WebView
+  window without title text or a browser address bar.
 - `src\legacy.rs`의 MDB importer: `mdb.sh` 규칙에 맞춘 `jetdb` 기반 MDB 테이블 변환과
   transaction 기반 데이터 교체.
 - `web\globals.css`: shared UI styling, kept aligned with the original
@@ -179,6 +193,10 @@ manually, and trust the new public certificate. The MSIX does not include
 - `schema.sql`: canonical SQLite schema and default settings.
 - `Schema.md`: Korean documentation of the SQLite tables, columns, and their purposes.
 - `build.rs`: Windows resource compilation, including the application icon.
+- `scripts\sync-cargo-version.rs`: synchronizes the Cargo package version with
+  the nearest reachable Git version tag before Cargo builds.
+- `sync-cargo-version.ps1`, `sync-cargo-version.sh`: platform entry points for
+  the pre-build Cargo version synchronization.
 - `assets\icon.ico`: copied application icon used for the Windows executable.
 - `build-windows.ps1`: Windows x64 release build wrapper.
 - `build-macos.sh`, `build-linux.sh`: native release build wrappers for the
@@ -188,15 +206,20 @@ manually, and trust the new public certificate. The MSIX does not include
   general users, such as the app overview, core features, and essential usage
   guidance. Keep developer build instructions, implementation details, and
   exhaustive behavior notes in `AGENTS.md` or the relevant technical docs.
-- `THIRD_PARTY_NOTICES.txt`: separate Windows dependency license inventory.
+- `THIRD_PARTY_NOTICES_WINDOWS.md`, `THIRD_PARTY_NOTICES_MACOS.md`, and
+  `THIRD_PARTY_NOTICES_LINUX.md`: platform-specific dependency license
+  inventories; the matching file is embedded in the application and copied
+  alongside release executables.
 
 ## Third-Party License Inventory
 
-When dependencies, features, or `Cargo.lock` change, update
-`THIRD_PARTY_NOTICES.txt` using the resolved Windows dependency tree:
+When dependencies, features, or `Cargo.lock` change, update the matching
+platform notice using each resolved dependency tree:
 
 ```powershell
 cargo tree --features legacy-import --target x86_64-pc-windows-msvc --edges normal --prefix none --format '{p} | {l}' --offline
+cargo tree --no-default-features --target aarch64-apple-darwin --edges normal --prefix none --format '{p} | {l}' --offline
+cargo tree --no-default-features --target x86_64-unknown-linux-gnu --edges normal --prefix none --format '{p} | {l}' --offline
 ```
 
 List each distinct package and version with its license expression and source

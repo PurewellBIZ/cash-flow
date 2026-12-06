@@ -1,7 +1,38 @@
 use crate::storage::Db;
 use rusqlite::params;
+use tao::{
+    dpi::LogicalSize,
+    event_loop::EventLoopWindowTarget,
+    window::{Window, WindowBuilder},
+};
+use wry::{WebContext, WebView, WebViewBuilder};
 
 const RECENT_PAGES: &[&str] = &["dashboard", "ledger", "accounts", "cards"];
+const OPEN_THIRD_PARTY_NOTICES: usize = 2011;
+
+pub(crate) struct NoticeWindow {
+    _webview: WebView,
+    pub window: Window,
+}
+
+pub(crate) fn build_notice_window(
+    target: &EventLoopWindowTarget<usize>,
+    web_context: &mut WebContext,
+    url: &str,
+) -> Result<NoticeWindow, Box<dyn std::error::Error>> {
+    let window = WindowBuilder::new()
+        .with_title("")
+        .with_inner_size(LogicalSize::new(900.0, 700.0))
+        .build(target)?;
+    let webview = WebViewBuilder::new(&window)
+        .with_web_context(web_context)
+        .with_url(url)
+        .build()?;
+    Ok(NoticeWindow {
+        _webview: webview,
+        window,
+    })
+}
 
 fn is_recent_page(page: &str) -> bool {
     RECENT_PAGES.contains(&page)

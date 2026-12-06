@@ -1,6 +1,6 @@
 [package]
 name = "cash-flow"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 authors = ["NeoGenius"]
 description = "Cash-flow desktop application."
@@ -23,6 +23,7 @@ axum = "0.7"
 chrono = "0.4"
 dirs = "5"
 muda = { version = "=0.15.3", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rusqlite = { version = "0.32", features = ["bundled", "backup", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

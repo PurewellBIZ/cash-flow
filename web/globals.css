@@ -909,6 +909,20 @@ button.cancel-edit {
     margin: 16px 0
 }
 
+.about-notice-label,
+#about-notice {
+    grid-column: 1 / -1
+}
+
+.about-notice-label {
+    white-space: nowrap
+}
+
+#about-notice {
+    box-sizing: border-box;
+    width: 100%
+}
+
 .category-picker-back {
     margin-top: 16px
 }

@@ -88,6 +88,14 @@ window.openAbout = () => {
             ]) {
                 about.querySelector(selector).textContent = value;
             }
+            about.querySelector('#about-notice').value = info.notice;
+            about.querySelector('#about-open-source-notices').addEventListener('click', (event) => {
+                event.preventDefault();
+                runAction(async () => {
+                    if (!window.ipc?.postMessage) throw Error('오픈소스 알림 창을 열 수 없습니다.');
+                    window.ipc.postMessage('open-third-party-notices');
+                });
+            });
             const modal = createModal(templates, {
                 trigger, heading, content, onClose: () => modal.element.remove(),
             });

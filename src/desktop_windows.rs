@@ -1,4 +1,7 @@
-use super::{is_recent_page, load_last_page, save_last_page};
+use super::{
+    build_notice_window, is_recent_page, load_last_page, save_last_page, NoticeWindow,
+    OPEN_THIRD_PARTY_NOTICES,
+};
 use crate::{
     api::backups::{stage_restore, RestorePlan, RestoreRequest},
     menu::{install_application_menu, menu_script, menu_text, MENU_EXIT},
@@ -235,6 +238,7 @@ pub(crate) fn run(
     let hwnd = HWND(window.hwnd() as *mut _);
     single_instance::mark_window(hwnd)?;
     let url = format!("http://{addr}/");
+    let notices_url = format!("http://{addr}/api/third-party-notices");
     let data_directory = dirs::data_local_dir()
         .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
         .join("CashFlowRust")
@@ -300,6 +304,7 @@ pub(crate) fn run(
                     "open-data-directory" => Some(OPEN_DATA_DIRECTORY),
                     "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
                     "save-search-csv" => Some(SAVE_SEARCH_CSV),
+                    "open-third-party-notices" => Some(OPEN_THIRD_PARTY_NOTICES),
                     _ => None,
                 }
             } else {
@@ -316,6 +321,8 @@ pub(crate) fn run(
                     } else if command == RESTORE_BACKUP {
                         ipc_restore_requests.borrow_mut().pop_back();
                         ("복원 요청에 실패했습니다", "복원 오류")
+                    } else if command == OPEN_THIRD_PARTY_NOTICES {
+                        ("오픈소스 알림 창 요청에 실패했습니다", "오픈소스 알림 오류")
                     } else {
                         ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
                     };
@@ -402,7 +409,9 @@ pub(crate) fn run(
         core.add_ScriptDialogOpening(&dialog_handler, &mut _dialog_handler_token)?;
         core.Settings()?.SetAreDefaultScriptDialogsEnabled(false)?;
     }
-    let exit_code = event_loop.run_return(move |event, _, control_flow| {
+    let main_window_id = window.id();
+    let mut notice_windows: Vec<NoticeWindow> = Vec::new();
+    let exit_code = event_loop.run_return(move |event, event_loop_target, control_flow| {
         let _ = &web_context;
         let _ = &menu;
         match event {
@@ -410,9 +419,20 @@ pub(crate) fn run(
                 single_instance::unmark_window(hwnd);
             }
             Event::WindowEvent {
+                window_id,
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if window_id != main_window_id {
+                    if let Some(index) = notice_windows
+                        .iter()
+                        .position(|notice| notice.window.id() == window_id)
+                    {
+                        drop(notice_windows.swap_remove(index));
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 if let Err(err) = save_window_size_if_normal(&db, &window) {
                     eprintln!("창 크기 저장 실패: {err}");
                 }
@@ -527,6 +547,23 @@ pub(crate) fn run(
                     let title = menu_text("잠금");
                     unsafe {
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
+                    }
+                    *control_flow = ControlFlow::Wait;
+                } else if command == OPEN_THIRD_PARTY_NOTICES {
+                    match build_notice_window(event_loop_target, &mut web_context, &notices_url) {
+                        Ok(notice) => notice_windows.push(notice),
+                        Err(err) => {
+                            let text = menu_text(&format!("오픈소스 알림 창을 열지 못했습니다: {err}"));
+                            let title = menu_text("오픈소스 알림 오류");
+                            unsafe {
+                                MessageBoxW(
+                                    hwnd,
+                                    PCWSTR(text.as_ptr()),
+                                    PCWSTR(title.as_ptr()),
+                                    MB_ICONERROR | MB_OK,
+                                );
+                            }
+                        }
                     }
                     *control_flow = ControlFlow::Wait;
                 } else if command == RESTORE_BACKUP {

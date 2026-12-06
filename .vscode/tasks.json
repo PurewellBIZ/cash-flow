@@ -2,6 +2,31 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "sync Cargo version (Windows)",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}\\sync-cargo-version.ps1"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "sync Cargo version (macOS/Linux)",
+            "type": "process",
+            "command": "sh",
+            "args": [
+                "./sync-cargo-version.sh"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "cargo build",
             "type": "process",
             "command": "cargo",
@@ -12,6 +37,7 @@
                 "--target",
                 "x86_64-pc-windows-msvc"
             ],
+            "dependsOn": "sync Cargo version (Windows)",
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -30,6 +56,7 @@
                 "--target",
                 "x86_64-pc-windows-msvc"
             ],
+            "dependsOn": "sync Cargo version (Windows)",
             "group": "build",
             "problemMatcher": "$rustc"
         },
@@ -43,6 +70,7 @@
                 "cash-flow",
                 "--no-default-features"
             ],
+            "dependsOn": "sync Cargo version (macOS/Linux)",
             "group": "build",
             "problemMatcher": "$rustc"
         },
