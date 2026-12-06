@@ -55,6 +55,7 @@ for (const kind of ['dmg', 'pkg']) {
             await writeFile(join(repo, 'Cargo.toml'), 'version = "1.0.0"\n');
             await writeFile(join(repo, 'build-macos.sh'), `#!/bin/sh
 set -eu
+[ "$MACOS_ARCH" = host ]
 root=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 mkdir -p "$root/dist/macos"
 cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES_MACOS.md" "$root/dist/macos/"
@@ -73,7 +74,7 @@ printf executable > "$root/dist/macos/cash-flow"
             }
             const env = {
                 ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`,
-                TEST_BIN: bin, TEST_OUTPUT: output,
+                TEST_BIN: bin, TEST_OUTPUT: output, MACOS_ARCH: 'all',
             };
             const shellArgs = process.platform === 'win32'
                 ? ['-c', `PATH="$(cygpath -u "$TEST_BIN"):$PATH"; export PATH
@@ -138,7 +139,7 @@ printf 'new executable' > "$TEST_BINARY"`,
             const env = {
                 ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_OS: os,
                 TEST_HOST: host, TEST_ARGS: args, TEST_ORDER: order,
-                TEST_BIN: bin,
+                TEST_BIN: bin, MACOS_ARCH: 'host',
                 TEST_BINARY: join(repo, 'target', host, 'release', 'cash-flow'),
             };
             const shellArgs = process.platform === 'win32'
@@ -187,3 +188,77 @@ exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build.sh')]
         }
     });
 }
+
+test('macOS build selects architectures and preserves outputs when a build fails', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'cash-flow-macos-arch-test-'));
+    const repo = join(temp, 'project with spaces');
+    const bin = join(temp, 'bin');
+    try {
+        await mkdir(repo);
+        await mkdir(bin);
+        for (const name of ['build-macos.sh', 'LICENSE', 'THIRD_PARTY_NOTICES_MACOS.md']) {
+            await copyFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), join(repo, name));
+        }
+        await writeFile(join(repo, 'sync-cargo-version.sh'), 'exit 0\n');
+        for (const [name, content] of Object.entries({
+            uname: 'echo Darwin',
+            rustc: 'printf "host: aarch64-apple-darwin\\n"',
+            cargo: `while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --target) target=$2; shift 2 ;;
+    --target-dir) target_dir=$2; shift 2 ;;
+    *) shift ;;
+    esac
+done
+printf '%s\\n' "$target" >> "$TEST_LOG"
+if [ "\${TEST_FAIL_TARGET:-}" = "$target" ]; then exit 7; fi
+mkdir -p "$target_dir/$target/release"
+printf '%s' "$target" > "$target_dir/$target/release/cash-flow"`,
+        })) {
+            await writeFile(join(bin, name), `#!/bin/sh\nset -eu\n${content}\n`);
+            await chmod(join(bin, name), 0o755);
+        }
+        const log = join(temp, 'targets');
+        const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_BIN: bin, TEST_LOG: log };
+        const shellArgs = process.platform === 'win32'
+            ? ['-c', `PATH="$(cygpath -u "$TEST_BIN"):$PATH"; export PATH
+TEST_LOG=$(cygpath -u "$TEST_LOG"); export TEST_LOG
+exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build-macos.sh')]
+            : [join(repo, 'build-macos.sh')];
+        const run = (extra) => spawnSync('sh', shellArgs, { cwd: temp, env: { ...env, ...extra }, encoding: 'utf8' });
+        const output = (arch) => join(repo, 'dist', 'macos', `cash-flow-${arch}`);
+        let result = run({ MACOS_ARCH: undefined });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(await readFile(join(repo, 'dist', 'macos', 'cash-flow'), 'utf8'), 'aarch64-apple-darwin');
+        for (const [selection, arch, target] of [
+            ['x86', 'x86_64', 'x86_64-apple-darwin'],
+            ['x86_64', 'x86_64', 'x86_64-apple-darwin'],
+            ['arm64', 'arm64', 'aarch64-apple-darwin'],
+            ['aarch64', 'arm64', 'aarch64-apple-darwin'],
+        ]) {
+            const result = run({ MACOS_ARCH: selection });
+            assert.equal(result.status, 0, result.stderr);
+            assert.equal(await readFile(output(arch), 'utf8'), target);
+        }
+        await writeFile(log, '');
+        result = run({ MACOS_ARCH: 'all' });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(await readFile(log, 'utf8'), 'x86_64-apple-darwin\naarch64-apple-darwin\n');
+        assert.equal(await readFile(output('x86_64'), 'utf8'), 'x86_64-apple-darwin');
+        assert.equal(await readFile(output('arm64'), 'utf8'), 'aarch64-apple-darwin');
+
+        await writeFile(output('x86_64'), 'existing x86');
+        await writeFile(output('arm64'), 'existing arm');
+        result = run({ MACOS_ARCH: 'all', TEST_FAIL_TARGET: 'aarch64-apple-darwin' });
+        assert.notEqual(result.status, 0);
+        assert.equal(await readFile(output('x86_64'), 'utf8'), 'existing x86');
+        assert.equal(await readFile(output('arm64'), 'utf8'), 'existing arm');
+        await writeFile(log, '');
+        result = run({ MACOS_ARCH: 'invalid' });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /Invalid MACOS_ARCH/);
+        assert.equal(await readFile(log, 'utf8'), '');
+    } finally {
+        await rm(temp, { recursive: true, force: true });
+    }
+});

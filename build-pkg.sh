@@ -17,7 +17,7 @@ app="$stage/$app_name.app"
 
 trap 'rm -rf "$stage"' EXIT
 
-sh "$root/build-macos.sh"
+MACOS_ARCH=host sh "$root/build-macos.sh"
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 pkg="$root/dist/macos/cash-flow-$version-macos-$arch.pkg"

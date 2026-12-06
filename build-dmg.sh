@@ -18,7 +18,7 @@ app="$stage/$app_name.app"
 trap 'rm -rf "$stage"' EXIT
 
 # 1. release 빌드 (버전 동기화 포함, dist/macos/cash-flow 생성)
-sh "$root/build-macos.sh"
+MACOS_ARCH=host sh "$root/build-macos.sh"
 
 # 버전은 동기화된 뒤에 읽어야 함
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
