@@ -89,6 +89,11 @@ the macOS third-party notices in `Contents/Resources`. Linux needs GTK 3 and Web
 development and runtime libraries. Verify platform-native behavior before
 distribution; see the known Unix limitations below.
 
+GitHub Actions builds Windows x64 and macOS Apple Silicon on pushes and pull
+requests targeting `stage`, and can also be started manually. Download the
+Windows portable files and macOS DMG from the workflow run's artifacts.
+The macOS build is ad-hoc signed, not notarized.
+
 For VS Code, install the Microsoft C/C++ and rust-analyzer extensions.
 `Ctrl+Shift+B` runs the debug build (the release task is also available),
 `F5` starts debugging, and `Ctrl+F5` runs without debugging. Select either
