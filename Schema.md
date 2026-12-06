@@ -177,6 +177,7 @@
 ## `recurring_rules` — 고정 거래 규칙
 
 주간·격주 및 월간 이상 반복 거래의 조건과 대상, 계정과목을 저장한다. `anchor_month`는 반복 주기의 기준이자 시작월이며, 종료월은 선택 사항이다. 일자 방식의 실행일이 해당 월의 말일보다 크면 말일로 보정한다. 요일 방식은 주차(1~4번째 또는 5=마지막)와 요일을 사용한다. 격주는 `anchor_date`에서 14일 간격으로 실행일을 계산한다.
+영업일 조정은 현재 토요일·일요일만 휴일로 취급하며, 기준일과 다른 달로 이동할 수 있다.
 
 | 컬럼 | 형식 | 제약·기본값 | 용도 |
 |---|---|---|---|
@@ -198,6 +199,7 @@
 | `memo` | TEXT | NULL 허용 | 메모 |
 | `active` | INTEGER | NOT NULL, 기본값 `1`, 0/1 CHECK | 활성 여부 |
 | `sort_order` | INTEGER | NOT NULL, 기본값 `0` | 목록 표시 순서 |
+| `business_day_adjustment` | TEXT | NOT NULL, 기본값 `none`, `none`/`previous`/`next` CHECK | 휴일일 때 날짜 유지, 이전 영업일 또는 다음 영업일로 조정 |
 
 인덱스: `recurring_rules_order(sort_order, id)`. 계정과목과 통장·카드 참조는 삭제 후에도 규칙을 보존하고, 적용 화면에서 경고한다.
 
@@ -257,4 +259,4 @@
 
 ### 버전 2
 
-`ledger`와 `account_entries`에 `transaction_date`가 없으면 추가하고 고정 거래 규칙과 회차별 처리 이력을 생성한다. 기존 거래의 실제 거래일은 추정하지 않고 NULL로 둔다. 버전 갱신과 스키마 초기화는 하나의 트랜잭션으로 처리하며, 현재 버전보다 높은 데이터베이스는 변경하지 않고 오류를 반환한다. 기존 데이터베이스 초기화 시 `src/storage.rs`는 `account_entries`의 `category_code`와 `accounts`, `cards`의 `sort_order`가 없으면 추가한다.
+`ledger`와 `account_entries`에 `transaction_date`가 없으면 추가하고 고정 거래 규칙과 회차별 처리 이력을 생성한다. 기존 거래의 실제 거래일은 추정하지 않고 NULL로 둔다. 버전 갱신과 스키마 초기화는 하나의 트랜잭션으로 처리하며, 현재 버전보다 높은 데이터베이스는 변경하지 않고 오류를 반환한다. 기존 버전 2 데이터베이스에서 `recurring_rules.business_day_adjustment`가 없으면 기본값 `none`으로 추가한다. 기존 데이터베이스 초기화 시 `src/storage.rs`는 `account_entries`의 `category_code`와 `accounts`, `cards`의 `sort_order`가 없으면 추가한다.

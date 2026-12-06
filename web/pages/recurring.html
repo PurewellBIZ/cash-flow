@@ -95,6 +95,14 @@
                         <label class="recurring-anchor-date-field" hidden>
                             격주 기준일<input name="anchor_date" type="date">
                         </label>
+                        <label>휴일 조정
+                            <select name="business_day_adjustment">
+                                <option value="none">조정 안 함</option>
+                                <option value="previous">이전 영업일</option>
+                                <option value="next">다음 영업일</option>
+                            </select>
+                        </label>
+                        <small>현재 토요일과 일요일만 휴일로 처리합니다.</small>
                         <label>대상
                             <select name="target_type" required>
                                 <option value="ledger">가계부</option><option value="account">통장</option>

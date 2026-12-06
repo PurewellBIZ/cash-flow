@@ -15,6 +15,22 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Er
         }
         version += 1;
     }
+    let table_exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='recurring_rules')",
+        [],
+        |row| row.get(0),
+    )?;
+    let column_exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('recurring_rules') WHERE name='business_day_adjustment')",
+        [],
+        |row| row.get(0),
+    )?;
+    if table_exists && !column_exists {
+        tx.execute(
+            "ALTER TABLE recurring_rules ADD COLUMN business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next'))",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -63,6 +79,7 @@ fn migrate_to_2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
             memo TEXT,
             active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
             sort_order INTEGER NOT NULL DEFAULT 0,
+            business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next')),
             CHECK (
                 (target_type = 'ledger' AND target_id IS NULL AND sync_ledger = 0)
                 OR (target_type = 'account' AND target_id IS NOT NULL)

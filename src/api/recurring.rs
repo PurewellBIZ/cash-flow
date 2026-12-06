@@ -5,11 +5,11 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, Weekday};
 use rusqlite::{params, Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RuleInput {
@@ -19,6 +19,8 @@ pub(super) struct RuleInput {
     execution_day: Option<u8>,
     execution_week: Option<u8>,
     execution_weekday: Option<u8>,
+    #[serde(default = "default_adjustment")]
+    business_day_adjustment: String,
     #[serde(default)]
     anchor_date: Option<String>,
     target_type: String,
@@ -80,6 +82,7 @@ struct RuleView {
     execution_day: Option<u8>,
     execution_week: Option<u8>,
     execution_weekday: Option<u8>,
+    business_day_adjustment: String,
     anchor_date: Option<String>,
     target_type: String,
     target_id: Option<i64>,
@@ -135,11 +138,11 @@ impl RuleView {
         }
     }
 
-    fn json(&self, month: &str) -> Value {
+    fn json(&self, month: &str) -> Result<Value, String> {
         let warning = self.warning();
-        let occurrences = occurrence_dates(self, month)
+        let occurrences = visible_occurrences(self, month)?
             .into_iter()
-            .map(|date| {
+            .map(|(date, scheduled_date)| {
                 let occurrence_date = date.format("%Y-%m-%d").to_string();
                 let run = self.runs.get(&occurrence_date);
                 let status = run.map_or_else(
@@ -148,6 +151,7 @@ impl RuleView {
                 );
                 json!({
                     "occurrence_date": occurrence_date,
+                    "scheduled_date": scheduled_date.format("%Y-%m-%d").to_string(),
                     "status": status,
                     "warning": warning,
                     "recorded_at": run.map(|run| run.recorded_at.as_str()),
@@ -179,7 +183,7 @@ impl RuleView {
             .to_string(),
             _ => String::new(),
         };
-        json!({
+        Ok(json!({
             "id": self.id,
             "frequency": self.frequency,
             "anchor_month": self.anchor_month,
@@ -187,6 +191,7 @@ impl RuleView {
             "execution_day": self.execution_day,
             "execution_week": self.execution_week,
             "execution_weekday": self.execution_weekday,
+            "business_day_adjustment": self.business_day_adjustment,
             "anchor_date": self.anchor_date,
             "target_type": self.target_type,
             "target_id": self.target_id,
@@ -204,12 +209,16 @@ impl RuleView {
             "occurrences": occurrences,
             "latest_applied_month": self.latest_applied_month,
             "has_history": self.run_count > 0,
-        })
+        }))
     }
 }
 
 fn default_active() -> bool {
     true
+}
+
+fn default_adjustment() -> String {
+    "none".into()
 }
 
 fn bad_request(message: impl Into<String>) -> (StatusCode, String) {
@@ -332,6 +341,67 @@ fn occurrence_dates(rule: &RuleView, month: &str) -> Vec<NaiveDate> {
     date.into_iter().collect()
 }
 
+fn adjusted_date(mut date: NaiveDate, adjustment: &str) -> Result<NaiveDate, String> {
+    if adjustment == "none" {
+        return Ok(date);
+    }
+    while matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
+        date = match adjustment {
+            "previous" => date.pred_opt(),
+            "next" => date.succ_opt(),
+            _ => return Err("영업일 조정 방식이 올바르지 않습니다.".into()),
+        }
+        .filter(|date| (1..=9999).contains(&date.year()))
+        .ok_or("영업일 조정 날짜가 지원 범위를 벗어났습니다.")?;
+    }
+    Ok(date)
+}
+
+fn visible_occurrences(
+    rule: &RuleView,
+    month: &str,
+) -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
+    let start = parse_month(month)?;
+    let months = [
+        start.checked_sub_months(Months::new(1)),
+        Some(start),
+        start.checked_add_months(Months::new(1)),
+    ];
+    let mut dates = BTreeSet::new();
+    for candidate in months
+        .into_iter()
+        .flatten()
+        .filter(|date| (1..=9999).contains(&date.year()))
+    {
+        dates.extend(occurrence_dates(
+            rule,
+            &candidate.format("%Y-%m").to_string(),
+        ));
+    }
+    for value in rule.runs.keys() {
+        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map_err(|_| format!("고정 거래 이력의 날짜가 올바르지 않습니다: {value}"))?;
+        dates.insert(date);
+    }
+    let mut result = Vec::new();
+    for date in dates {
+        let key = date.format("%Y-%m-%d").to_string();
+        let displayed = match rule
+            .runs
+            .get(&key)
+            .and_then(|run| run.applied_date.as_deref())
+        {
+            Some(value) => NaiveDate::parse_from_str(value, "%Y-%m-%d")
+                .map_err(|_| format!("고정 거래 반영 날짜가 올바르지 않습니다: {value}"))?,
+            None => adjusted_date(date, &rule.business_day_adjustment)?,
+        };
+        if displayed.year() == start.year() && displayed.month() == start.month() {
+            result.push((date, displayed));
+        }
+    }
+    Ok(result)
+}
+
 fn parse_pay_day(value: &str) -> Option<u32> {
     let day = value
         .trim()
@@ -364,9 +434,10 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
                 r.execution_week,r.execution_weekday,r.anchor_date,r.target_type,r.target_id,
                 r.sync_ledger,r.title,r.amount,r.category_code,c.name,r.end_month,r.memo,
                 r.active,r.sort_order,a.bank,a.name,a.is_active,card.company,card.name,card.pay_day,
-                (SELECT MAX(substr(occurrence_date,1,7)) FROM recurring_runs history
+                (SELECT MAX(substr(COALESCE(applied_date,occurrence_date),1,7)) FROM recurring_runs history
                  WHERE history.rule_id=r.id AND history.status='applied'),
-                (SELECT COUNT(*) FROM recurring_runs history WHERE history.rule_id=r.id)
+                (SELECT COUNT(*) FROM recurring_runs history WHERE history.rule_id=r.id),
+                r.business_day_adjustment
          FROM recurring_rules r
          LEFT JOIN categories c ON c.code=r.category_code
          LEFT JOIN accounts a ON r.target_type='account' AND a.id=r.target_id
@@ -384,6 +455,7 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
                 execution_day: row.get(4)?,
                 execution_week: row.get(5)?,
                 execution_weekday: row.get(6)?,
+                business_day_adjustment: row.get(27)?,
                 anchor_date: row.get(7)?,
                 target_type: row.get(8)?,
                 target_id: row.get(9)?,
@@ -415,11 +487,24 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
         .prepare(
             "SELECT rule_id,occurrence_date,status,recorded_at,applied_at,applied_date,
                     applied_amount,applied_memo,ledger_id,account_entry_id,card_charge_id
-             FROM recurring_runs WHERE substr(occurrence_date,1,7)=?1",
+             FROM recurring_runs WHERE substr(occurrence_date,1,7) BETWEEN ?1 AND ?2",
         )
         .map_err(|err| err.to_string())?;
+    let start = parse_month(month)?;
+    let before = start
+        .checked_sub_months(Months::new(1))
+        .filter(|date| date.year() >= 1)
+        .unwrap_or(start)
+        .format("%Y-%m")
+        .to_string();
+    let after = start
+        .checked_add_months(Months::new(1))
+        .filter(|date| date.year() <= 9999)
+        .unwrap_or(start)
+        .format("%Y-%m")
+        .to_string();
     let runs = run_statement
-        .query_map([month], |row| {
+        .query_map(params![before, after], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
@@ -509,6 +594,12 @@ fn validate_input(
     mut input: RuleInput,
     existing_id: Option<i64>,
 ) -> Result<RuleInput, String> {
+    if !matches!(
+        input.business_day_adjustment.as_str(),
+        "none" | "previous" | "next"
+    ) {
+        return Err("영업일 조정 방식을 선택해 주세요.".into());
+    }
     if interval(&input.frequency).is_none()
         && !matches!(input.frequency.as_str(), "weekly" | "biweekly")
     {
@@ -675,9 +766,17 @@ pub(super) async fn list(
         Ok(choices) => choices,
         Err(err) => return error(err, StatusCode::INTERNAL_SERVER_ERROR),
     };
+    let rules = match rules
+        .iter()
+        .map(|rule| rule.json(&month))
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(rules) => rules,
+        Err(message) => return error(message, StatusCode::INTERNAL_SERVER_ERROR),
+    };
     Json(json!({
         "month": month,
-        "rules": rules.iter().map(|rule| rule.json(&month)).collect::<Vec<_>>(),
+        "rules": rules,
         "choices": choices
     }))
     .into_response()
@@ -692,7 +791,7 @@ pub(super) fn summary(db: &Connection, month: &str) -> Result<Value, String> {
         if rule.warning().is_some() || !rule.active {
             continue;
         }
-        for date in occurrence_dates(&rule, month) {
+        for (date, _) in visible_occurrences(&rule, month)? {
             if rule.runs.contains_key(&date.format("%Y-%m-%d").to_string()) {
                 continue;
             }
@@ -729,8 +828,8 @@ pub(super) async fn create(
     match db.execute(
         "INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
              execution_week,execution_weekday,anchor_date,target_type,target_id,
-             sync_ledger,title,amount,category_code,end_month,memo,active,sort_order)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,
+             sync_ledger,title,amount,category_code,end_month,memo,active,business_day_adjustment,sort_order)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,
              COALESCE((SELECT MAX(sort_order)+1 FROM recurring_rules),0))",
         params![
             input.frequency,
@@ -748,7 +847,8 @@ pub(super) async fn create(
             input.category_code,
             input.end_month,
             input.memo,
-            input.active as i64
+            input.active as i64,
+            input.business_day_adjustment
         ],
     ) {
         Ok(_) => Json(json!({ "id": db.last_insert_rowid() })).into_response(),
@@ -779,7 +879,7 @@ pub(super) async fn update(
         "UPDATE recurring_rules SET frequency=?1,anchor_month=?2,execution_type=?3,
              execution_day=?4,execution_week=?5,execution_weekday=?6,anchor_date=?7,
              target_type=?8,target_id=?9,sync_ledger=?10,title=?11,amount=?12,category_code=?13,
-             end_month=?14,memo=?15,active=?16 WHERE id=?17",
+             end_month=?14,memo=?15,active=?16,business_day_adjustment=?17 WHERE id=?18",
         params![
             input.frequency,
             input.anchor_month,
@@ -797,6 +897,7 @@ pub(super) async fn update(
             input.end_month,
             input.memo,
             input.active as i64,
+            input.business_day_adjustment,
             id
         ],
     ) {
@@ -860,14 +961,17 @@ fn pending_occurrence<'a>(
         .iter()
         .find(|rule| rule.id == id)
         .ok_or_else(|| bad_request("고정 거래 규칙을 찾을 수 없습니다."))?;
+    let occurrences = visible_occurrences(rule, month)
+        .map_err(|message| (StatusCode::INTERNAL_SERVER_ERROR, message))?;
     let valid_occurrence = occurrence_date.len() == 10
         && NaiveDate::parse_from_str(occurrence_date, "%Y-%m-%d")
             .ok()
-            .filter(|date| {
-                date.format("%Y-%m-%d").to_string() == occurrence_date
-                    && date.format("%Y-%m").to_string() == month
-            })
-            .is_some_and(|date| occurrence_dates(rule, month).contains(&date));
+            .filter(|date| date.format("%Y-%m-%d").to_string() == occurrence_date)
+            .is_some_and(|date| {
+                occurrences
+                    .iter()
+                    .any(|(occurrence, _)| *occurrence == date)
+            });
     if !valid_occurrence
         || !rule.active
         || rule.runs.contains_key(occurrence_date)
@@ -901,10 +1005,7 @@ fn apply_selected(
             || item.occurrence_date.len() != 10
             || NaiveDate::parse_from_str(&item.occurrence_date, "%Y-%m-%d")
                 .ok()
-                .filter(|date| {
-                    date.format("%Y-%m-%d").to_string() == item.occurrence_date
-                        && date.format("%Y-%m").to_string() == month
-                })
+                .filter(|date| date.format("%Y-%m-%d").to_string() == item.occurrence_date)
                 .is_none()
             || item.date.len() != 10
             || NaiveDate::parse_from_str(&item.date, "%Y-%m-%d")
@@ -1151,21 +1252,241 @@ mod tests {
         let db = database();
         let rules = load_rules(&db, "2025-02").unwrap();
         assert_eq!(
-            rules[0].json("2025-02")["occurrences"][0]["occurrence_date"],
+            rules[0].json("2025-02").unwrap()["occurrences"][0]["occurrence_date"],
             "2025-02-28"
         );
-        assert!(rules[1].json("2025-02")["occurrences"]
+        assert!(rules[1].json("2025-02").unwrap()["occurrences"]
             .as_array()
             .unwrap()
             .is_empty());
         assert_eq!(
-            rules[1].json("2025-04")["occurrences"][0]["occurrence_date"],
+            rules[1].json("2025-04").unwrap()["occurrences"][0]["occurrence_date"],
             "2025-04-15"
         );
         assert_eq!(
-            rules[1].json("2025-07")["occurrences"][0]["status"],
+            rules[1].json("2025-07").unwrap()["occurrences"][0]["status"],
             "pending"
         );
+    }
+
+    #[test]
+    fn business_day_adjustments_move_occurrences_between_months_without_duplicates() {
+        let mut db = database();
+        db.execute_batch(
+            "DELETE FROM recurring_rules;
+             INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
+                 target_type,title,amount,category_code,business_day_adjustment)
+             VALUES('monthly','2026-01','day',1,'ledger','급여',100,'01','previous'),
+                   ('monthly','2026-01','day',31,'ledger','지출',200,'11','next');",
+        )
+        .unwrap();
+        let rules = load_rules(&db, "2026-10").unwrap();
+        let previous = rules[0].json("2026-10").unwrap();
+        assert_eq!(previous["occurrences"][1]["occurrence_date"], "2026-11-01");
+        assert_eq!(previous["occurrences"][1]["scheduled_date"], "2026-10-30");
+        assert!(rules[1].json("2026-10").unwrap()["occurrences"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        let rules = load_rules(&db, "2026-11").unwrap();
+        assert_eq!(
+            rules[1].json("2026-11").unwrap()["occurrences"][0]["occurrence_date"],
+            "2026-10-31"
+        );
+        assert_eq!(
+            rules[1].json("2026-11").unwrap()["occurrences"][0]["scheduled_date"],
+            "2026-11-02"
+        );
+        assert_eq!(summary(&db, "2026-11").unwrap()["expense"], "400");
+
+        let item = ApplyItem {
+            rule_id: rules[1].id,
+            occurrence_date: "2026-10-31".into(),
+            date: "2026-11-03".into(),
+            amount: 200,
+            memo: None,
+        };
+        let tx = db.transaction().unwrap();
+        apply_selected(&tx, "2026-11", &[item]).unwrap();
+        tx.commit().unwrap();
+        db.execute("UPDATE recurring_rules SET business_day_adjustment='none', execution_day=20 WHERE title='지출'", []).unwrap();
+        let rules = load_rules(&db, "2026-11").unwrap();
+        let history = rules[1].json("2026-11").unwrap();
+        let saved = history["occurrences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["occurrence_date"] == "2026-10-31")
+            .unwrap();
+        assert_eq!(saved["scheduled_date"], "2026-11-03");
+        assert_eq!(saved["status"], "applied");
+        assert_eq!(
+            pending_occurrence(&rules, rules[1].id, "2026-10-31", "2026-11")
+                .unwrap_err()
+                .0,
+            StatusCode::CONFLICT
+        );
+    }
+
+    #[test]
+    fn weekend_adjustment_handles_both_directions_and_weekdays() {
+        let date = |value| NaiveDate::parse_from_str(value, "%Y-%m-%d").unwrap();
+        assert_eq!(
+            adjusted_date(date("2026-10-25"), "previous").unwrap(),
+            date("2026-10-23")
+        );
+        assert_eq!(
+            adjusted_date(date("2026-10-25"), "next").unwrap(),
+            date("2026-10-26")
+        );
+        assert_eq!(
+            adjusted_date(date("2026-10-24"), "none").unwrap(),
+            date("2026-10-24")
+        );
+        assert_eq!(
+            adjusted_date(date("2026-10-23"), "next").unwrap(),
+            date("2026-10-23")
+        );
+        assert_eq!(
+            adjusted_date(date("2022-01-01"), "previous").unwrap(),
+            date("2021-12-31")
+        );
+        assert_eq!(
+            adjusted_date(date("2022-12-31"), "next").unwrap(),
+            date("2023-01-02")
+        );
+    }
+
+    #[test]
+    fn weekly_adjustments_keep_distinct_skipped_occurrences() {
+        let db = database();
+        db.execute_batch(
+            "DELETE FROM recurring_rules;
+             INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_weekday,
+                 target_type,title,amount,category_code,business_day_adjustment)
+             VALUES('weekly','2026-01','weekday',7,'ledger','주간',100,'11','next');",
+        )
+        .unwrap();
+        let id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO recurring_runs(rule_id,occurrence_date,status) VALUES(?1,'2026-11-01','skipped')",
+            [id],
+        ).unwrap();
+        let rules = load_rules(&db, "2026-11").unwrap();
+        let occurrences = rules[0].json("2026-11").unwrap();
+        let rows = occurrences["occurrences"].as_array().unwrap();
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0]["scheduled_date"], "2026-11-02");
+        assert_eq!(rows[0]["status"], "skipped");
+        assert_eq!(summary(&db, "2026-11").unwrap()["count"], 4);
+        assert_eq!(
+            pending_occurrence(&rules, id, "2026-11-01", "2026-11")
+                .unwrap_err()
+                .0,
+            StatusCode::CONFLICT
+        );
+    }
+
+    #[tokio::test]
+    async fn adjustment_is_validated_and_persisted_by_rule_endpoints() {
+        use std::sync::{atomic::AtomicBool, Arc, Mutex};
+        let db = database();
+        let state = AppState {
+            db: Arc::new(Mutex::new(db)),
+            unlocked: Arc::new(AtomicBool::new(true)),
+        };
+        let mut input = json!({
+            "frequency": "monthly", "anchor_month": "2026-01",
+            "execution_type": "day", "execution_day": 1,
+            "target_type": "ledger", "title": "급여", "amount": "100",
+            "category_code": "01", "business_day_adjustment": "previous"
+        });
+        let parse = |value: &Value| serde_json::from_value::<RuleInput>(value.clone()).unwrap();
+        assert_eq!(
+            create(State(state.clone()), Json(parse(&input)))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let id = state.db.lock().unwrap().last_insert_rowid();
+        assert_eq!(
+            load_rules(&state.db.lock().unwrap(), "2026-10")
+                .unwrap()
+                .last()
+                .unwrap()
+                .business_day_adjustment,
+            "previous"
+        );
+        input["business_day_adjustment"] = json!("next");
+        assert_eq!(
+            update(State(state.clone()), Path(id), Json(parse(&input)))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            load_rules(&state.db.lock().unwrap(), "2026-10")
+                .unwrap()
+                .last()
+                .unwrap()
+                .business_day_adjustment,
+            "next"
+        );
+        input["business_day_adjustment"] = json!("invalid");
+        assert_eq!(
+            update(State(state.clone()), Path(id), Json(parse(&input)))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            load_rules(&state.db.lock().unwrap(), "2026-10")
+                .unwrap()
+                .last()
+                .unwrap()
+                .business_day_adjustment,
+            "next"
+        );
+        input
+            .as_object_mut()
+            .unwrap()
+            .remove("business_day_adjustment");
+        assert_eq!(parse(&input).business_day_adjustment, "none");
+    }
+
+    #[tokio::test]
+    async fn skip_across_year_boundary_tracks_the_original_occurrence() {
+        use std::sync::{atomic::AtomicBool, Arc, Mutex};
+        let db = database();
+        db.execute(
+            "UPDATE recurring_rules SET anchor_month='2022-01',business_day_adjustment='next' WHERE id=1",
+            [],
+        ).unwrap();
+        let state = AppState {
+            db: Arc::new(Mutex::new(db)),
+            unlocked: Arc::new(AtomicBool::new(true)),
+        };
+        let input = || SkipInput {
+            month: "2023-01".into(),
+            items: vec![OccurrenceInput {
+                rule_id: 1,
+                occurrence_date: "2022-12-31".into(),
+            }],
+        };
+        assert_eq!(
+            skip(State(state.clone()), Json(input())).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            skip(State(state.clone()), Json(input())).await.status(),
+            StatusCode::CONFLICT
+        );
+        let db = state.db.lock().unwrap();
+        let rule = load_rules(&db, "2023-01").unwrap().remove(0);
+        let rows = rule.json("2023-01").unwrap();
+        assert_eq!(rows["occurrences"][0]["occurrence_date"], "2022-12-31");
+        assert_eq!(rows["occurrences"][0]["scheduled_date"], "2023-01-02");
+        assert_eq!(rows["occurrences"][0]["status"], "skipped");
     }
 
     #[test]
@@ -1187,7 +1508,7 @@ mod tests {
         .unwrap();
         let rules = load_rules(&db, "2025-02").unwrap();
         let dates = |index: usize| {
-            rules[index].json("2025-02")["occurrences"]
+            rules[index].json("2025-02").unwrap()["occurrences"]
                 .as_array()
                 .unwrap()
                 .iter()

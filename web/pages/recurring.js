@@ -31,22 +31,24 @@ export async function recurring(version) {
             api(`/api/recurring?month=${encodeURIComponent(month)}`),
         ]);
     const page = cloneTemplate(pageTemplates);
-    const monthInput = page.querySelector('.recurring-month');
-    const applicationRows = page.querySelector('.recurring-application-table tbody');
-    const ruleRows = page.querySelector('.recurring-rules-table tbody');
-    const applicationError = page.querySelector('.recurring-error');
-    const form = page.querySelector('.recurring-form');
-    const formError = page.querySelector('.recurring-form-error');
+    const root = page.querySelector('.recurring-page');
+    const monthInput = root.querySelector('.recurring-month');
+    const applicationRows = root.querySelector('.recurring-application-table tbody');
+    const ruleRows = root.querySelector('.recurring-rules-table tbody');
+    const applicationError = root.querySelector('.recurring-error');
+    const form = root.querySelector('.recurring-form');
+    const formError = root.querySelector('.recurring-form-error');
     const targetType = form.elements.namedItem('target_type');
     const targetId = form.elements.namedItem('target_id');
-    const targetLabel = page.querySelector('.recurring-target-id-label');
-    const syncLedger = page.querySelector('.recurring-sync-ledger');
+    const targetLabel = root.querySelector('.recurring-target-id-label');
+    const syncLedger = root.querySelector('.recurring-sync-ledger');
     const categoryInput = form.elements.namedItem('category_code');
     const daySelect = form.elements.namedItem('execution_day');
     const frequencyInput = form.elements.namedItem('frequency');
     const executionType = form.elements.namedItem('execution_type');
     const executionWeek = form.elements.namedItem('execution_week');
     const executionWeekday = form.elements.namedItem('execution_weekday');
+    const businessDayAdjustment = form.elements.namedItem('business_day_adjustment');
     const anchorDateInput = form.elements.namedItem('anchor_date');
     const amountInput = attachAmountInput(page, amountTemplates, {
         label: '금액',
@@ -173,6 +175,7 @@ export async function recurring(version) {
         managedId = rule.id;
         frequencyInput.value = rule.frequency;
         executionType.value = rule.execution_type;
+        businessDayAdjustment.value = rule.business_day_adjustment;
         if (rule.execution_day) daySelect.value = String(rule.execution_day);
         if (rule.execution_week) executionWeek.value = String(rule.execution_week);
         if (rule.execution_weekday) executionWeekday.value = String(rule.execution_weekday);
@@ -196,13 +199,13 @@ export async function recurring(version) {
         showFormError(rule.warning || '');
     };
     const managementFilter = () => {
-        const target = page.querySelector('.recurring-target-filter').value;
-        const active = page.querySelector('.recurring-active-filter').value;
+        const target = root.querySelector('.recurring-target-filter').value;
+        const active = root.querySelector('.recurring-active-filter').value;
         ruleRows.replaceChildren();
         const rules = currentData.rules.filter((rule) =>
             (!target || rule.target_type === target) &&
             (active === '' || String(rule.active) === active));
-        page.querySelector('.recurring-rules-empty').hidden = rules.length > 0;
+        root.querySelector('.recurring-rules-empty').hidden = rules.length > 0;
         for (const rule of rules) {
             const row = cloneTemplate(pageTemplates, 'rule-row').firstElementChild;
             row.querySelector('.recurring-rule-active').textContent = rule.active ? '사용중' : '중지';
@@ -263,18 +266,18 @@ export async function recurring(version) {
             if (row.dataset.income === 'true') income += BigInt(amount);
             else expense += BigInt(amount);
         }
-        page.querySelector('.recurring-selected-count').textContent = `선택 ${money(selected.length)}건`;
-        page.querySelector('.recurring-income').textContent = `예상 수입 ${money(income)}원`;
-        page.querySelector('.recurring-expense').textContent = `예상 지출 ${money(expense)}원`;
+        root.querySelector('.recurring-selected-count').textContent = `선택 ${money(selected.length)}건`;
+        root.querySelector('.recurring-income').textContent = `예상 수입 ${money(income)}원`;
+        root.querySelector('.recurring-expense').textContent = `예상 지출 ${money(expense)}원`;
         const hasSelection = selected.length > 0;
-        page.querySelector('.recurring-apply').disabled = !hasSelection;
-        page.querySelector('.recurring-skip').disabled = !hasSelection;
+        root.querySelector('.recurring-apply').disabled = !hasSelection;
+        root.querySelector('.recurring-skip').disabled = !hasSelection;
     };
     const renderApplications = () => {
         applicationRows.replaceChildren();
         const occurrences = currentData.rules.flatMap((rule) =>
             rule.occurrences.map((occurrence) => ({ rule, occurrence })));
-        page.querySelector('.recurring-application-empty').hidden = occurrences.length > 0;
+        root.querySelector('.recurring-application-empty').hidden = occurrences.length > 0;
         const today = localToday();
         for (const { rule, occurrence } of occurrences) {
             const row = cloneTemplate(pageTemplates, 'application-row').firstElementChild;
@@ -287,9 +290,11 @@ export async function recurring(version) {
             const memo = row.querySelector('.recurring-memo');
             const warning = occurrence.warning || rule.warning;
             const editable = occurrence.status === 'pending' && !warning;
-            checkbox.checked = editable && occurrence.occurrence_date <= today;
+            checkbox.checked = editable && occurrence.scheduled_date <= today;
             checkbox.disabled = !editable;
-            dateInput.value = occurrence.applied_date || occurrence.occurrence_date;
+            dateInput.value = occurrence.scheduled_date;
+            dateInput.title = occurrence.scheduled_date === occurrence.occurrence_date
+                ? '' : `기준일: ${occurrence.occurrence_date}`;
             dateInput.disabled = !editable;
             amount.value = BigInt(occurrence.applied_amount ?? rule.amount).toLocaleString('en-US');
             amount.disabled = !editable;
@@ -351,9 +356,9 @@ export async function recurring(version) {
     };
 
     monthInput.value = month;
-    page.querySelector('.recurring-prev').onclick = () => shift(-1);
-    page.querySelector('.recurring-next').onclick = () => shift(1);
-    page.querySelector('.recurring-query').onclick = () => {
+    root.querySelector('.recurring-prev').onclick = () => shift(-1);
+    root.querySelector('.recurring-next').onclick = () => shift(1);
+    root.querySelector('.recurring-query').onclick = () => {
         if (!monthInput.reportValidity()) return;
         month = monthInput.value;
         runAction(refresh);
@@ -364,10 +369,10 @@ export async function recurring(version) {
             runAction(refresh);
         }
     };
-    page.querySelector('.recurring-target-filter').onchange = managementFilter;
-    page.querySelector('.recurring-active-filter').onchange = managementFilter;
-    page.querySelector('.recurring-cancel').onclick = resetForm;
-    page.querySelector('.recurring-delete').onclick = () => {
+    root.querySelector('.recurring-target-filter').onchange = managementFilter;
+    root.querySelector('.recurring-active-filter').onchange = managementFilter;
+    root.querySelector('.recurring-cancel').onclick = resetForm;
+    root.querySelector('.recurring-delete').onclick = () => {
         const rule = currentData.rules.find((item) => item.id === managedId);
         if (!rule) return;
         runAction(async () => {
@@ -377,7 +382,7 @@ export async function recurring(version) {
             await refresh();
         });
     };
-    page.querySelector('.recurring-skip').onclick = () => runAction(async () => {
+    root.querySelector('.recurring-skip').onclick = () => runAction(async () => {
         const items = [...applicationRows.querySelectorAll('tr')]
             .filter((row) => row.querySelector('.recurring-select').checked)
             .map((row) => ({
@@ -392,7 +397,7 @@ export async function recurring(version) {
         });
         await refresh();
     });
-    page.querySelector('.recurring-apply').onclick = () => runAction(async () => {
+    root.querySelector('.recurring-apply').onclick = () => runAction(async () => {
         const items = selectedItems();
         if (!items.length) return;
         await api('/api/recurring/apply', {
@@ -417,6 +422,7 @@ export async function recurring(version) {
                 anchor_month: form.elements.namedItem('anchor_month').value,
                 execution_type: ['weekly', 'biweekly'].includes(frequencyInput.value)
                     ? 'weekday' : executionType.value,
+                business_day_adjustment: businessDayAdjustment.value,
                 execution_day: frequencyInput.value !== 'weekly' && frequencyInput.value !== 'biweekly'
                     && executionType.value === 'day' ? Number(daySelect.value) : null,
                 execution_week: !['weekly', 'biweekly'].includes(frequencyInput.value)

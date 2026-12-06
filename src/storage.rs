@@ -819,6 +819,45 @@ mod tests {
     }
 
     #[test]
+    fn version_two_adds_business_day_adjustment_once_without_losing_rules(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch(
+            "ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment;
+             INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,target_type,title,amount,category_code)
+             VALUES('monthly','2026-01','day',1,'ledger','급여',10,'01');",
+        )?;
+        initialize_schema(&mut db)?;
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
+            2
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT business_day_adjustment FROM recurring_rules",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "none"
+        );
+        db.execute(
+            "UPDATE recurring_rules SET business_day_adjustment='previous'",
+            [],
+        )?;
+        initialize_schema(&mut db)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT business_day_adjustment FROM recurring_rules",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "previous"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn migration_failure_and_newer_version_leave_database_unchanged(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut db = Connection::open_in_memory()?;

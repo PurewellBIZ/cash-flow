@@ -713,6 +713,12 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
         let required = columns(&expected, &name)?;
         let actual = columns(&db, &name)?;
         for (column, definition) in &required {
+            if name == "recurring_rules"
+                && column == "business_day_adjustment"
+                && !actual.contains_key(column)
+            {
+                continue;
+            }
             if actual.get(column) != Some(definition) {
                 return Err(format!(
                     "필수 열이 없거나 호환되지 않습니다: {name}.{column}"
@@ -1408,6 +1414,12 @@ mod tests {
         fs::remove_file(alias).unwrap();
 
         let bad = root.join("cashflow-20261203.sqlite");
+        fs::copy(&valid, &bad).unwrap();
+        let db = Connection::open(&bad).unwrap();
+        db.execute_batch("ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment")
+            .unwrap();
+        drop(db);
+        validate_file(&bad, None).unwrap();
         fs::copy(&valid, &bad).unwrap();
         let db = Connection::open(&bad).unwrap();
         db.execute_batch("PRAGMA user_version=4").unwrap();

@@ -159,6 +159,7 @@ CREATE TABLE
         memo TEXT,
         active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
         sort_order INTEGER NOT NULL DEFAULT 0,
+        business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next')),
         CHECK (
             (target_type = 'ledger' AND target_id IS NULL AND sync_ledger = 0)
             OR (target_type = 'account' AND target_id IS NOT NULL)

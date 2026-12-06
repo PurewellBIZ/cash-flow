@@ -131,6 +131,14 @@ manually, and trust the new public certificate. The MSIX does not include
   recurring transactions.
 - `web\pages\recurring.js` and `recurring.html`: recurring rule management
   and month-by-month transaction application.
+- Recurring rules can leave a scheduled date unchanged or move it to the previous
+  or next business day. Currently only Saturday and Sunday are non-business days;
+  add a maintained South Korean public holiday calendar in the future. Keep the
+  original occurrence date as the unique run key and preserve recorded history.
+  Show and summarize occurrences in the adjusted transaction month, including
+  dates moved across month boundaries. When adding public holidays, revisit the
+  adjacent-month lookup so longer holiday periods cannot hide occurrences.
+  This policy does not alter card payment dates.
 - `web\lib.js`: shared client API, state, rendering, formatting, and escaping
   helpers.
 - `web\pages\ledger.js`: ledger listing, editing, and deletion.
@@ -256,6 +264,12 @@ Obtain user approval before increasing the schema version, including
 not automatically for every schema change; group changes for the same release
 in the corresponding migration. Creating or dropping indexes alone does not
 change the version.
+When a version increase is approved, move same-version conditional column
+additions into the appropriate versioned migration. Handle existing databases
+both with and without those columns without losing values, and update schema,
+backup compatibility checks, documentation, and migration tests together.
+Version 2 currently conditionally adds `recurring_rules.business_day_adjustment`
+in `src\migrations.rs`; account for both version 2 variants during the upgrade.
 Keep `Schema.md` in sync whenever `schema.sql` or the effective SQLite schema
 initialization in `src\storage.rs` changes. Update its table/column details,
 constraints, indexes, defaults, and Korean purpose descriptions in the same
