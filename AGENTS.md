@@ -184,7 +184,10 @@ manually, and trust the new public certificate. The MSIX does not include
 - `build-macos.sh`, `build-linux.sh`: native release build wrappers for the
   in-progress macOS/Linux port.
 - `build-msix.ps1` and `AppxManifest.in.xml`: MSIX packaging and manifest template.
-- `README.md`: user-facing overview and build instructions.
+- `README.md`: keep content concise and limited to information useful to
+  general users, such as the app overview, core features, and essential usage
+  guidance. Keep developer build instructions, implementation details, and
+  exhaustive behavior notes in `AGENTS.md` or the relevant technical docs.
 - `THIRD_PARTY_NOTICES.txt`: separate Windows dependency license inventory.
 
 ## Third-Party License Inventory
@@ -470,9 +473,10 @@ desktop integration remains incomplete until that port is implemented.
   target boundary. Build-script host configuration is not the same as the
   Cargo target; check the target when compiling platform resources. Keep Git
   tag versioning and embedded assets on all platforms.
-- Document platform prerequisites, build commands, shortcuts, storage paths,
-  and any limitations in `README.md`. Update dependency notices for every
-  shipped platform when the resolved dependencies change.
+- Document platform prerequisites and build commands in `AGENTS.md`. Include
+  only concise, user-relevant shortcut, storage, and limitation guidance in
+  `README.md`. Update dependency notices for every shipped platform when the
+  resolved dependencies change.
 - Verify native builds and tests only on the current development platform;
   cross-compilation or JavaScript tests alone do not prove native runtime
   behavior. Exercise startup, unlock, menus and shortcuts, save, backup and
@@ -514,6 +518,8 @@ independent of these platform integrations where possible.
 
 ## macOS Desktop Port Plan
 
+- Use `biz.purewell.cashflow` whenever a bundle identifier or class name or package name is
+  required.
 - Keep window setup, the event loop, menu dispatch, IPC origin validation,
   unlock checks, exit confirmation policy, and backup flow shared in
   `src\desktop.rs`. Isolate platform-specific operations behind small

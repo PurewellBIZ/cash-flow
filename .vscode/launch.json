@@ -2,15 +2,6 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Cash Flow (macOS)",
-            "type": "lldb",
-            "request": "launch",
-            "program": "${workspaceFolder}/target/debug/cash-flow",
-            "cwd": "${workspaceFolder}",
-            "MIMode": "lldb",
-            "preLaunchTask": "cargo build macOS"
-        },
-        {
             "name": "Cash Flow (Windows)",
             "type": "cppvsdbg",
             "request": "launch",
@@ -25,6 +16,14 @@
             "program": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\cash-flow-import.exe",
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "cargo build"
+        },
+        {
+            "name": "Cash Flow (macOS)",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/target/debug/cash-flow",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "cargo build macOS"
         }
     ]
 }

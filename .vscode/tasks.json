@@ -2,35 +2,6 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "cargo build macOS",
-            "type": "process",
-            "command": "cargo",
-            "args": [
-                "build",
-                "--bin",
-                "cash-flow",
-                "--no-default-features"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "group": "build",
-            "problemMatcher": "$rustc"
-        },
-        {
-            "label": "cargo build macOS --release",
-            "type": "process",
-            "command": "sh",
-            "args": [
-                "./build-macos.sh"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "group": "build",
-            "problemMatcher": "$rustc"
-        },
-        {
             "label": "cargo build",
             "type": "process",
             "command": "cargo",
@@ -58,6 +29,29 @@
                 "legacy-import",
                 "--target",
                 "x86_64-pc-windows-msvc"
+            ],
+            "group": "build",
+            "problemMatcher": "$rustc"
+        },
+        {
+            "label": "cargo build macOS",
+            "type": "process",
+            "command": "cargo",
+            "args": [
+                "build",
+                "--bin",
+                "cash-flow",
+                "--no-default-features"
+            ],
+            "group": "build",
+            "problemMatcher": "$rustc"
+        },
+        {
+            "label": "cargo build macOS --release",
+            "type": "process",
+            "command": "sh",
+            "args": [
+                "./build-macos.sh"
             ],
             "group": "build",
             "problemMatcher": "$rustc"
