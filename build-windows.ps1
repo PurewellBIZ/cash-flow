@@ -21,7 +21,7 @@ try {
     foreach ($name in @('cash-flow.exe', 'cash-flow-import.exe')) {
         Copy-Item -LiteralPath (Join-Path $releaseDirectory $name) -Destination (Join-Path $distDirectory $name) -Force
     }
-    foreach ($name in @('README.md', 'THIRD_PARTY_NOTICES_WINDOWS.md')) {
+    foreach ($name in @('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES_WINDOWS.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $distDirectory $name) -Force
     }
     Write-Host "Built executables and copied MSIX inputs to $distDirectory"

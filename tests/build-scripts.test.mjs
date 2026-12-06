@@ -2,9 +2,94 @@ import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+test('Windows build copies the license and MSIX requires it', { skip: process.platform !== 'win32' }, async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'cash-flow-windows-build-test-'));
+    try {
+        for (const name of ['build-windows.ps1', 'build-msix.ps1', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES_WINDOWS.md']) {
+            await copyFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), join(temp, name));
+        }
+        await writeFile(join(temp, 'sync-cargo-version.ps1'), '');
+        await writeFile(join(temp, 'test-build.ps1'), `
+function global:cargo {
+    $release = Join-Path $PSScriptRoot 'target\\x86_64-pc-windows-msvc\\release'
+    New-Item -ItemType Directory -Path $release -Force | Out-Null
+    foreach ($name in @('cash-flow.exe', 'cash-flow-import.exe')) {
+        [System.IO.File]::WriteAllText((Join-Path $release $name), 'executable')
+    }
+    $global:LASTEXITCODE = 0
+}
+& (Join-Path $PSScriptRoot 'build-windows.ps1')
+`);
+        const run = (args) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8' });
+        const build = run(['-File', join(temp, 'test-build.ps1')]);
+        assert.equal(build.status, 0, build.stderr);
+        assert.equal(await readFile(join(temp, 'dist', 'LICENSE'), 'utf8'), await readFile(join(temp, 'LICENSE'), 'utf8'));
+
+        await rm(join(temp, 'dist', 'LICENSE'));
+        const packageResult = run(['-File', join(temp, 'build-msix.ps1'), '-Executable', join(temp, 'dist', 'cash-flow.exe')]);
+        assert.notEqual(packageResult.status, 0);
+        assert.match(packageResult.stderr, /Required MSIX input was not found:/);
+        assert.match(packageResult.stderr, /LICENSE/);
+    } finally {
+        await rm(temp, { recursive: true, force: true });
+    }
+});
+
+for (const kind of ['dmg', 'pkg']) {
+    test(`macOS ${kind} bundle includes license and third-party notices`, async () => {
+        const temp = await mkdtemp(join(tmpdir(), 'cash-flow-package-test-'));
+        const repo = join(temp, 'project with spaces');
+        const bin = join(temp, 'bin');
+        const output = join(temp, 'resources');
+        try {
+            await mkdir(repo);
+            await mkdir(bin);
+            await mkdir(output);
+            for (const name of [`build-${kind}.sh`, 'LICENSE', 'THIRD_PARTY_NOTICES_MACOS.md']) {
+                await copyFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), join(repo, name));
+            }
+            await writeFile(join(repo, 'Cargo.toml'), 'version = "1.0.0"\n');
+            await writeFile(join(repo, 'build-macos.sh'), `#!/bin/sh
+set -eu
+root=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
+mkdir -p "$root/dist/macos"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES_MACOS.md" "$root/dist/macos/"
+printf executable > "$root/dist/macos/cash-flow"
+`);
+            for (const [name, content] of Object.entries({
+                uname: 'if [ "$1" = "-s" ]; then echo Darwin; else echo arm64; fi',
+                codesign: 'for app do :; done\ncp "$app/Contents/Resources/LICENSE" "$app/Contents/Resources/THIRD_PARTY_NOTICES_MACOS.md" "$TEST_OUTPUT/"',
+                hdiutil: ':',
+                pkgbuild: ':',
+                ln: ':',
+            })) {
+                const path = join(bin, name);
+                await writeFile(path, `#!/bin/sh\nset -eu\n${content}\n`);
+                await chmod(path, 0o755);
+            }
+            const env = {
+                ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`,
+                TEST_BIN: bin, TEST_OUTPUT: output,
+            };
+            const shellArgs = process.platform === 'win32'
+                ? ['-c', `PATH="$(cygpath -u "$TEST_BIN"):$PATH"; export PATH
+TEST_OUTPUT=$(cygpath -u "$TEST_OUTPUT"); export TEST_OUTPUT
+exec sh "$(cygpath -u "$1")"`, 'test', join(repo, `build-${kind}.sh`)]
+                : [join(repo, `build-${kind}.sh`)];
+            const result = spawnSync('sh', shellArgs, { cwd: temp, env, encoding: 'utf8' });
+            assert.equal(result.status, 0, result.stderr);
+            for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES_MACOS.md']) {
+                assert.equal(await readFile(join(output, name), 'utf8'), await readFile(join(repo, name), 'utf8'));
+            }
+        } finally {
+            await rm(temp, { recursive: true, force: true });
+        }
+    });
+}
 
 for (const [platform, os, host] of [
     ['linux', 'Linux', 'x86_64-unknown-linux-gnu'],
@@ -25,6 +110,7 @@ for (const [platform, os, host] of [
             await copyFile(fileURLToPath(new URL('../src/version.rs', import.meta.url)), join(repo, 'src', 'version.rs'));
             const noticeFile = `THIRD_PARTY_NOTICES_${platform.toUpperCase()}.md`;
             await copyFile(fileURLToPath(new URL(`../${noticeFile}`, import.meta.url)), join(repo, noticeFile));
+            await copyFile(fileURLToPath(new URL('../LICENSE', import.meta.url)), join(repo, 'LICENSE'));
             for (const [name, content] of Object.entries({
                 uname: 'printf "%s\\n" "$TEST_OS"',
                 rustc: `if [ "$1" = "-vV" ]; then
@@ -50,14 +136,27 @@ printf 'new executable' > "$TEST_BINARY"`,
             const args = join(temp, 'cargo-args');
             const order = join(temp, 'build-order');
             const env = {
-                ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_OS: os,
+                ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_OS: os,
                 TEST_HOST: host, TEST_ARGS: args, TEST_ORDER: order,
+                TEST_BIN: bin,
                 TEST_BINARY: join(repo, 'target', host, 'release', 'cash-flow'),
             };
-            const run = (extra = {}) => spawnSync('sh', [join(repo, 'build.sh')], { cwd: temp, env: { ...env, ...extra }, encoding: 'utf8' });
+            const shellArgs = process.platform === 'win32'
+                ? ['-c', `PATH="$(cygpath -u "$TEST_BIN"):$PATH"; export PATH
+TEST_ARGS=$(cygpath -u "$TEST_ARGS")
+TEST_ORDER=$(cygpath -u "$TEST_ORDER")
+TEST_BINARY=$(cygpath -u "$TEST_BINARY")
+export TEST_ARGS TEST_ORDER TEST_BINARY
+exec sh "$(cygpath -u "$1")"`, 'test', join(repo, 'build.sh')]
+                : [join(repo, 'build.sh')];
+            const run = (extra = {}) => spawnSync('sh', shellArgs, { cwd: temp, env: { ...env, ...extra }, encoding: 'utf8' });
             let result = run();
             assert.equal(result.status, 0, result.stderr);
             assert.equal(await readFile(output, 'utf8'), 'new executable');
+            assert.equal(
+                await readFile(join(repo, 'dist', platform, 'LICENSE'), 'utf8'),
+                await readFile(fileURLToPath(new URL('../LICENSE', import.meta.url)), 'utf8'),
+            );
             assert.equal(
                 await readFile(join(repo, 'dist', platform, noticeFile), 'utf8'),
                 await readFile(fileURLToPath(new URL(`../${noticeFile}`, import.meta.url)), 'utf8'),

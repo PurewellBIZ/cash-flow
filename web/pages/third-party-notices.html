@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title></title>
+    <link rel="stylesheet" href="/assets/components/markdown-view.css">
     <style>
         :root {
             color-scheme: light dark;
@@ -25,32 +26,6 @@
             padding: 32px;
         }
 
-        h1 {
-            margin-top: 0;
-            padding-bottom: 12px;
-            border-bottom: 1px solid GrayText;
-        }
-
-        h2 {
-            margin-top: 32px;
-        }
-
-        h3 {
-            margin-top: 24px;
-            font-size: 1rem;
-        }
-
-        a {
-            color: LinkText;
-            overflow-wrap: anywhere;
-        }
-
-        code {
-            padding: 2px 5px;
-            border-radius: 4px;
-            background: color-mix(in srgb, CanvasText 10%, Canvas);
-        }
-
         @media (max-width: 600px) {
             body {
                 padding: 8px;
@@ -64,5 +39,9 @@
 </head>
 <body>
     <main>__NOTICE_CONTENT__</main>
+    <script type="module">
+        import { initMarkdownView } from '/assets/components/markdown-view.js';
+        initMarkdownView(document.querySelector('.markdown-view'));
+    </script>
 </body>
 </html>

@@ -918,9 +918,15 @@ button.cancel-edit {
     white-space: nowrap
 }
 
-#about-notice {
-    box-sizing: border-box;
-    width: 100%
+#about-notice .markdown-view {
+    height: 8em;
+    padding: 8px;
+    background: #fff;
+    border: 1px solid #9aa7b8
+}
+
+#about-notice .markdown-view > :first-child {
+    margin-top: 0
 }
 
 .category-picker-back {

@@ -34,3 +34,7 @@
 | Windows x64 | 기본 개발 및 지원 |
 | MacOS | Windows x64를 포팅 |
 | Linux | Windows x64를 포팅 |
+
+## 라이선스
+
+[MIT 라이선스](LICENSE)

@@ -23,15 +23,25 @@ pub(super) async fn about() -> Json<serde_json::Value> {
         "license": if env!("CARGO_PKG_LICENSE").is_empty() { "미정" } else { env!("CARGO_PKG_LICENSE") },
         "author": env!("CARGO_PKG_AUTHORS"),
         "copyright": env!("CARGO_PKG_AUTHORS"),
-        "notice": include_str!("../../web/components/about-notice.txt"),
+        "notice": render_markdown_view(include_str!("../../web/components/about-notice.md")),
     }))
 }
 
 pub(super) async fn third_party_notices() -> Response {
-    let content = render_markdown(THIRD_PARTY_NOTICES);
+    let markdown = format!(
+        "# Cash Flow License\n\n{}\n\n{}",
+        include_str!("../../LICENSE"),
+        THIRD_PARTY_NOTICES
+    );
+    let content = render_markdown_view(&markdown);
     let page = include_str!("../../web/pages/third-party-notices.html")
         .replace("__NOTICE_CONTENT__", &content);
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
+}
+
+fn render_markdown_view(markdown: &str) -> String {
+    include_str!("../../web/components/markdown-view.html")
+        .replace("__MARKDOWN_CONTENT__", &render_markdown(markdown))
 }
 
 fn render_markdown(markdown: &str) -> String {
@@ -155,6 +165,14 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "components/modal.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/modal.js"),
+        ),
+        "components/markdown-view.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/components/markdown-view.js"),
+        ),
+        "components/markdown-view.css" => (
+            "text/css; charset=utf-8",
+            include_str!("../../web/components/markdown-view.css"),
         ),
         "components/calculator.js" => (
             "text/javascript; charset=utf-8",
@@ -308,6 +326,14 @@ mod tests {
                 "pages/budgets.js",
                 include_str!("../../web/pages/budgets.js"),
             ),
+            (
+                "components/markdown-view.js",
+                include_str!("../../web/components/markdown-view.js"),
+            ),
+            (
+                "components/markdown-view.css",
+                include_str!("../../web/components/markdown-view.css"),
+            ),
         ] {
             let response = assets(Path(path.into())).await;
             assert_eq!(response.status(), StatusCode::OK);
@@ -332,13 +358,14 @@ mod tests {
     async fn about_exposes_build_metadata_and_embedded_icon() {
         let Json(info) = about().await;
         assert_eq!(info["version"], env!("CASHFLOW_VERSION"));
-        assert_eq!(
-            info["notice"],
-            include_str!("../../web/components/about-notice.txt")
-        );
+        let notice = info["notice"].as_str().unwrap();
+        assert!(notice.contains("class=\"markdown-view\""));
+        assert!(notice.contains("<h2>주의사항</h2>"));
+        assert!(notice.contains("이 프로그램을 사용할 때 발생할 수 있는 모든 문제"));
+        assert!(notice.contains("<h2>회고</h2>"));
         assert_eq!(info["author"], "NeoGenius");
         assert_eq!(info["copyright"], "NeoGenius");
-        assert_eq!(info["license"], "미정");
+        assert_eq!(info["license"], "MIT");
         assert!(
             info["build_timestamp"]
                 .as_str()
@@ -379,6 +406,10 @@ mod tests {
             .await
             .unwrap();
         let page = std::str::from_utf8(&body).unwrap();
+        assert!(page.contains("class=\"markdown-view\""));
+        assert!(page.contains("<h1>Cash Flow License</h1>"));
+        assert!(page.contains("Copyright (c) 2026 NeoGenius"));
+        assert!(page.contains("Permission is hereby granted"));
         assert!(page.contains("<h1>NOTICES AND INFORMATION</h1>"));
         assert!(page.contains("<h2>Rust packages</h2>"));
         assert!(page.contains("<strong>Source:</strong> <a href=\"https://crates.io/crates/"));

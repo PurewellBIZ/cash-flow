@@ -3,6 +3,7 @@ name = "cash-flow"
 version = "0.0.1"
 edition = "2021"
 authors = ["NeoGenius"]
+license = "MIT"
 description = "Cash-flow desktop application."
 default-run = "cash-flow"
 

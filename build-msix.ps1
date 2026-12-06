@@ -5,10 +5,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $dist = Join-Path $PSScriptRoot 'dist'
 $readme = Join-Path $dist 'README.md'
+$license = Join-Path $dist 'LICENSE'
 $notices = Join-Path $dist 'THIRD_PARTY_NOTICES_WINDOWS.md'
 if (-not $PSBoundParameters.ContainsKey('Executable')) {
     $missingInput = $false
-    foreach ($path in @($Executable, $readme, $notices)) {
+    foreach ($path in @($Executable, $readme, $license, $notices)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             $missingInput = $true
             break
@@ -18,7 +19,7 @@ if (-not $PSBoundParameters.ContainsKey('Executable')) {
         & (Join-Path $PSScriptRoot 'build-windows.ps1')
     }
 }
-foreach ($path in @($Executable, $readme, $notices)) {
+foreach ($path in @($Executable, $readme, $license, $notices)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required MSIX input was not found: $path"
     }
@@ -57,7 +58,7 @@ try {
     $content = Join-Path $staging 'content'
     New-Item -ItemType Directory -Path $content | Out-Null
     Copy-Item -LiteralPath $executablePath -Destination (Join-Path $content 'cash-flow.exe')
-    Copy-Item -LiteralPath $readme, $notices -Destination $content
+    Copy-Item -LiteralPath $readme, $license, $notices -Destination $content
     $ini = @'
 [main]
 install_method=[misx]

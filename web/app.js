@@ -14,6 +14,7 @@ import { items } from './pages/items.js';
 import { search as searchPage } from './pages/search.js';
 import { openCalculator } from './components/calculator.js';
 import { createModal } from './components/modal.js';
+import { initMarkdownView } from './components/markdown-view.js';
 
 async function search(version) {
     return await searchPage(version);
@@ -85,10 +86,12 @@ window.openAbout = () => {
                 ['#about-build-date', date.toLocaleDateString('ko-KR')],
                 ['#about-author', info.author],
                 ['#about-copyright', info.copyright],
+                ['#about-license', info.license],
             ]) {
                 about.querySelector(selector).textContent = value;
             }
-            about.querySelector('#about-notice').value = info.notice;
+            const notice = about.querySelector('#about-notice');
+            notice.innerHTML = info.notice;
             about.querySelector('#about-open-source-notices').addEventListener('click', (event) => {
                 event.preventDefault();
                 runAction(async () => {
@@ -96,12 +99,16 @@ window.openAbout = () => {
                     window.ipc.postMessage('open-third-party-notices');
                 });
             });
+            let stopNoticeScroll = () => {};
             const modal = createModal(templates, {
-                trigger, heading, content, onClose: () => modal.element.remove(),
+                trigger, heading, content, onClose: () => { stopNoticeScroll(); modal.element.remove(); },
             });
             modal.dialog.classList.add('about-dialog');
             app.append(modal.element);
             modal.open();
+            stopNoticeScroll = initMarkdownView(notice.querySelector('.markdown-view'), {
+                initialDelayMs: 5000, linesPerSecond: 0.5,
+            });
         } finally {
             openingAbout = false;
         }

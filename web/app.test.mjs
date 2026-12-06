@@ -14,6 +14,7 @@ const exportsByModule = {
     './pages/items.js': ['items'], './pages/search.js': ['search'],
     './components/calculator.js': ['openCalculator'],
     './components/modal.js': ['createModal'],
+    './components/markdown-view.js': ['initMarkdownView'],
 };
 
 test('startup and unlock both open the dashboard', async () => {
@@ -405,7 +406,11 @@ test('about menu opens one modal with build details without navigating', async (
     let defaultPrevented = false;
     const messages = [];
     const templateNames = [];
-    const fields = Object.fromEntries(['name', 'version', 'build-date', 'author', 'copyright', 'notice'].map((name) => [`#about-${name}`, {}]));
+    const fields = Object.fromEntries(['name', 'version', 'build-date', 'author', 'copyright', 'license', 'notice'].map((name) => [`#about-${name}`, {}]));
+    const noticeView = {};
+    fields['#about-notice'].querySelector = () => noticeView;
+    let scrollOptions;
+    let stopped = false;
     const content = {};
     const heading = {};
     const noticeLink = { addEventListener: (type, handler) => { assert.equal(type, 'click'); noticeClick = handler; } };
@@ -433,16 +438,21 @@ test('about menu opens one modal with build details without navigating', async (
                 if (url === '/api/unlock') return { locked: false };
                 if (url === '/api/about') {
                     apiCalls++;
-                    return { name: 'Cash Flow', version: '0.1.0', build_timestamp: '1704067200', license: '미정', author: 'NeoGenius', copyright: '권리자', notice: '테스트 주의사항' };
+                    return { name: 'Cash Flow', version: '0.1.0', build_timestamp: '1704067200', license: 'MIT', author: 'NeoGenius', copyright: '권리자', notice: '테스트 주의사항' };
                 }
                 return {};
             } : name === 'beginNavigation' ? () => { navigationCalls++; return 1; }
                 : name === 'loadTemplates' ? async (name) => { templateNames.push(name); return {}; }
                     : name === 'cloneTemplate' ? (_, id) => { assert.equal(id, 'about'); return about; }
+                    : name === 'initMarkdownView' ? (view, options) => {
+                        assert.equal(view, noticeView);
+                        scrollOptions = options;
+                        return () => { stopped = true; };
+                    }
                     : name === 'runAction' ? (action) => action()
                         : name === 'createModal' ? (_, options) => {
                             opened = options;
-                            return { element: {}, dialog: { classList: { add() {} } }, open() {} };
+                            return { element: { remove() {} }, dialog: { classList: { add() {} } }, open() {} };
                         }
                             : () => {};
             this.setExport(name, value);
@@ -465,9 +475,14 @@ test('about menu opens one modal with build details without navigating', async (
     assert.match(fields['#about-build-date'].textContent, /.+/);
     assert.equal(fields['#about-author'].textContent, 'NeoGenius');
     assert.equal(fields['#about-copyright'].textContent, '권리자');
-    assert.equal(fields['#about-notice'].value, '테스트 주의사항');
+    assert.equal(fields['#about-license'].textContent, 'MIT');
+    assert.equal(fields['#about-notice'].innerHTML, '테스트 주의사항');
+    assert.equal(scrollOptions.initialDelayMs, 5000);
+    assert.equal(scrollOptions.linesPerSecond, 0.5);
     noticeClick({ preventDefault() { defaultPrevented = true; } });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(defaultPrevented, true);
     assert.deepEqual(messages, ['open-third-party-notices']);
+    opened.onClose();
+    assert.equal(stopped, true);
 });

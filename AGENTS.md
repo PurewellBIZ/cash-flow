@@ -2,22 +2,20 @@
 
 ## Project Overview
 
-Cash Flow is a Korean-language Windows-only household accounting desktop
-application. The main executable contains an Axum localhost API, SQLite storage,
-and a WebView2 user interface. Legacy MDB import is a separate executable.
-
-The project is intentionally separate from `gagyebu`. Do not modify files in
-the sibling `gagyebu` project while working here unless the user explicitly
-requests a source comparison or migration change.
+Cash Flow is a Korean-language household accounting desktop
+application for Windows, macOS, and Linux. The main executable contains an
+Axum localhost API, SQLite storage, and a Wry webview interface.
+The application is licensed under MIT; retain `LICENSE` in all distributions.
+Third-party components have their own licenses and notices.
 
 ## Technology and Commands
 
-- Develop on Windows first. Run tests only on the current development platform;
-  do not run tests for other operating systems from it.
-- Platform: Windows x64 only
-- Runtime: Rust stable with the `x86_64-pc-windows-msvc` target
+- Run native builds and tests only on the current development platform;
+  cross-compilation and JavaScript tests do not prove native runtime behavior.
+- Runtime: Rust stable; use the host target on macOS and Linux and
+  `x86_64-pc-windows-msvc` on Windows
 - Native window: Tao
-- Web UI: WebView2 through Wry
+- Web UI: Wry with WebView2 on Windows, WKWebView on macOS, and WebKitGTK on Linux
 - Local API: Axum and Tokio, bound to an ephemeral `127.0.0.1` port
 - Database: SQLite through `rusqlite` with the bundled SQLite library
 - Windows resources: `winresource` embeds `assets\icon.ico` in the executable
@@ -42,7 +40,7 @@ From PowerShell in this directory:
 
 The release executables are written to `target\x86_64-pc-windows-msvc\release`
 as `cash-flow.exe` and `cash-flow-import.exe`. The script copies both,
-`README.md`, and `THIRD_PARTY_NOTICES_WINDOWS.md` to `dist` without touching
+`README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES_WINDOWS.md` to `dist` without touching
 existing data or backups. The macOS and Linux wrappers copy their matching
 notice file alongside the executable in `dist\macos` or `dist\linux`. The
 Windows script does not create an MSIX package. Keep the portable
@@ -72,12 +70,15 @@ PowerShell or call `VC\Auxiliary\Build\vcvars64.bat` in the same process.
 The `legacy-import` feature enables the Windows-only importer; without it,
 Cargo builds only the main application. Do not enable it for other targets.
 
-For the in-progress macOS/Linux port, run `sh ./build-macos.sh` on macOS or
-`sh ./build-linux.sh` on Linux. Each builds only the host-target main executable
-without default features and copies it to `dist/macos` or `dist/linux`; neither
-creates an installer. The native desktop port is incomplete, so these scripts
-cannot currently produce a working app. Keep each platform's third-party
-inventory current before distribution.
+On macOS run `sh ./build-macos.sh`; on Linux run `sh ./build-linux.sh`.
+Each builds the host-target main executable without the importer and copies it
+`LICENSE` and the matching notice to `dist/macos` or `dist/linux`. macOS also has
+`build-dmg.sh` and `build-pkg.sh`, which build first and package an ad-hoc
+signed app bundle under `dist/macos`. An ad-hoc signature is not a trusted
+distribution signature or notarization; the app bundle includes `LICENSE` and
+the macOS third-party notices in `Contents/Resources`. Linux needs GTK 3 and WebKitGTK
+development and runtime libraries. Verify platform-native behavior before
+distribution; see the known Unix limitations below.
 
 For VS Code, install the Microsoft C/C++ and rust-analyzer extensions.
 `Ctrl+Shift+B` runs the debug build (the release task is also available),
@@ -89,7 +90,7 @@ The debug executables share their executable-directory database and lock.
 
 `build-msix.ps1` alone builds `dist\cash-flow-<version>-x64.msix` and exports
 the public certificate as `dist\cash-flow-msix.cer`. It packages the
-`cash-flow.exe`, `README.md`, and `THIRD_PARTY_NOTICES_WINDOWS.md` inputs in `dist`
+`cash-flow.exe`, `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES_WINDOWS.md` inputs in `dist`
 and generates `target\msix\AppxManifest.xml` from `AppxManifest.in.xml`. Run
 `.\build-msix.ps1` to package the prepared files; if any are absent, it runs
 `build-windows.ps1` to build and copy them first. Run `build-windows.ps1` to
@@ -115,14 +116,15 @@ manually, and trust the new public certificate. The MSIX does not include
 - `src\import.rs`: standalone legacy import entry point and dialogs.
 - `src\storage.rs`: SQLite initialization, migration, and backups.
 - `src\legacy.rs`: MDB conversion and transactional import.
-- `src\desktop.rs`: native window and event loop.
+- `src\desktop.rs`: shared desktop helpers and platform dispatch.
 - `src\desktop_windows.rs`: Windows CSV and script dialogs, exit confirmation,
-  and backup-failure dialog.
+  backup-failure dialog, and event loop.
+- `src\desktop_unix.rs`: macOS/Linux window, webview, and event loop.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
 - `src\api\recurring.rs`: recurring rule management, month eligibility, and
   transactional application or skipping.
-- `web\index.html`: the minimal HTML shell loaded by WebView2.
+- `web\index.html`: the minimal HTML shell loaded by Wry.
 - `web\app.js`: screen dispatcher and native-menu navigation bridge.
 - `web\pages\dashboard.js`: startup dashboard for today's active-account
   balances, current settlement totals, unpaid card payments, and pending
@@ -181,13 +183,13 @@ manually, and trust the new public certificate. The MSIX does not include
   shell used by the category picker and report chart. Its
   `beforeClose(reason)` callback can block closing, including on Escape;
   reasons are `button`, `escape`, and `action`.
-- `web\components\about.html` and `about-notice.txt`: About dialog template
-  and notice text. Embed the notice in `/api/about` with `include_str!` and
-  assign it to the textarea through its `value`. The open-source link opens
-  the target-specific Markdown notice, rendered as HTML, in a native WebView
-  window without title text or a browser address bar.
-- `src\legacy.rs`의 MDB importer: `mdb.sh` 규칙에 맞춘 `jetdb` 기반 MDB 테이블 변환과
-  transaction 기반 데이터 교체.
+- `web\components\about.html` and `about-notice.md`: About dialog template
+  and embedded notice. Render Markdown safely on the server and display it in
+  the shared `markdown-view` component. The About view scrolls after five
+  seconds at half a line per second until manually operated or closed; the
+  open-source view does not scroll automatically. The open-source link opens
+  the embedded MIT license and target-specific Markdown notice, rendered as
+  HTML, in a native WebView window without title text or a browser address bar.
 - `web\globals.css`: shared UI styling, kept aligned with the original
   application's global CSS identifiers.
 - `schema.sql`: canonical SQLite schema and default settings.
@@ -199,8 +201,8 @@ manually, and trust the new public certificate. The MSIX does not include
   the pre-build Cargo version synchronization.
 - `assets\icon.ico`: copied application icon used for the Windows executable.
 - `build-windows.ps1`: Windows x64 release build wrapper.
-- `build-macos.sh`, `build-linux.sh`: native release build wrappers for the
-  in-progress macOS/Linux port.
+- `build-macos.sh`, `build-linux.sh`: host-native release build wrappers.
+- `build-dmg.sh`, `build-pkg.sh`: macOS app bundle and package wrappers.
 - `build-msix.ps1` and `AppxManifest.in.xml`: MSIX packaging and manifest template.
 - `README.md`: keep content concise and limited to information useful to
   general users, such as the app overview, core features, and essential usage
@@ -231,16 +233,16 @@ The inventory is not a substitute for checking each license's attribution,
 license-text, or source-distribution requirements before release. Verify
 other shipped assets and separately installed runtimes independently.
 
-On Windows the application menu is native, not HTML. The `파일`, `자산관리`,
-`결산`, and `설정` menus are defined in `src\menu.rs`; their commands call the JavaScript
-`go(...)` function through the WebView2 script evaluation API. Keep navigation
-entries in the native menu and do not reintroduce a web navigation bar unless
-explicitly requested.
+The application menu is native, not HTML. The `파일`, `자산관리`, `결산`,
+and `설정` menus and their dispatch are defined in `src\menu.rs`. Keep
+navigation in the native menu and on the event-loop thread; do not introduce
+a web navigation bar unless explicitly requested.
 
 At startup, `app_password` controls a process-local unlock gate. The WebView
-must not load a page until unlocked, protected API routes reject requests, and
-native menu commands other than exit are blocked. The existing password and
-database are not encrypted; this is a simple screen lock, not data encryption.
+must not show application screens until unlocked, protected API routes reject
+requests, and native menu commands other than exit are blocked. The existing
+password and database are not encrypted; this is a simple screen lock, not
+data encryption.
 
 ## Database Schema and Storage
 
@@ -297,10 +299,9 @@ kind within a minute replaces that file. Automatic, manual, and import backups a
 configured `backup_retention_days` (default 15, counting today). Remove expired
 backups after a successful backup; there is no file-count limit. Do not apply
 retention to restore safety snapshots, the live database, migration temporary
-files, or unrelated files. Set `CASHFLOW_DB_PATH` to use another SQLite file, including an existing
-`gagyebu\data\cashflow.sqlite` file.
+files, or unrelated files. Set `CASHFLOW_DB_PATH` to use another SQLite file.
 
-For the planned macOS/Linux application, storage uses the platform's per-user
+On macOS and Linux, storage uses the platform's per-user
 data directory, not the executable directory or `cash-flow.ini`:
 
 - macOS: `~/Library/Application Support/cash-flow/data/cashflow.sqlite`,
@@ -345,35 +346,25 @@ preserves existing item, bank, and card-company templates, trims their names
 using Rust `trim()`, and keeps one entry per trimmed name before adding
 defaults. Ordinary restarts do not restore deleted defaults.
 
-The standalone `cash-flow-import.exe` opens a folder picker, requires MDB
-files, creates a backup, then imports the legacy
-`homemaster.mdb` and `asset.mdb` tables in one transaction. The importer uses
-the pure-Rust `jetdb` reader embedded in the importer; no mdbtools command or
-other external MDB process is required. A progress window reports completed
-stages and the current operation; it cannot be closed during import, and only
-reaches completion after the transaction commits. The window uses the same
-single-instance marker and lock as the main application. Import errors are shown in a native
-message box and leave the existing database unchanged when the transaction
-rolls back. Unreadable MDB rows also abort the import, and card tables are
-recreated within the same transaction. Card account references use the
-legacy account serial number and must resolve; expiry indices add 2001 to
-the year and 1 to the month. Only verified previous-month billing period
-codes are converted. The importer and main application cannot run simultaneously.
+The optional Windows-only `cash-flow-import.exe` imports the legacy MDB files
+using `jetdb`. It shares the main application's instance lock, makes a
+pre-import backup, and replaces data transactionally; unreadable rows or
+unresolved references abort the import. Preserve these safeguards when
+changing the importer in `src\import.rs` or `src\legacy.rs`.
 
-The settings screen displays the actual database parent and backup directories
-as read-only paths below the editable settings with a blank gap. Select changes
-save immediately; number and password inputs save on change (blur or Enter).
-Keep password clearing available without exposing the stored password, and
-surface failed saves without replacing unrelated edits. Its open buttons use fixed native IPC commands to open
-those directories in File Explorer, including `CASHFLOW_DB_PATH` overrides.
+Settings selects save immediately; number and password inputs save on change
+(blur or Enter). Keep password clearing available without exposing the stored
+password, and surface failed saves without replacing unrelated edits. The
+backup management screen opens the actual data and backup directories using
+native IPC commands, including `CASHFLOW_DB_PATH` overrides.
 
 When adding a route, keep SQL parameterized with rusqlite parameters. Do not
 interpolate request values into SQL.
 
 ## Account and Card Workflows
 
-Shortcut names in this section describe current Windows behavior and the
-planned Linux behavior; macOS uses the cross-platform rules below.
+Shortcut names in this section follow Windows and Linux; macOS uses the
+cross-platform rules below.
 
 - Account and card selectors support wheel navigation and must ignore stale
   responses after a newer selection. Their management screens persist ordering
@@ -396,10 +387,10 @@ planned Linux behavior; macOS uses the cross-platform rules below.
   payment date and amount plus fee; the card usage date is stored as the
   actual transaction date. These records may duplicate existing entries and
   are not updated by later changes to the card charge.
-- Ledger, account, and card rows support Ctrl/Shift or drag selection and
-  context-menu bulk changes to category, item, and memo; an empty memo clears
-  it. Ledger, account, and search rows show the actual transaction date when
-  present.
+- Ledger, account, and card rows support Ctrl/Shift (Command/Shift on macOS)
+  or drag selection and context-menu bulk changes to category, item, and memo;
+  an empty memo clears it. Ledger, account, and search rows show the actual
+  transaction date when present.
 
 ## Monthly Settlement
 
@@ -449,155 +440,49 @@ planned Linux behavior; macOS uses the cross-platform rules below.
   reopening the graph reset these exclusions. Use `BigInt` for exact
   aggregation and formatted amounts; SVG coordinates use `Number`.
 
-## Cross-Platform Target Rules
+## Cross-Platform Desktop
 
-These are requirements for the planned macOS and Linux port; the native
-desktop integration remains incomplete until that port is implemented.
+- Reuse the API, schema, embedded web UI, and shared `muda` menu across
+  platforms. Keep native integration in the target-specific desktop and
+  single-instance modules. Do not introduce an external browser or a web
+  navigation bar. Create and operate macOS menus on the main thread.
+- Use `biz.purewell.cashflow` when a bundle identifier, class name, or package
+  name is required. Gate Windows APIs, resources, and importer dependencies by
+  target; build-script host configuration is not the Cargo target.
+- Linux shortcuts follow Windows. On macOS replace Ctrl with Command, keeping
+  other keys and modifiers unchanged, including function keys. Update menu
+  labels, hints, handlers, and tests together. Preserve IME, modal, and input
+  behavior; verify OS shortcut conflicts rather than silently remapping them.
+- The HTML shell identifies the target platform. Calculator mode defaults to
+  `system`, with `component` as the built-in option; unknown values including
+  `windows` use `system` without rewriting stored settings. On macOS/Linux,
+  saved Windows font values remain unchanged but use the `system-ui` fallback.
+  Linux system calculator candidates are GNOME, KDE, MATE, Galculator, and
+  XCalc, in that order.
+- Preserve the unlock gate, IPC origin validation, error reporting, backup
+  safeguards, and single-instance protection. Unix uses a private lock and
+  socket under `<local-data>/cash-flow/instance` for second-launch activation;
+  compositors, especially Wayland, may refuse focus.
+- Preserve Windows storage and migration behavior and the macOS/Linux paths
+  above. Keep atomic backup replacement and no-overwrite migration publication,
+  including error handling and retention exclusions.
+- Exercise startup, unlock, menus, shortcuts, save, backup, exit, settings,
+  directory opening, and second-launch activation on the current platform.
+  Report platforms and native behaviors not tested.
 
-- Support the main application on Windows, macOS, and Linux with the smallest
-  practical changes. Reuse the Rust API, SQLite schema, and embedded web UI;
-  isolate only platform-specific integration. Preserve existing Windows builds,
-  portable and MSIX behavior, and the Windows-only MDB importer. macOS and
-  Linux must not build or require the importer or its MDB dependencies.
-- Keep Tao and Wry, using each platform's native webview and native application
-  menu. Define application menu items and dispatch once for all three platforms;
-  limit platform-specific code to native menu attachment and unavoidable
-  platform behavior. Do not introduce an external browser, separate server, or
-  web navigation bar. Keep navigation and UI commands on the event-loop thread.
-- Linux shortcuts follow Windows. On macOS replace Ctrl with Command in the
-  Windows shortcuts; keep other keys and modifiers unchanged, including function
-  keys. Update menu labels, on-screen hints, handlers, and tests together.
-  Preserve IME, modal, and input behavior; verify and report OS shortcut conflicts
-  rather than silently remapping them.
-- The HTML shell identifies the compiled target platform. Date-navigation hints
-  and row-selection modifiers follow it. Calculator mode defaults to `system`,
-  with `component` as the built-in option; unknown values including `windows`
-  use `system` without rewriting stored settings. On macOS/Linux, saved Windows
-  font values remain unchanged but use the `system-ui` font fallback.
-- Preserve the unlock gate, local IPC origin validation, error reporting, exit
-  confirmation, backups, and single-instance protection on every platform.
-  Never replace single-instance locking with a no-op; account for second-launch
-  activation and report platform limitations explicitly.
-- The in-progress Unix single-instance implementation locks
-  `<local-data>/cash-flow/instance/instance.lock` and uses a private Unix
-  socket there to request activation on the event-loop thread. The instance
-  directory must not be accessible to other users. A desktop compositor may
-  refuse focus requests, particularly on Wayland; native behavior remains to
-  be verified as part of the unfinished desktop port.
-- Preserve Windows paths and migration behavior. Use the per-user macOS and
-  Linux data and backup locations described above, respecting
-  `CASHFLOW_DB_PATH` and avoiding implicit overwrite or migration of existing
-  databases. Preserve atomic backup replacement and no-overwrite migration
-  semantics, including error handling and retention exclusions.
-- Adapt native dialogs, directory opening, window mode, calculator selection,
-  font fallbacks, and webview storage to each platform without exposing
-  nonfunctional Windows-only options. Preserve built-in calculator availability.
-- Gate Windows dependencies, APIs, resources, and importer at the appropriate
-  target boundary. Build-script host configuration is not the same as the
-  Cargo target; check the target when compiling platform resources. Keep Git
-  tag versioning and embedded assets on all platforms.
-- Document platform prerequisites and build commands in `AGENTS.md`. Include
-  only concise, user-relevant shortcut, storage, and limitation guidance in
-  `README.md`. Update dependency notices for every shipped platform when the
-  resolved dependencies change.
-- Verify native builds and tests only on the current development platform;
-  cross-compilation or JavaScript tests alone do not prove native runtime
-  behavior. Exercise startup, unlock, menus and shortcuts, save, backup and
-  exit, single instance, settings, and directory opening where applicable.
-  Report platforms not tested.
+### Known macOS/Linux limitations
 
-## Platform-Specific Components
-
-This is an inventory for the port, not a claim that macOS or Linux support is
-already implemented. Alternatives below are candidates; verify API availability
-and native behavior before choosing dependencies or implementations.
-
-| Component | Windows (existing) | macOS (planned) | Linux (planned) |
-| --- | --- | --- | --- |
-| Window and webview | Tao + Wry/WebView2; Windows controller hooks | Tao + Wry/WKWebView | Tao + Wry/WebKitGTK and GTK |
-| Application menu | Shared `muda` menu with native Windows backend | Shared menu with native macOS backend, integration pending port | Shared menu with native GTK backend, integration pending port |
-| Shortcuts | Existing Ctrl and function keys | Command replaces Ctrl; other keys unchanged | Same as Windows |
-| Browser keys | WebView2 handler blocks F5 and handles F11 | Implement equivalent app behavior with platform APIs; verify OS conflicts | Implement equivalent app behavior with platform APIs |
-| Dialogs | Win32 message boxes and WebView2 script-dialog hook | Native dialogs or webview support, verified for alert/confirm and focus | Native dialogs or webview support, verified for alert/confirm and focus |
-| Single instance | Named mutex and Win32 window activation in `src\single_instance.rs`; shared with importer | OS-supported exclusive lock and second-launch activation | OS-supported exclusive lock and second-launch activation; verify X11/Wayland behavior |
-| Data and backups | Executable directory or INI paths; Windows-specific migration | `~/Library/Application Support/cash-flow` | `$XDG_DATA_HOME/cash-flow` or `~/.local/share/cash-flow` |
-| Backup publication | `MoveFileExW` replaces backups; `MoveFileW` publishes migrations without overwrite | Atomic replacement and no-overwrite publication with equivalent failure handling | Atomic replacement and no-overwrite publication with equivalent failure handling |
-| Open directories | `ShellExecuteW` and Windows path normalization | Native Finder integration, e.g. `open` | Desktop integration, e.g. `xdg-open` |
-| Calculator | Windows calculator or shared built-in calculator | System or built-in; native IPC integration pending | System or built-in; native IPC integration pending; try GNOME, KDE, MATE, Galculator, XCalc in order and report failure |
-| Fonts | Windows font options and `Malgun Gothic` default | Available Korean-capable system font fallback | Available Korean-capable system font fallback |
-| Icons and packaging | `winresource`, ICO, portable executables and MSIX | Platform icon and packaging approach to be decided | Platform icon and packaging approach to be decided |
-| MDB import | Separate `cash-flow-import.exe`, `jetdb` and import UI | Not built or shipped | Not built or shipped |
-| Prerequisites | MSVC, Windows SDK, WebView2 Runtime | Rust, Git and native macOS build tools | Rust, Git and GTK/WebKitGTK development and runtime dependencies |
-
-`src\desktop.rs`, `src\menu.rs`, `src\single_instance.rs`, `src\storage.rs`,
-`src\main.rs`, `build.rs`, and `Cargo.toml` contain the principal native
-boundaries. Calculator and font choices also affect `schema.sql`,
-`src\api\settings.rs`, `web\pages\settings.*`, and
-`web\components\calculator.js`: handle existing stored values without silently
-rewriting user settings. Connect `src\system_calculator.rs` to the native IPC
-handler when completing the macOS/Linux desktop port.
-Keep the Axum API, SQLite data model, embedded pages, and shared calculator
-independent of these platform integrations where possible.
-
-## macOS Desktop Port Plan
-
-- Use `biz.purewell.cashflow` whenever a bundle identifier or class name or package name is
-  required.
-- Keep window setup, the event loop, menu dispatch, IPC origin validation,
-  unlock checks, exit confirmation policy, and backup flow shared in
-  `src\desktop.rs`. Isolate platform-specific operations behind small
-  target-gated modules instead of copying the event loop or scattering
-  platform checks throughout it.
-- Move Windows-only HWND, WebView2 controller hooks, native dialogs, CSV save
-  selection, directory opening, and resource icons behind the Windows boundary.
-  Implement corresponding macOS operations using AppKit and WKWebView;
-  preserve Windows behavior. Also isolate the Windows startup error dialog in
-  `src\main.rs`, which otherwise prevents a macOS build.
-- Reuse the macOS menu attachment in `src\menu.rs`, the Unix lock and
-  event-loop activation callback in `src\single_instance_unix.rs`, and the
-  existing macOS calculator implementation. Keep the menu and native UI on
-  the main event-loop thread.
-- Wry 0.45's macOS UI delegate implements file selection but not JavaScript
-  `alert` or `confirm`. Provide working native script dialogs without losing
-  existing delegate behavior; verify confirmation results, focus restoration,
-  and delegate lifetime. Do not treat compilation alone as dialog validation.
-- Preserve the CSV export handshake and report cancellation and failures.
-  Verify blob downloads, save-dialog overwrite behavior, and protection
-  against overwriting the live database, including hard links.
-- On macOS, run `sh ./build-macos.sh` and host-native tests, then exercise
-  startup, unlock, menus and shortcuts, dialogs, CSV export, saving, backup,
-  exit, directory opening, and second-launch activation. Verify Windows
-  behavior separately on Windows; report any untested platform.
-
-## Shared Native Menu Plan
-
-- `src\menu.rs` uses `muda` 0.15.3 for one shared definition of labels,
-  commands, and dispatch; its GTK 3 dependency matches Tao/Wry's GTK 0.18.
-  Keep the shared menu and avoid a second menu framework.
-- Attach the menu using each backend's native window or application integration.
-  Create and operate macOS menus on the main thread. Forward menu events through
-  Tao's event-loop proxy and retain the existing command behavior, unlock gate,
-  exit confirmation, backup, and error reporting.
-- Use `파일`, `자산관리`, `결산`, and `설정` as submenus on all platforms.
-  `자산관리` contains `요약`, a separator, `가계부`, `통장`, `카드`,
-  another separator, and `검색`;
-  `결산` contains `월결산` and `연결산`. macOS also has an application
-  submenu for about and exit.
-- Avoid duplicate shortcuts between menu accelerators and the webview. Verify
-  F1/F2/F3/F12, modal and IME behavior, and macOS Command substitutions;
-  `muda` documents an additional Windows message-loop requirement for native
-  accelerators, so verify integration before using them.
-- `src\desktop.rs` removes the Windows single-instance window marker when the
-  event loop is destroyed; do not alter the importer's existing lock behavior.
-- Validate menu clicks, keyboard navigation, locked-state blocking, save, and
-  exit on the current development platform. Report other platforms as untested.
-  If dependencies change, update `Cargo.lock`,
-  platform prerequisites, and the third-party license inventory.
+- `src\desktop_unix.rs` does not yet show the configured exit confirmation.
+  Restore is available only on Windows.
+- Unix CSV export currently chooses a destination automatically rather than
+  displaying a save dialog. Verify download behavior and protect the live
+  database, including hard links, when changing it.
+- Native script dialogs and their focus behavior need platform verification;
+  Wry's macOS delegate does not implement JavaScript `alert` or `confirm`.
+  Preserve existing file-selection behavior if extending that delegate.
 
 ## Windows and Native UI Rules
 
-- The current desktop entry point still uses Windows-only APIs unconditionally;
-  isolate them as part of the planned cross-platform port.
 - Preserve `#![cfg_attr(windows, windows_subsystem = "windows")]` so the
   packaged application does not open a console window.
 - Use the native Win32 menu for application-level navigation on Windows.
@@ -621,9 +506,12 @@ independent of these platform integrations where possible.
 
 ## Transaction Entry Forms
 
-Shortcut names in this section describe current Windows behavior and the
-planned Linux behavior; macOS uses the platform-specific mapping above.
+Shortcut names in this section follow Windows and Linux; macOS uses the
+platform-specific mapping above.
 
+- Keep the ledger, account, and card pages' look and feel consistent where
+  possible. Keep their entry logic and field order consistent where possible,
+  while preserving workflow-specific requirements below.
 - Keep the ledger, account, and card forms consistent: date, item, category,
   amount, and optional memo. Dates default to today; date, item, category, and
   amount are required.
@@ -653,6 +541,7 @@ planned Linux behavior; macOS uses the platform-specific mapping above.
 
 ## UI and User-Facing Text
 
+- Reuse existing UI components where possible.
 - Preserve the Korean user-facing text and the existing compact desktop
   layout unless the task explicitly asks for a UX change.
 - Populate template elements using `textContent` and form `value` properties
@@ -665,6 +554,7 @@ planned Linux behavior; macOS uses the platform-specific mapping above.
 ## Change Guidance
 
 - Make focused changes and preserve existing behavior.
+- Write Git commit messages concisely in Korean.
 - Read the relevant route, UI function, and schema before changing behavior.
 - Keep database reads and writes parameterized.
 - Return the established JSON error shape: `{ "error": "..." }`.
@@ -675,5 +565,3 @@ planned Linux behavior; macOS uses the platform-specific mapping above.
   `Cargo.lock` with Cargo.
 - Do not commit generated `target\` output, SQLite files, backups, credentials,
   or local environment files.
-- Do not change the sibling `gagyebu` project as part of a `cash-flow-rust`
-  task.

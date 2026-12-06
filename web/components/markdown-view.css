@@ -1,0 +1,31 @@
+.markdown-view {
+    box-sizing: border-box;
+    overflow: auto;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.markdown-view h1 {
+    margin-top: 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid GrayText;
+}
+
+.markdown-view h2 {
+    margin-top: 32px;
+}
+
+.markdown-view h3 {
+    margin-top: 24px;
+    font-size: 1rem;
+}
+
+.markdown-view a {
+    color: LinkText;
+}
+
+.markdown-view code {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, CanvasText 10%, Canvas);
+}

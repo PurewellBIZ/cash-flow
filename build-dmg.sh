@@ -11,23 +11,26 @@ cd "$root"
 
 app_name="Cash Flow"
 bundle_id="biz.purewell.cashflow"
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 arch=$(uname -m)
 stage="$root/dist/dmg-stage"
 app="$stage/$app_name.app"
-dmg="$root/dist/macos/cash-flow-$version-macos-$arch.dmg"
 
 trap 'rm -rf "$stage"' EXIT
 
-# 1. release 빌드 (dist/macos/cash-flow 생성)
+# 1. release 빌드 (버전 동기화 포함, dist/macos/cash-flow 생성)
 sh "$root/build-macos.sh"
+
+# 버전은 동기화된 뒤에 읽어야 함
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+dmg="$root/dist/macos/cash-flow-$version-macos-$arch.dmg"
 
 # 2. .app 번들 구성
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/dist/macos/cash-flow" "$app/Contents/MacOS/cash-flow"
+cp "$root/dist/macos/LICENSE" "$root/dist/macos/THIRD_PARTY_NOTICES_MACOS.md" "$app/Contents/Resources/"
 
-cat > "$app/Contents/Info.plist" <<EOF
+cat >"$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
