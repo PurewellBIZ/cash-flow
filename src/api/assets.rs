@@ -110,6 +110,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/dashboard.js"),
         ),
+        "pages/calendar.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/calendar.js"),
+        ),
         "pages/recurring.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/recurring.js"),
@@ -209,6 +213,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
         "pages/dashboard.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/pages/dashboard.html"),
+        ),
+        "pages/calendar.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/calendar.html"),
         ),
         "pages/recurring.html" => (
             "text/html; charset=utf-8",
@@ -313,6 +321,14 @@ mod tests {
             (
                 "pages/recurring.html",
                 include_str!("../../web/pages/recurring.html"),
+            ),
+            (
+                "pages/calendar.html",
+                include_str!("../../web/pages/calendar.html"),
+            ),
+            (
+                "pages/calendar.js",
+                include_str!("../../web/pages/calendar.js"),
             ),
             (
                 "pages/recurring.js",

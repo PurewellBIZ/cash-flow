@@ -68,6 +68,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT
 
+### block2 0.6.2
+
+**Source:** [crates.io](https://crates.io/crates/block2/0.6.2)
+
+**License:** MIT
+
 ### bytes 1.12.2
 
 **Source:** [crates.io](https://crates.io/crates/bytes/1.12.2)
@@ -157,6 +163,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 **Source:** [crates.io](https://crates.io/crates/dispatch/0.2.0)
 
 **License:** MIT
+
+### dispatch2 0.3.1
+
+**Source:** [crates.io](https://crates.io/crates/dispatch2/0.3.1)
+
+**License:** Zlib OR Apache-2.0 OR MIT
 
 ### displaydoc 0.2.7
 
@@ -458,6 +470,30 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 
 **License:** MIT
 
+### objc2 0.6.5
+
+**Source:** [crates.io](https://crates.io/crates/objc2/0.6.5)
+
+**License:** MIT
+
+### objc2-app-kit 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-app-kit/0.3.2)
+
+**License:** Zlib OR Apache-2.0 OR MIT
+
+### objc2-core-foundation 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-core-foundation/0.3.2)
+
+**License:** Zlib OR Apache-2.0 OR MIT
+
+### objc2-foundation 0.3.2
+
+**Source:** [crates.io](https://crates.io/crates/objc2-foundation/0.3.2)
+
+**License:** MIT
+
 ### objc_exception 0.1.2
 
 **Source:** [crates.io](https://crates.io/crates/objc_exception/0.1.2)
@@ -565,6 +601,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.30.1.
 **Source:** [crates.io](https://crates.io/crates/raw-window-handle/0.6.2)
 
 **License:** MIT OR Apache-2.0 OR Zlib
+
+### rfd 0.15.4
+
+**Source:** [crates.io](https://crates.io/crates/rfd/0.15.4)
+
+**License:** MIT
 
 ### rusqlite 0.32.1
 

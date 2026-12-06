@@ -1,14 +1,99 @@
-use crate::storage::Db;
+use crate::storage::{import_holiday_file, Db, StoragePaths};
 use rusqlite::params;
+use std::sync::mpsc::{self, Receiver};
 use tao::{
     dpi::LogicalSize,
-    event_loop::EventLoopWindowTarget,
+    event_loop::{EventLoopProxy, EventLoopWindowTarget},
     window::{Window, WindowBuilder},
 };
 use wry::{WebContext, WebView, WebViewBuilder};
 
-const RECENT_PAGES: &[&str] = &["dashboard", "ledger", "accounts", "cards"];
+const RECENT_PAGES: &[&str] = &["dashboard", "calendar", "ledger", "accounts", "cards"];
 const OPEN_THIRD_PARTY_NOTICES: usize = 2011;
+const OPEN_CALENDAR_UPDATE: usize = 2012;
+const CALENDAR_UPDATE_FINISHED: usize = 2013;
+
+#[derive(Default)]
+struct CalendarUpdate {
+    result: Option<Receiver<Result<(usize, usize), String>>>,
+}
+
+impl CalendarUpdate {
+    fn start(
+        &mut self,
+        window: &Window,
+        webview: &WebView,
+        db: &Db,
+        paths: &StoragePaths,
+        proxy: EventLoopProxy<usize>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.result.is_some() {
+            return Ok(());
+        }
+        let Some(file) = rfd::FileDialog::new()
+            .set_title("휴일 JSON 파일 선택")
+            .add_filter("JSON", &["json"])
+            .set_parent(window)
+            .pick_file()
+        else {
+            return Ok(());
+        };
+        webview.evaluate_script("window.calendarUpdateStarted()")?;
+        let (sender, receiver) = mpsc::channel();
+        let db = db.clone();
+        let paths = paths.clone();
+        let worker = std::thread::Builder::new()
+            .name("calendar-update".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    db.lock()
+                        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
+                        .and_then(|mut db| {
+                            import_holiday_file(&mut db, &paths, &file)
+                                .map_err(|err| err.to_string())
+                        })
+                }))
+                .unwrap_or_else(|_| {
+                    Err("달력 업데이트 중 예상치 못한 오류가 발생했습니다.".into())
+                });
+                if sender.send(result).is_err() {
+                    eprintln!("달력 업데이트 결과를 전달하지 못했습니다.");
+                }
+                if let Err(err) = proxy.send_event(CALENDAR_UPDATE_FINISHED) {
+                    eprintln!("달력 업데이트 완료 알림 실패: {err}");
+                }
+            });
+        if let Err(err) = worker {
+            let result = serde_json::json!({ "error": format!("달력 업데이트를 시작하지 못했습니다: {err}") });
+            webview.evaluate_script(&format!("window.calendarUpdateFinished({result})"))?;
+            return Err(err.into());
+        }
+        self.result = Some(receiver);
+        Ok(())
+    }
+
+    fn finish(&mut self, webview: &WebView) -> Result<(), Box<dyn std::error::Error>> {
+        let result = self
+            .result
+            .take()
+            .ok_or("진행 중인 달력 업데이트가 없습니다.")?;
+        let message = match result.try_recv() {
+            Ok(Ok((inserted, skipped))) => {
+                serde_json::json!({ "inserted": inserted, "skipped": skipped })
+            }
+            Ok(Err(err)) => serde_json::json!({ "error": err }),
+            Err(err) => {
+                serde_json::json!({ "error": format!("달력 업데이트 결과 확인 실패: {err}") })
+            }
+        };
+        webview.evaluate_script(&format!("window.calendarUpdateFinished({message})"))?;
+        Ok(())
+    }
+
+    fn is_running(&self) -> bool {
+        self.result.is_some()
+    }
+}
 
 pub(crate) struct NoticeWindow {
     _webview: WebView,
@@ -99,8 +184,8 @@ mod tests {
         let db = Arc::new(Mutex::new(connection));
 
         assert_eq!(load_last_page(&db).unwrap(), "dashboard");
-        save_last_page(&db, "cards").unwrap();
-        assert_eq!(load_last_page(&db).unwrap(), "cards");
+        save_last_page(&db, "calendar").unwrap();
+        assert_eq!(load_last_page(&db).unwrap(), "calendar");
         assert_eq!(
             db.lock()
                 .unwrap()
@@ -110,7 +195,7 @@ mod tests {
                     |row| row.get::<_, String>(0)
                 )
                 .unwrap(),
-            "cards"
+            "calendar"
         );
         assert!(save_last_page(&db, "report").is_err());
         db.lock()

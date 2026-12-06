@@ -708,6 +708,9 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             )
             .map_err(|err| err.to_string())?;
         if !exists {
+            if name == "holidays" && version(&db)? == 2 {
+                continue;
+            }
             return Err(format!("필수 테이블이 없습니다: {name}"));
         }
         let required = columns(&expected, &name)?;
@@ -1420,6 +1423,21 @@ mod tests {
             .unwrap();
         drop(db);
         validate_file(&bad, None).unwrap();
+        let db = Connection::open(&bad).unwrap();
+        db.execute_batch("DROP TABLE holidays").unwrap();
+        drop(db);
+        let old_backup = fs::read(&bad).unwrap();
+        validate_file(&bad, None).unwrap();
+        assert_eq!(fs::read(&bad).unwrap(), old_backup);
+        let migrated = crate::storage::open_db(&bad).unwrap();
+        assert!(
+            migrated
+                .query_row("SELECT COUNT(*) FROM holidays", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap()
+                > 0
+        );
+        drop(migrated);
         fs::copy(&valid, &bad).unwrap();
         let db = Connection::open(&bad).unwrap();
         db.execute_batch("PRAGMA user_version=4").unwrap();

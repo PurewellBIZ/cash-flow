@@ -141,7 +141,7 @@ export function shell(title, body, version, shortcuts = false) {
         heading.setAttribute('aria-label', title);
         const actions = document.createElement('span');
         actions.className = 'page-shortcuts';
-        for (const [label, page] of [['요약', 'dashboard'], ['가계부 (F1)', 'ledger'], ['통장 (F2)', 'accounts'], ['카드 (F3)', 'cards']]) {
+        for (const [label, page] of [['요약', 'dashboard'], ['가계부 (F1)', 'ledger'], ['통장 (F2)', 'accounts'], ['카드 (F3)', 'cards'], ['달력', 'calendar']]) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = label;

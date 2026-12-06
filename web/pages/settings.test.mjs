@@ -21,8 +21,9 @@ test('backup retention and folder buttons exist only in backup management', asyn
     assert.match(backups, /<button type="button" id="open-backup-path">백업 경로 열기<\/button>/);
     assert.doesNotMatch(backups, /id="(?:data-path|backup-path)"/);
     assert.ok(html.indexOf('id="settle-day"') < html.indexOf('id="start-page"'));
-    assert.match(html, /id="start-page"><option value="dashboard">요약 \(기본값\)<\/option><option value="ledger">가계부<\/option><option value="accounts">통장<\/option><option value="cards">카드<\/option><option value="recent">최근 사용한 페이지 \(종료할 때 저장\)<\/option>/);
+    assert.match(html, /id="start-page"><option value="dashboard">요약 \(기본값\)<\/option><option value="ledger">가계부<\/option><option value="accounts">통장<\/option><option value="cards">카드<\/option><option value="calendar">달력<\/option><option value="recent">최근 사용한 페이지 \(종료할 때 저장\)<\/option>/);
     assert.match(html, /<option value="system">시스템 계산기<\/option><option value="component">내장 계산기<\/option>/);
+    assert.match(html, /id="calendar-update-button" type="button">휴일 JSON 가져오기<\/button>/);
     assert.doesNotMatch(html, /id="save-/);
     assert.doesNotMatch(html, /id="(?:manual-backup|backup-selection|refresh-backups|validate-backup|prepare-restore|backup-validation-status|backup-validation-error)"/);
 });
@@ -34,7 +35,7 @@ test('settings use system for unknown calculator values without rewriting them',
         const ids = [
             'settle-day',
             'start-page', 'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
-            'window-mode', 'password-status', 'clear-password', 'font-platform-note',
+            'window-mode', 'password-status', 'clear-password', 'font-platform-note', 'calendar-update-button',
         ];
         const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
         let windowsFontsRemoved = 0;
@@ -81,7 +82,7 @@ async function setupAutoSave({ put = async () => {}, hasPassword = true } = {}) 
     const ids = [
         'settle-day',
         'start-page', 'app-password', 'calculator-mode', 'font-family', 'font-size', 'confirm-exit',
-        'window-mode', 'password-status', 'clear-password',
+        'window-mode', 'password-status', 'clear-password', 'calendar-update-button',
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, { value: '' }]));
     const calls = [];
@@ -151,6 +152,15 @@ test('each setting saves on change without rebuilding the screen', async () => {
     assert.deepEqual(calls.at(-1), { key: 'app_password', value: '' });
     assert.equal(elements['clear-password'].hidden, true);
     assert.match(elements['password-status'].textContent, /설정되지 않았습니다/);
+});
+
+test('calendar update button starts the file selection flow', async () => {
+    const { elements, context, calls } = await setupAutoSave();
+    let started = 0;
+    context.window.startCalendarUpdate = () => { started++; };
+    elements['calendar-update-button'].onclick();
+    assert.equal(started, 1);
+    assert.equal(calls.length, 0);
 });
 
 test('input Enter commits without interrupting IME composition', async () => {

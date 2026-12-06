@@ -21,6 +21,7 @@ const MENU_DASHBOARD: usize = 1017;
 const MENU_BACKUPS: usize = 1018;
 const MENU_RECURRING: usize = 1019;
 const MENU_BUDGETS: usize = 1020;
+const MENU_CALENDAR: usize = 1021;
 
 #[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -91,6 +92,7 @@ fn application_menu() -> Result<Menu, muda::Error> {
     assets.append_items(&[
         &item(MENU_DASHBOARD, "요약"),
         &PredefinedMenuItem::separator(),
+        &item(MENU_CALENDAR, "달력"),
         &item(MENU_LEDGER, "가계부 (F1)"),
         &item(MENU_ACCOUNTS, "통장 (F2)"),
         &item(MENU_CARDS, "카드 (F3)"),
@@ -122,6 +124,7 @@ pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
     match command {
         MENU_SAVE => Some("window.saveActiveInput?.()"),
         MENU_DASHBOARD => Some("go('dashboard')"),
+        MENU_CALENDAR => Some("go('calendar')"),
         MENU_LEDGER => Some("go('ledger')"),
         MENU_SEARCH => Some("go('search')"),
         MENU_RECURRING => Some("go('recurring')"),
@@ -159,23 +162,25 @@ mod tests {
             .collect();
         assert_eq!(groups.len(), 4);
         let assets = groups[1].items();
-        assert_eq!(assets.len(), 8);
+        assert_eq!(assets.len(), 9);
         assert_eq!(menu_script(MENU_DASHBOARD), Some("go('dashboard')"));
         assert!(assets[1].as_predefined_menuitem().is_some());
-        assert!(assets[5].as_predefined_menuitem().is_some());
+        assert!(assets[6].as_predefined_menuitem().is_some());
         for (index, command) in [
             (0, MENU_DASHBOARD),
-            (2, MENU_LEDGER),
-            (3, MENU_ACCOUNTS),
-            (4, MENU_CARDS),
-            (6, MENU_SEARCH),
-            (7, MENU_RECURRING),
+            (2, MENU_CALENDAR),
+            (3, MENU_LEDGER),
+            (4, MENU_ACCOUNTS),
+            (5, MENU_CARDS),
+            (7, MENU_SEARCH),
+            (8, MENU_RECURRING),
         ] {
             assert_eq!(
                 assets[index].as_menuitem().unwrap().id().0,
                 command.to_string()
             );
         }
+        assert_eq!(menu_script(MENU_CALENDAR), Some("go('calendar')"));
         assert_eq!(menu_script(MENU_RECURRING), Some("go('recurring')"));
         let reports = groups[2].items();
         assert_eq!(reports.len(), 4);
@@ -193,6 +198,10 @@ mod tests {
             MENU_BUDGETS.to_string()
         );
         assert_eq!(menu_script(MENU_BUDGETS), Some("go('budgets')"));
+        let settings = groups[3].items();
+        assert_eq!(settings.len(), 6);
+        assert!(settings[4].as_predefined_menuitem().is_some());
+        assert_eq!(menu_script(1022), None);
         for group in groups {
             for entry in group.items() {
                 if let Some(item) = entry.as_menuitem() {
@@ -252,11 +261,12 @@ mod tests {
                 (0, 0, MENU_SAVE),
                 (0, 1, MENU_EXIT),
                 (1, 0, MENU_DASHBOARD),
-                (1, 2, MENU_LEDGER),
-                (1, 3, MENU_ACCOUNTS),
-                (1, 4, MENU_CARDS),
-                (1, 6, MENU_SEARCH),
-                (1, 7, MENU_RECURRING),
+                (1, 2, MENU_CALENDAR),
+                (1, 3, MENU_LEDGER),
+                (1, 4, MENU_ACCOUNTS),
+                (1, 5, MENU_CARDS),
+                (1, 7, MENU_SEARCH),
+                (1, 8, MENU_RECURRING),
                 (2, 0, MENU_REPORT),
                 (2, 1, MENU_YEAR_REPORT),
                 (2, 3, MENU_BUDGETS),

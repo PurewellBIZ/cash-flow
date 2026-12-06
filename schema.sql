@@ -142,7 +142,16 @@ CREATE INDEX IF NOT EXISTS card_charges_card_date ON card_charges (card_id, used
 CREATE TABLE
     IF NOT EXISTS recurring_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'yearly')),
+        frequency TEXT NOT NULL CHECK (
+            frequency IN (
+                'weekly',
+                'biweekly',
+                'monthly',
+                'bimonthly',
+                'quarterly',
+                'yearly'
+            )
+        ),
         anchor_month TEXT NOT NULL,
         execution_type TEXT NOT NULL CHECK (execution_type IN ('day', 'weekday')),
         execution_day INTEGER CHECK (execution_day BETWEEN 1 AND 31),
@@ -159,26 +168,59 @@ CREATE TABLE
         memo TEXT,
         active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
         sort_order INTEGER NOT NULL DEFAULT 0,
-        business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next')),
-        CHECK (
-            (target_type = 'ledger' AND target_id IS NULL AND sync_ledger = 0)
-            OR (target_type = 'account' AND target_id IS NOT NULL)
-            OR (target_type = 'card' AND target_id IS NOT NULL AND sync_ledger = 0)
+        business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (
+            business_day_adjustment IN ('none', 'previous', 'next')
         ),
         CHECK (
-            (frequency IN ('weekly', 'biweekly') AND execution_type = 'weekday'
-                AND execution_day IS NULL AND execution_week IS NULL
-                AND execution_weekday IS NOT NULL)
-            OR (frequency NOT IN ('weekly', 'biweekly') AND execution_type = 'day'
-                AND execution_day IS NOT NULL AND execution_week IS NULL
-                AND execution_weekday IS NULL AND anchor_date IS NULL)
-            OR (frequency NOT IN ('weekly', 'biweekly') AND execution_type = 'weekday'
-                AND execution_day IS NULL AND execution_week IS NOT NULL
-                AND execution_weekday IS NOT NULL AND anchor_date IS NULL)
+            (
+                target_type = 'ledger'
+                AND target_id IS NULL
+                AND sync_ledger = 0
+            )
+            OR (
+                target_type = 'account'
+                AND target_id IS NOT NULL
+            )
+            OR (
+                target_type = 'card'
+                AND target_id IS NOT NULL
+                AND sync_ledger = 0
+            )
         ),
         CHECK (
-            (frequency = 'biweekly' AND anchor_date IS NOT NULL)
-            OR (frequency != 'biweekly' AND anchor_date IS NULL)
+            (
+                frequency IN ('weekly', 'biweekly')
+                AND execution_type = 'weekday'
+                AND execution_day IS NULL
+                AND execution_week IS NULL
+                AND execution_weekday IS NOT NULL
+            )
+            OR (
+                frequency NOT IN ('weekly', 'biweekly')
+                AND execution_type = 'day'
+                AND execution_day IS NOT NULL
+                AND execution_week IS NULL
+                AND execution_weekday IS NULL
+                AND anchor_date IS NULL
+            )
+            OR (
+                frequency NOT IN ('weekly', 'biweekly')
+                AND execution_type = 'weekday'
+                AND execution_day IS NULL
+                AND execution_week IS NOT NULL
+                AND execution_weekday IS NOT NULL
+                AND anchor_date IS NULL
+            )
+        ),
+        CHECK (
+            (
+                frequency = 'biweekly'
+                AND anchor_date IS NOT NULL
+            )
+            OR (
+                frequency != 'biweekly'
+                AND anchor_date IS NULL
+            )
         )
     );
 
@@ -187,7 +229,7 @@ CREATE INDEX IF NOT EXISTS recurring_rules_order ON recurring_rules (sort_order,
 CREATE TABLE
     IF NOT EXISTS recurring_runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        rule_id INTEGER NOT NULL REFERENCES recurring_rules(id) ON DELETE RESTRICT,
+        rule_id INTEGER NOT NULL REFERENCES recurring_rules (id) ON DELETE RESTRICT,
         occurrence_date TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('applied', 'skipped')),
         recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -221,6 +263,20 @@ CREATE TABLE
         setting_key TEXT PRIMARY KEY NOT NULL,
         setting_value TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+CREATE TABLE
+    IF NOT EXISTS holidays (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        holiday_date TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'public' CHECK (type IN ('public', 'substitute', 'temporary', 'anniversary')),
+        is_holiday INTEGER NOT NULL DEFAULT 1 CHECK (is_holiday IN (0, 1)),
+        lunar INTEGER NOT NULL DEFAULT 0 CHECK (lunar IN (0, 1)),
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        UNIQUE (holiday_date, name)
     );
 
 INSERT

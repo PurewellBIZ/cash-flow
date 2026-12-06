@@ -8,4 +8,5 @@
 *.sqlite-shm
 *.sqlite-wal
 *.pdb
+.env*
 ROADMAP.md

@@ -1,0 +1,36 @@
+<template id="page">
+    <div class="calendar-layout wrap transaction-wrap">
+        <section class="calendar-panel">
+            <div class="calendar-toolbar date-picker">
+                <span>기준월</span>
+                <button type="button" data-month-offset="-12">&lt;1년앞</button>
+                <button type="button" data-month-offset="-1">&lt;한달앞</button>
+                <input type="month" class="calendar-month" aria-label="기준월">
+                <button type="button" data-month-offset="12">1년뒤&gt;</button>
+                <button type="button" data-month-offset="1">한달뒤&gt;</button>
+                <button type="button" class="calendar-today">오늘</button>
+            </div>
+            <div class="calendar-weekdays" role="row">
+                <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+            </div>
+            <div class="calendar-grid" role="grid" aria-label="월간 달력"></div>
+        </section>
+        <aside class="calendar-details">
+            <header class="calendar-details-header">
+                <div class="calendar-detail-heading">
+                    <h3 class="calendar-selected-date"></h3>
+                    <nav class="calendar-category-nav" aria-label="상세 분류로 이동">
+                        <button type="button" data-calendar-category="ledger">가계부</button>
+                        <button type="button" data-calendar-category="account">통장</button>
+                        <button type="button" data-calendar-category="card">카드</button>
+                    </nav>
+                </div>
+                <p class="calendar-holidays" hidden></p>
+            </header>
+            <div class="calendar-event-scroll">
+                <div class="calendar-event-groups"></div>
+                <p class="calendar-empty">등록된 내역이 없습니다.</p>
+            </div>
+        </aside>
+    </div>
+</template>

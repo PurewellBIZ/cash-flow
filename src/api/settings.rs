@@ -156,7 +156,7 @@ pub(super) async fn update_setting(
     if input.key == "start_page"
         && !matches!(
             input.value.as_str(),
-            "dashboard" | "ledger" | "accounts" | "cards" | "recent"
+            "dashboard" | "ledger" | "accounts" | "cards" | "calendar" | "recent"
         )
     {
         return error("첫화면 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
@@ -164,7 +164,7 @@ pub(super) async fn update_setting(
     if input.key == "last_page"
         && !matches!(
             input.value.as_str(),
-            "dashboard" | "ledger" | "accounts" | "cards"
+            "dashboard" | "ledger" | "accounts" | "cards" | "calendar"
         )
     {
         return error(

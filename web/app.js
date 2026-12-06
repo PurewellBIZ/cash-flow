@@ -1,6 +1,7 @@
 import { api, beginNavigation, cloneTemplate, isCurrent, loadTemplates, platform, primaryModifier, setFontFamily, setFontSize, showAlert, showError, runAction } from './lib.js';
 import { ledger } from './pages/ledger.js';
 import { dashboard } from './pages/dashboard.js';
+import { calendar } from './pages/calendar.js';
 import { recurring } from './pages/recurring.js';
 import { accounts } from './pages/accounts.js';
 import { cardPayment, cards } from './pages/cards.js';
@@ -21,9 +22,59 @@ async function search(version) {
 }
 
 let unlocked = false;
+let calendarUpdateActive = false;
+let calendarUpdateTrigger = null;
+
+window.startCalendarUpdate = () => {
+    if (!unlocked || calendarUpdateActive || document.querySelector('.modal-backdrop:not([hidden])')) return;
+    if (!window.ipc?.postMessage) {
+        runAction(async () => { throw Error('파일 선택 창을 열 수 없습니다.'); });
+        return;
+    }
+    calendarUpdateTrigger = document.activeElement;
+    window.ipc.postMessage('calendar-update');
+};
+
+window.calendarUpdateStarted = () => {
+    const overlay = document.querySelector('#calendar-update');
+    calendarUpdateActive = true;
+    overlay.querySelector('#calendar-update-status').textContent = '휴일 데이터를 가져오는 중...';
+    overlay.querySelector('#calendar-update-progress').hidden = false;
+    overlay.querySelector('#calendar-update-close').hidden = true;
+    overlay.hidden = false;
+    overlay.onkeydown = (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        const close = overlay.querySelector('#calendar-update-close');
+        if (event.key === 'Tab') {
+            event.preventDefault();
+            (close.hidden ? overlay.querySelector('[role="dialog"]') : close).focus();
+        } else if (event.key === 'Escape' && !close.hidden) {
+            event.preventDefault();
+            close.click();
+        }
+    };
+    overlay.querySelector('[role="dialog"]').focus();
+};
+
+window.calendarUpdateFinished = (result) => {
+    const overlay = document.querySelector('#calendar-update');
+    const status = overlay.querySelector('#calendar-update-status');
+    status.textContent = result.error
+        ? `달력 업데이트 실패: ${result.error}`
+        : `달력 업데이트 완료: ${result.inserted}건 추가, ${result.skipped}건 유지`;
+    overlay.querySelector('#calendar-update-progress').hidden = true;
+    const close = overlay.querySelector('#calendar-update-close');
+    close.hidden = false;
+    close.onclick = () => {
+        overlay.hidden = true;
+        calendarUpdateActive = false;
+        calendarUpdateTrigger?.focus?.();
+    };
+    close.focus();
+};
 
 export async function go(page, selectedId = '', selectedMonth = '', paymentPreview = null, paymentIds = null) {
-    if (!unlocked) return;
+    if (!unlocked || calendarUpdateActive) return;
     const version = beginNavigation();
     if (version === null) return;
     const show = async (lastPage, render) => {
@@ -41,6 +92,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
             }
         }
         if (page === 'dashboard') return await show(page, () => dashboard(version));
+        if (page === 'calendar') return await show(page, () => calendar(version, selectedMonth));
         if (page === 'recurring') return await show(null, () => recurring(version));
         if (page === 'ledger') return await show(page, () => ledger(version, null, focus));
         if (page === 'search') return await show(null, () => search(version));
@@ -325,11 +377,11 @@ async function start() {
 
 function initialPage(settings) {
     if (settings.start_page === 'recent') {
-        return ['dashboard', 'ledger', 'accounts', 'cards'].includes(settings.last_page)
+        return ['dashboard', 'calendar', 'ledger', 'accounts', 'cards'].includes(settings.last_page)
             ? settings.last_page
             : 'dashboard';
     }
-    return ['dashboard', 'ledger', 'accounts', 'cards'].includes(settings.start_page)
+    return ['dashboard', 'ledger', 'accounts', 'cards', 'calendar'].includes(settings.start_page)
         ? settings.start_page
         : 'dashboard';
 }

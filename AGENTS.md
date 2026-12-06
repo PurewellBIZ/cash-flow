@@ -5,6 +5,9 @@
 Cash Flow is a Korean-language household accounting desktop
 application for Windows, macOS, and Linux. The main executable contains an
 Axum localhost API, SQLite storage, and a Wry webview interface.
+The application itself has no external network functionality; its only network
+communication is loopback traffic between the UI and local API. User-opened
+external links may connect to external sites.
 The application is licensed under MIT; retain `LICENSE` in all distributions.
 Third-party components have their own licenses and notices.
 
@@ -122,6 +125,7 @@ manually, and trust the new public certificate. The MSIX does not include
 - `src\desktop_unix.rs`: macOS/Linux window, webview, and event loop.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
+- `src\api\calendar.rs`: month calendar data for holidays and dated transactions.
 - `src\api\recurring.rs`: recurring rule management, month eligibility, and
   transactional application or skipping.
 - `web\index.html`: the minimal HTML shell loaded by Wry.
@@ -129,6 +133,8 @@ manually, and trust the new public certificate. The MSIX does not include
 - `web\pages\dashboard.js`: startup dashboard for today's active-account
   balances, current settlement totals, unpaid card payments, and pending
   recurring transactions.
+- `web\pages\calendar.js` and `calendar.html`: monthly Sunday-first calendar
+  with holiday coloring and selected-day transaction details.
 - `web\pages\recurring.js` and `recurring.html`: recurring rule management
   and month-by-month transaction application.
 - Recurring rules can leave a scheduled date unchanged or move it to the previous
@@ -278,6 +284,48 @@ SQLite databases inside the project directory may be reset and reimported
 as needed. Example MDB import data is in the project's `example` directory.
 Do not reset databases outside the project directory without explicit approval.
 
+### Holiday data updates
+
+- Keep all default-data files under `defaults/`.
+- Keep yearly South Korean holiday data in `defaults/holidays/2026.json`,
+  `2027.json`, and so on. The build embeds all `YYYY.json` files. During
+  initialization, compare the `last_app_version` setting with the
+  current app-version and UTC build-date string. If it differs, insert missing
+  `(holiday_date, name)` records from the bundled files and update the setting
+  in the same schema transaction. Never overwrite or delete existing holiday
+  rows; the marker must not advance if validation or insertion fails. This
+  applies automatically without a user prompt. An unchanged marker does not
+  reapply the files; a changed marker can restore a bundled row that was
+  previously deleted.
+- The `설정 > 환경설정` page's `달력 업데이트` button opens a file picker for a local
+  holiday JSON file. Use the bundled record format and insert only missing
+  date/name pairs; never overwrite existing DB rows or remove the source file.
+  Validate and import atomically, show progress and the final result, and
+  report errors. Before the first actual insertion, create the normal session
+  backup; if backup fails, skip writes and report the failure. Do not import
+  local files automatically at startup.
+- The developer-only `scripts/update-holiday-data.mjs` calls the special-day
+  information API; exclude it from app bundles and distributions. It requires
+  Node.js 20+ and `DATA_GO_KR_SERVICE_KEY` (encoded or decoded), with no
+  external packages. It fetches the current and next years by default;
+  `--years=2026,2027` or `--from=2026 --to=2027` selects other years.
+  Use `--dry-run` to review additions, changes, and removals without writing.
+- `--anniversary` also fetches non-holiday anniversaries. Omitting it removes
+  previously fetched API anniversaries from updated files. Empty holiday
+  responses leave existing files untouched. Manual records are retained unless
+  an API record has the same date and name, in which case the API record wins.
+  Output is sorted and deterministic; review changes before committing and
+  deliver them by pull or release.
+- Substitute and temporary holidays are classified by name; lunar status is
+  also name-based. Review the first `--dry-run` against actual API responses,
+  especially for substitute holidays, and adjust classification if needed.
+- An optional future enhancement is a monthly GitHub Actions run that opens a
+  reviewable PR, including for private repositories.
+- When implementing the import and calendar, address existing database
+  compatibility under the schema-version policy above. Integrate with recurring
+  business-day adjustment without changing its occurrence keys or recorded
+  history, and account for holidays spanning month boundaries.
+
 On Windows, without `cash-flow.ini`, the default database path is:
 
 ```text
@@ -351,10 +399,11 @@ The current executable exposes API routes for:
 - Category listing and management, plus item, bank, and card-company template CRUD
 - Account and card summaries
 - Monthly income/expense report and chart (`/api/report`, `/api/report/chart`)
+- Month calendar data (`/api/calendar`)
 - Account and card management (`/api/accounts/manage`, `/api/cards/manage`)
 - Card charge scheduling and CRUD (`/api/cards/:id/charges`)
 
-Default bank and card-company templates from `default_templates.json` are
+Default bank and card-company templates from `defaults/templates.json` are
 added when their tables are first created and during legacy import. Import
 preserves existing item, bank, and card-company templates, trims their names
 using Rust `trim()`, and keeps one entry per trimmed name before adding

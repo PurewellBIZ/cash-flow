@@ -1,6 +1,6 @@
 use super::{
-    build_notice_window, is_recent_page, load_last_page, save_last_page, NoticeWindow,
-    OPEN_THIRD_PARTY_NOTICES,
+    build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
+    NoticeWindow, CALENDAR_UPDATE_FINISHED, OPEN_CALENDAR_UPDATE, OPEN_THIRD_PARTY_NOTICES,
 };
 use crate::{
     menu::{install_application_menu, menu_script, MENU_EXIT},
@@ -211,6 +211,7 @@ pub(crate) fn run(
     let window = window_builder.build(&event_loop)?;
 
     let proxy = event_loop.create_proxy();
+    let calendar_proxy = event_loop.create_proxy();
     instance.start_activation(move || {
         proxy
             .send_event(ACTIVATE_WINDOW)
@@ -260,6 +261,7 @@ pub(crate) fn run(
                     "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
                     "save-search-csv" => Some(SAVE_SEARCH_CSV),
                     "open-third-party-notices" => Some(OPEN_THIRD_PARTY_NOTICES),
+                    "calendar-update" => Some(OPEN_CALENDAR_UPDATE),
                     _ => None,
                 }
             } else {
@@ -292,6 +294,7 @@ pub(crate) fn run(
 
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();
+    let mut calendar_update = CalendarUpdate::default();
     event_loop.run(move |event, event_loop_target, control_flow| {
         let _ = &web_context;
         let _ = &menu;
@@ -314,6 +317,10 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
+                if calendar_update.is_running() {
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 if let Err(err) = save_window_size_if_normal(&db, &window) {
                     eprintln!("창 크기 저장 실패: {err}");
                 }
@@ -331,6 +338,17 @@ pub(crate) fn run(
                 };
             }
             Event::UserEvent(command) => {
+                if command == CALENDAR_UPDATE_FINISHED {
+                    if let Err(err) = calendar_update.finish(&webview) {
+                        eprintln!("달력 업데이트 결과 표시 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == MENU_EXIT && calendar_update.is_running() {
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 if command == ACTIVATE_WINDOW {
                     window.set_minimized(false);
                     window.set_focus();
@@ -374,6 +392,10 @@ pub(crate) fn run(
                     };
                 } else if !unlocked.load(Ordering::Acquire) {
                     eprintln!("비밀번호를 먼저 입력해 주세요.");
+                } else if command == OPEN_CALENDAR_UPDATE {
+                    if let Err(err) = calendar_update.start(&window, &webview, &db, &paths, calendar_proxy.clone()) {
+                        eprintln!("달력 업데이트 실패: {err}");
+                    }
                 } else if command == OPEN_THIRD_PARTY_NOTICES {
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {
                         Ok(notice) => notice_windows.push(notice),

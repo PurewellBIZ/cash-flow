@@ -8,7 +8,7 @@
                 </tr>
                 <tr>
                     <td><label for="start-page">첫화면</label></td>
-                    <td><select id="start-page"><option value="dashboard">요약 (기본값)</option><option value="ledger">가계부</option><option value="accounts">통장</option><option value="cards">카드</option><option value="recent">최근 사용한 페이지 (종료할 때 저장)</option></select></td>
+                    <td><select id="start-page"><option value="dashboard">요약 (기본값)</option><option value="ledger">가계부</option><option value="accounts">통장</option><option value="cards">카드</option><option value="calendar">달력</option><option value="recent">최근 사용한 페이지 (종료할 때 저장)</option></select></td>
                 </tr>
                 <tr>
                     <td><label for="app-password">접속 비밀번호</label></td>
@@ -33,6 +33,10 @@
                 <tr>
                     <td><label for="window-mode">창 모드</label></td>
                     <td><select id="window-mode" aria-describedby="window-mode-note"><option value="normal">일반 크기</option><option value="fullscreen">전체 화면</option></select><small id="window-mode-note">일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는 1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
+                </tr>
+                <tr>
+                    <td>달력 업데이트</td>
+                    <td><button id="calendar-update-button" type="button">휴일 JSON 가져오기</button></td>
                 </tr>
             </tbody>
         </table>

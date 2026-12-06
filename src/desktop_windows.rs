@@ -1,6 +1,6 @@
 use super::{
-    build_notice_window, is_recent_page, load_last_page, save_last_page, NoticeWindow,
-    OPEN_THIRD_PARTY_NOTICES,
+    build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
+    NoticeWindow, CALENDAR_UPDATE_FINISHED, OPEN_CALENDAR_UPDATE, OPEN_THIRD_PARTY_NOTICES,
 };
 use crate::{
     api::backups::{stage_restore, RestorePlan, RestoreRequest},
@@ -245,6 +245,7 @@ pub(crate) fn run(
         .join("WebView2");
     let mut web_context = WebContext::new(Some(data_directory));
     let proxy = event_loop.create_proxy();
+    let calendar_proxy = event_loop.create_proxy();
     let window_mode_proxy = event_loop.create_proxy();
     let ipc_authority = addr.to_string();
     let download_origin = format!("blob:http://{addr}/");
@@ -305,6 +306,7 @@ pub(crate) fn run(
                     "open-backup-directory" => Some(OPEN_BACKUP_DIRECTORY),
                     "save-search-csv" => Some(SAVE_SEARCH_CSV),
                     "open-third-party-notices" => Some(OPEN_THIRD_PARTY_NOTICES),
+                    "calendar-update" => Some(OPEN_CALENDAR_UPDATE),
                     _ => None,
                 }
             } else {
@@ -411,6 +413,7 @@ pub(crate) fn run(
     }
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();
+    let mut calendar_update = CalendarUpdate::default();
     let exit_code = event_loop.run_return(move |event, event_loop_target, control_flow| {
         let _ = &web_context;
         let _ = &menu;
@@ -430,6 +433,10 @@ pub(crate) fn run(
                     {
                         drop(notice_windows.swap_remove(index));
                     }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if calendar_update.is_running() {
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
@@ -459,6 +466,19 @@ pub(crate) fn run(
                     };
             }
             Event::UserEvent(command) => {
+                if command == CALENDAR_UPDATE_FINISHED {
+                    if let Err(err) = calendar_update.finish(&webview) {
+                        let text = menu_text(&format!("달력 업데이트 결과 표시 실패: {err}"));
+                        let title = menu_text("달력 업데이트 오류");
+                        unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == MENU_EXIT && calendar_update.is_running() {
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 #[cfg(not(windows))]
                 if command == ACTIVATE_WINDOW {
                     window.set_minimized(false);
@@ -549,6 +569,12 @@ pub(crate) fn run(
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
                     }
                     *control_flow = ControlFlow::Wait;
+                } else if command == OPEN_CALENDAR_UPDATE {
+                    if let Err(err) = calendar_update.start(&window, &webview, &db, &paths, calendar_proxy.clone()) {
+                        let text = menu_text(&format!("달력 업데이트 실패: {err}"));
+                        let title = menu_text("달력 업데이트 오류");
+                        unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                    }
                 } else if command == OPEN_THIRD_PARTY_NOTICES {
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {
                         Ok(notice) => notice_windows.push(notice),

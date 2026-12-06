@@ -2,6 +2,7 @@ mod accounts;
 mod assets;
 pub(crate) mod backups;
 mod budgets;
+mod calendar;
 mod card_schedule;
 mod cards;
 mod categories;
@@ -160,6 +161,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/ledger/search.csv", get(search::export))
         .route("/api/cards/schedule", get(card_schedule::schedule))
         .route("/api/dashboard", get(dashboard::dashboard))
+        .route("/api/calendar", get(calendar::calendar))
         .route(
             "/api/recurring",
             get(recurring::list).post(recurring::create),
@@ -839,7 +841,14 @@ mod tests {
                 request(address, "GET", "/api/settings", "")["start_page"],
                 "dashboard"
             );
-            for value in ["dashboard", "ledger", "accounts", "cards", "recent"] {
+            for value in [
+                "dashboard",
+                "ledger",
+                "accounts",
+                "cards",
+                "calendar",
+                "recent",
+            ] {
                 let body = json!({"key": "start_page", "value": value}).to_string();
                 assert_eq!(
                     request_with_status(address, "PUT", "/api/settings", &body).0,
@@ -870,11 +879,11 @@ mod tests {
                 address,
                 "PUT",
                 "/api/settings",
-                r#"{"key":"last_page","value":"cards"}"#,
+                r#"{"key":"last_page","value":"calendar"}"#,
             );
             let settings = request(address, "GET", "/api/settings", "");
             assert_eq!(settings["start_page"], "recent");
-            assert_eq!(settings["last_page"], "cards");
+            assert_eq!(settings["last_page"], "calendar");
         })
         .await
         .unwrap();

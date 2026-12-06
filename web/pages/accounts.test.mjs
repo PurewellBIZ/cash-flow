@@ -132,6 +132,13 @@ async function setup(rows = [], fetchAccount = null) {
     };
 }
 
+test('account empty message follows the selected account transactions', async () => {
+    const empty = await setup();
+    assert.equal(empty.page.querySelector('#account-empty').hidden, false);
+    const populated = await setup([{ id: 1, deposit: '0', withdrawal: '1' }]);
+    assert.equal(populated.page.querySelector('#account-empty').hidden, true);
+});
+
 test('older account responses and errors cannot replace the latest selection', async () => {
     const pending = new Map();
     const app = await setup([], (url) => {

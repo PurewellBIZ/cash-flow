@@ -82,6 +82,7 @@ export async function settings(version) {
         beforeSave: () => { if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.'); },
         afterSave: (value) => window.ipc.postMessage(`window-mode:${value}`),
     });
+    page.querySelector('#calendar-update-button').onclick = () => window.startCalendarUpdate();
     for (const input of [day, password]) {
         input.onkeydown = (event) => {
             if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {

@@ -11,6 +11,14 @@
 
 <body>
     <main id="app"><div class="unlock-screen" role="status">비밀번호 설정을 확인하는 중...</div></main>
+    <div id="calendar-update" class="modal-backdrop" hidden>
+        <section class="modal-dialog backup-loading-dialog" role="dialog" aria-modal="true" aria-labelledby="calendar-update-title" tabindex="-1">
+            <h2 id="calendar-update-title">달력 업데이트</h2>
+            <p id="calendar-update-status" role="status"></p>
+            <progress id="calendar-update-progress" aria-label="달력 업데이트 진행 중"></progress>
+            <button id="calendar-update-close" type="button" hidden>확인</button>
+        </section>
+    </div>
     <template id="unlock-page">
         <div class="unlock-screen">
             <form class="box unlock-form">

@@ -5,7 +5,7 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const exportsByModule = {
     './lib.js': ['api', 'beginNavigation', 'cloneTemplate', 'isCurrent', 'loadTemplates', 'platform', 'primaryModifier', 'setFontFamily', 'setFontSize', 'showAlert', 'showError', 'runAction'],
-    './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/recurring.js': ['recurring'], './pages/accounts.js': ['accounts'],
+    './pages/ledger.js': ['ledger'], './pages/dashboard.js': ['dashboard'], './pages/calendar.js': ['calendar'], './pages/recurring.js': ['recurring'], './pages/accounts.js': ['accounts'],
     './pages/cards.js': ['cardPayment', 'cards'],
     './components/payment-method-manager.js': ['paymentMethodManager'],
     './pages/reports.js': ['monthlyReport', 'annualReport'],
@@ -16,6 +16,52 @@ const exportsByModule = {
     './components/modal.js': ['createModal'],
     './components/markdown-view.js': ['initMarkdownView'],
 };
+
+test('calendar update opens the picker and reports progress and completion', async () => {
+    const calls = [];
+    const status = {};
+    const progress = {};
+    const close = { focus() { calls.push('close-focus'); } };
+    const dialog = { focus() { calls.push('dialog-focus'); } };
+    const nodes = {
+        '#calendar-update-status': status,
+        '#calendar-update-progress': progress,
+        '#calendar-update-close': close,
+        '[role="dialog"]': dialog,
+    };
+    const overlay = { hidden: true, querySelector: (selector) => nodes[selector] };
+    const trigger = { focus() { calls.push('restore-focus'); } };
+    const document = {
+        activeElement: trigger, addEventListener() {},
+        querySelector: (selector) => selector === '#calendar-update' ? overlay : null,
+    };
+    const window = { ipc: { postMessage: (command) => calls.push(command) } };
+    const context = createContext({ document, window });
+    const module = new SourceTextModule(await readFile(new URL('./app.js', import.meta.url), 'utf8'), { context });
+    await module.link((specifier) => new SyntheticModule(exportsByModule[specifier], function () {
+        for (const name of exportsByModule[specifier]) {
+            this.setExport(name, name === 'api' ? async (url) => url === '/api/unlock' ? { locked: false } : {}
+                : name === 'beginNavigation' ? () => 1 : () => {});
+        }
+    }, { context }));
+    await module.evaluate();
+    await new Promise((resolve) => setImmediate(resolve));
+    window.startCalendarUpdate();
+    assert.ok(calls.includes('calendar-update'));
+    window.calendarUpdateStarted();
+    assert.equal(overlay.hidden, false);
+    assert.equal(progress.hidden, false);
+    assert.equal(close.hidden, true);
+    window.calendarUpdateFinished({ inserted: 2, skipped: 3 });
+    assert.equal(progress.hidden, true);
+    assert.match(status.textContent, /2건 추가, 3건 유지/);
+    close.onclick();
+    assert.equal(overlay.hidden, true);
+    assert.ok(calls.includes('restore-focus'));
+    window.calendarUpdateStarted();
+    window.calendarUpdateFinished({ error: '<오류>' });
+    assert.match(status.textContent, /<오류>/);
+});
 
 test('startup and unlock both open the dashboard', async () => {
     for (const locked of [false, true]) {
@@ -62,7 +108,9 @@ test('startup honors the selected first page and restores the recent page', asyn
         [{ start_page: 'ledger' }, 'ledger'],
         [{ start_page: 'accounts' }, 'accounts'],
         [{ start_page: 'cards' }, 'cards'],
+        [{ start_page: 'calendar' }, 'calendar'],
         [{ start_page: 'recent', last_page: 'cards' }, 'cards'],
+        [{ start_page: 'recent', last_page: 'calendar' }, 'calendar'],
         [{ start_page: 'recent', last_page: 'report' }, 'dashboard'],
     ]) {
         const pages = [];

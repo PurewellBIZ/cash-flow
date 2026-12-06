@@ -61,8 +61,8 @@ async function setup(screen, row) {
         if (url === '/api/items') return { items: [] };
         if (url === '/api/categories') return [];
         if (url === '/api/cards') return [{ id: 1, pay_day: '20' }];
-        if (url.startsWith('/api/cards/1/charges?')) return { rows: [row], payment: null, undatedCount: 0 };
-        return { rows: [row], period: { start: '2026-01-01', last: '2026-01-31' }, income: '0', expense: '0', balance: '0' };
+        if (url.startsWith('/api/cards/1/charges?')) return { rows: row ? [row] : [], payment: null, undatedCount: 0 };
+        return { rows: row ? [row] : [], period: { start: '2026-01-01', last: '2026-01-31' }, income: '0', expense: '0', balance: '0' };
     };
     const modules = {
         '../lib.js': {
@@ -137,6 +137,21 @@ async function setup(screen, row) {
         },
     };
 }
+
+test('ledger displays the empty message only when there are no transactions', async () => {
+    const empty = await setup('ledger');
+    assert.equal(empty.page.querySelector('#ledger-empty').hidden, false);
+    const populated = await setup('ledger', { id: '1', income: '0', expense: '1' });
+    assert.equal(populated.page.querySelector('#ledger-empty').hidden, true);
+});
+
+test('ledger and account empty messages use the card grid placement', async () => {
+    for (const screen of ['ledger', 'accounts', 'cards']) {
+        const html = await readFile(new URL(`./${screen}.html`, import.meta.url), 'utf8');
+        const id = { ledger: 'ledger', accounts: 'account', cards: 'card' }[screen];
+        assert.match(html, new RegExp(`</table>\\s*<p class="search-empty" id="${id}-empty" hidden>[^<]+</p>\\s*</div>`));
+    }
+});
 
 test('ledger duplicates into a new entry while preserving mismatched amounts until category changes', async () => {
     const row = { id: '1', date: '2020-01-01', title: '기존', income: '0', expense: '9007199254740993', category_code: '01', memo: '메모' };

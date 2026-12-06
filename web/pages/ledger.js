@@ -98,6 +98,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
         updateAmountLabel(form, amountInput, Boolean(amounts.originalAmounts && !amountChanged));
 
         const body = page.querySelector('tbody');
+        page.querySelector('#ledger-empty').hidden = data.rows.length !== 0;
         const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
         for (const row of data.rows) {
             const element = cloneTemplate(templates, 'row').firstElementChild;

@@ -1,12 +1,15 @@
 use chrono::{Local, NaiveDate, NaiveDateTime};
-use rusqlite::{Connection, DatabaseName, OpenFlags, Transaction};
+use rusqlite::{Connection, DatabaseName, OpenFlags, OptionalExtension, Transaction};
 use serde::Deserialize;
 #[cfg(windows)]
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::{
     fs,
     path::{Path as FsPath, PathBuf},
-    sync::{atomic::AtomicBool, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 #[cfg(windows)]
@@ -643,13 +646,140 @@ struct DefaultTemplates {
     card_company_templates: Vec<String>,
 }
 
+const DEFAULT_HOLIDAYS: &[(&str, &str)] =
+    include!(concat!(env!("OUT_DIR"), "/default_holidays.rs"));
+
+fn current_app_version() -> Result<String, Box<dyn std::error::Error>> {
+    let timestamp = env!("CASHFLOW_BUILD_TIMESTAMP").parse::<i64>()?;
+    let date = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
+        .ok_or_else(|| std::io::Error::other("빌드 날짜가 올바르지 않습니다."))?;
+    Ok(format!(
+        "{}-{}",
+        env!("CASHFLOW_VERSION"),
+        date.format("%Y-%m-%d")
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HolidayRecord {
+    holiday_date: String,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    is_holiday: i64,
+    lunar: i64,
+    source: String,
+}
+
+fn parse_holidays(
+    filename: &str,
+    json: &str,
+    require_matching_year: bool,
+) -> Result<Vec<HolidayRecord>, Box<dyn std::error::Error>> {
+    let holidays: Vec<HolidayRecord> =
+        serde_json::from_str(json).map_err(|err| format!("{filename} 읽기 실패: {err}"))?;
+    for holiday in &holidays {
+        let date = NaiveDate::parse_from_str(&holiday.holiday_date, "%Y-%m-%d")
+            .map_err(|err| format!("{filename} 날짜 오류: {err}"))?;
+        if date.format("%Y-%m-%d").to_string() != holiday.holiday_date
+            || (require_matching_year
+                && filename.strip_suffix(".json") != holiday.holiday_date.get(..4))
+        {
+            return Err(format!("{filename} 날짜 오류: {}", holiday.holiday_date).into());
+        }
+        if !matches!(
+            holiday.kind.as_str(),
+            "public" | "substitute" | "temporary" | "anniversary"
+        ) || !matches!(holiday.is_holiday, 0 | 1)
+            || !matches!(holiday.lunar, 0 | 1)
+        {
+            return Err(format!(
+                "{filename} 휴일 유형 또는 여부가 올바르지 않습니다: {}",
+                holiday.name
+            )
+            .into());
+        }
+    }
+    Ok(holidays)
+}
+
+fn insert_holidays(
+    tx: &Transaction<'_>,
+    holidays: &[HolidayRecord],
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let mut stmt = tx.prepare(
+        "INSERT INTO holidays(holiday_date, name, type, is_holiday, lunar, source)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(holiday_date, name) DO NOTHING",
+    )?;
+    let mut inserted = 0;
+    for holiday in holidays {
+        inserted += stmt.execute(rusqlite::params![
+            holiday.holiday_date,
+            holiday.name,
+            holiday.kind,
+            holiday.is_holiday,
+            holiday.lunar,
+            holiday.source
+        ])?;
+    }
+    Ok(inserted)
+}
+
+fn seed_default_holidays(
+    tx: &Transaction<'_>,
+    files: &[(&str, &str)],
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (filename, json) in files {
+        insert_holidays(tx, &parse_holidays(filename, json, true)?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn import_holiday_file(
+    db: &mut Connection,
+    paths: &StoragePaths,
+    path: &FsPath,
+) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("파일 이름이 올바르지 않습니다.")?;
+    let json = fs::read_to_string(path).map_err(|err| format!("{filename} 읽기 실패: {err}"))?;
+    let holidays = parse_holidays(filename, &json, false)?;
+    let mut missing = false;
+    {
+        let mut stmt =
+            db.prepare("SELECT EXISTS(SELECT 1 FROM holidays WHERE holiday_date=?1 AND name=?2)")?;
+        for holiday in &holidays {
+            let exists: bool = stmt.query_row(
+                rusqlite::params![holiday.holiday_date, holiday.name],
+                |row| row.get(0),
+            )?;
+            missing |= !exists;
+        }
+    }
+    if !missing {
+        return Ok((0, holidays.len()));
+    }
+    if !paths.session_backup_created.load(Ordering::Acquire) {
+        backup_db(db, &paths.backup).map_err(|err| format!("가져오기 전 백업 실패: {err}"))?;
+        paths.session_backup_created.store(true, Ordering::Release);
+    }
+    let tx = db.transaction()?;
+    let inserted = insert_holidays(&tx, &holidays)?;
+    tx.commit()?;
+    Ok((inserted, holidays.len() - inserted))
+}
+
 pub(crate) fn seed_default_templates(
     tx: &Transaction<'_>,
     banks: bool,
     card_companies: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let defaults: DefaultTemplates =
-        serde_json::from_str(include_str!("../default_templates.json"))
+        serde_json::from_str(include_str!("../defaults/templates.json"))
             .map_err(|err| format!("기본 템플릿을 읽지 못했습니다: {err}"))?;
     for (enabled, values, sql) in [
         (
@@ -679,7 +809,9 @@ pub(crate) fn seed_default_templates(
 }
 
 fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Error>> {
+    let app_version = current_app_version()?;
     let tx = db.transaction()?;
+    let previous_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     migrations::migrate(&tx)?;
     let table_exists = |name| -> rusqlite::Result<bool> {
         tx.query_row(
@@ -690,6 +822,7 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
     };
     let bank_templates_exist = table_exists("bank_templates")?;
     let card_templates_exist = table_exists("card_company_templates")?;
+    let holidays_exist = table_exists("holidays")?;
     let entries_exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_entries')",
         [],
@@ -711,6 +844,26 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
     tx.execute_batch(include_str!("../schema.sql"))?;
     if !bank_templates_exist || !card_templates_exist {
         seed_default_templates(&tx, !bank_templates_exist, !card_templates_exist)?;
+    }
+    let current_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let previous_app_version = tx
+        .query_row(
+            "SELECT setting_value FROM settings WHERE setting_key='last_app_version'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let app_version_changed = previous_app_version.as_deref() != Some(app_version.as_str());
+    if !holidays_exist || previous_version < current_version || app_version_changed {
+        seed_default_holidays(&tx, DEFAULT_HOLIDAYS)?;
+    }
+    if app_version_changed {
+        tx.execute(
+            "INSERT INTO settings(setting_key,setting_value) VALUES('last_app_version',?1)
+             ON CONFLICT(setting_key) DO UPDATE SET
+                setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP",
+            [&app_version],
+        )?;
     }
     for (table, column, sql) in [
         (
@@ -1014,7 +1167,7 @@ mod tests {
     fn default_templates_seed_new_tables_without_restoring_user_deletions(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let defaults: DefaultTemplates =
-            serde_json::from_str(include_str!("../default_templates.json"))?;
+            serde_json::from_str(include_str!("../defaults/templates.json"))?;
         let mut db = Connection::open_in_memory()?;
         initialize_schema(&mut db)?;
         for (table, mut expected) in [
@@ -1065,6 +1218,223 @@ mod tests {
                 .get::<_, i64>(0))?,
             11
         );
+        Ok(())
+    }
+
+    #[test]
+    fn default_holidays_seed_new_and_migrated_databases_without_overwriting_existing_data(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (_, json) = DEFAULT_HOLIDAYS
+            .first()
+            .ok_or("기본 휴일 파일이 없습니다")?;
+        let defaults: Vec<HolidayRecord> = serde_json::from_str(json)?;
+        let first = defaults.first().ok_or("기본 휴일 데이터가 없습니다")?;
+        let count = |db: &Connection| -> rusqlite::Result<i64> {
+            db.query_row("SELECT COUNT(*) FROM holidays", [], |row| row.get(0))
+        };
+        let mut fresh = Connection::open_in_memory()?;
+        initialize_schema(&mut fresh)?;
+        let expected_count = DEFAULT_HOLIDAYS.iter().try_fold(0, |sum, (_, json)| {
+            serde_json::from_str::<Vec<HolidayRecord>>(json).map(|items| sum + items.len() as i64)
+        })?;
+        assert_eq!(count(&fresh)?, expected_count);
+        assert_eq!(
+            fresh.query_row(
+                "SELECT setting_value FROM settings WHERE setting_key='last_app_version'",
+                [],
+                |row| row.get::<_, String>(0),
+            )?,
+            current_app_version()?
+        );
+        assert_eq!(
+            fresh.query_row(
+                "SELECT type, is_holiday, lunar, source FROM holidays WHERE holiday_date=?1 AND name=?2",
+                rusqlite::params![first.holiday_date, first.name],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?)),
+            )?,
+            (first.kind.clone(), first.is_holiday, first.lunar, first.source.clone())
+        );
+        fresh.execute(
+            "DELETE FROM holidays WHERE holiday_date=?1 AND name=?2",
+            rusqlite::params![first.holiday_date, first.name],
+        )?;
+        initialize_schema(&mut fresh)?;
+        assert_eq!(count(&fresh)?, expected_count - 1);
+        fresh.execute(
+            "UPDATE settings SET setting_value='older-build' WHERE setting_key='last_app_version'",
+            [],
+        )?;
+        initialize_schema(&mut fresh)?;
+        assert_eq!(count(&fresh)?, expected_count);
+
+        let mut migrated = Connection::open_in_memory()?;
+        migrated.execute_batch(include_str!("../schema.sql"))?;
+        migrated.execute(
+            "INSERT INTO holidays(holiday_date, name, type, is_holiday, lunar, source)
+             VALUES(?1, ?2, 'temporary', 0, 0, 'manual')",
+            rusqlite::params![first.holiday_date, first.name],
+        )?;
+        migrated.pragma_update(None, "user_version", 1)?;
+        initialize_schema(&mut migrated)?;
+        assert_eq!(count(&migrated)?, expected_count);
+        assert_eq!(
+            migrated.query_row(
+                "SELECT type, is_holiday, source FROM holidays WHERE holiday_date=?1 AND name=?2",
+                rusqlite::params![first.holiday_date, first.name],
+                |row| Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?
+                )),
+            )?,
+            ("temporary".into(), 0, "manual".into())
+        );
+
+        migrated.execute_batch("DROP TABLE holidays")?;
+        initialize_schema(&mut migrated)?;
+        assert_eq!(count(&migrated)?, expected_count);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_default_holidays_fail_without_partial_inserts(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        {
+            let tx = db.transaction()?;
+            let json = r#"[
+                {"holiday_date":"2026-01-01","name":"valid","type":"public","is_holiday":1,"lunar":0,"source":"api"},
+                {"holiday_date":"2027-01-01","name":"invalid","type":"public","is_holiday":1,"lunar":0,"source":"api"}
+            ]"#;
+            assert!(seed_default_holidays(&tx, &[("2026.json", json)]).is_err());
+        }
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM holidays", [], |row| row
+                .get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn holiday_import_preserves_existing_rows_and_rejects_invalid_files(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-holidays-{}-{timestamp}",
+            std::process::id()
+        ));
+        let data = root.join("data");
+        let backup = root.join("backup");
+        fs::create_dir_all(&data)?;
+        let path = data.join("custom.sqlite");
+        fs::write(
+            data.join("2090.json"),
+            r#"[
+            {"holiday_date":"2090-01-01","name":"기존","type":"public","is_holiday":1,"lunar":0,"source":"api"},
+            {"holiday_date":"2090-01-02","name":"추가","type":"public","is_holiday":1,"lunar":0,"source":"api"}
+        ]"#,
+        )?;
+        let mut db = open_db(&path)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM holidays WHERE holiday_date LIKE '2090-%'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            0
+        );
+        db.execute(
+            "INSERT INTO holidays(holiday_date,name,type,source) VALUES('2090-01-01','기존','temporary','manual')",
+            [],
+        )?;
+        fs::copy(data.join("2090.json"), data.join("download.json"))?;
+        fs::write(
+            data.join("2091.json"),
+            r#"[
+            {"holiday_date":"2091-01-01","name":"미반영","type":"public","is_holiday":1,"lunar":0,"source":"api"},
+            {"holiday_date":"2091-01-02","name":"오류","type":"invalid","is_holiday":1,"lunar":0,"source":"api"}
+        ]"#,
+        )?;
+        let paths = StoragePaths::new(&path, &backup)?;
+        assert!(import_holiday_file(&mut db, &paths, &data.join("2091.json")).is_err());
+        assert!(!paths.session_backup_created.load(Ordering::Acquire));
+        assert_eq!(
+            import_holiday_file(&mut db, &paths, &data.join("download.json"))?,
+            (1, 1)
+        );
+        assert!(paths.session_backup_created.load(Ordering::Acquire));
+        assert_eq!(
+            db.query_row(
+                "SELECT type,source FROM holidays WHERE holiday_date='2090-01-01' AND name='기존'",
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            )?,
+            ("temporary".into(), "manual".into())
+        );
+        let imported = |db: &Connection, date: &str| -> rusqlite::Result<i64> {
+            db.query_row(
+                "SELECT COUNT(*) FROM holidays WHERE holiday_date=?1",
+                [date],
+                |row| row.get(0),
+            )
+        };
+        assert_eq!(imported(&db, "2090-01-02")?, 1);
+        assert_eq!(imported(&db, "2091-01-01")?, 0);
+        let backup_folder = fs::read_dir(&backup)?
+            .next()
+            .ok_or("백업이 없습니다")??
+            .path();
+        let snapshot = Connection::open(backup_folder.join("cashflow.sqlite"))?;
+        assert_eq!(imported(&snapshot, "2090-01-01")?, 1);
+        assert_eq!(imported(&snapshot, "2090-01-02")?, 0);
+        drop(snapshot);
+
+        let next_session = StoragePaths::new(&path, &backup)?;
+        assert_eq!(
+            import_holiday_file(&mut db, &next_session, &data.join("download.json"))?,
+            (0, 2)
+        );
+        assert!(!next_session.session_backup_created.load(Ordering::Acquire));
+        assert!(data.join("download.json").exists());
+        drop(db);
+        fs::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn holiday_import_does_not_write_if_backup_fails() -> Result<(), Box<dyn std::error::Error>> {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-holiday-backup-{}-{timestamp}",
+            std::process::id()
+        ));
+        fs::create_dir(&root)?;
+        let path = root.join("cashflow.sqlite");
+        let mut db = open_db(&path)?;
+        fs::write(
+            root.join("2090.json"),
+            r#"[
+            {"holiday_date":"2090-01-01","name":"추가","type":"public","is_holiday":1,"lunar":0,"source":"api"}
+        ]"#,
+        )?;
+        let invalid_backup = root.join("not-a-directory");
+        fs::write(&invalid_backup, "file")?;
+        let paths = StoragePaths::new(&path, &invalid_backup)?;
+        let error = import_holiday_file(&mut db, &paths, &root.join("2090.json")).unwrap_err();
+        assert!(error.to_string().contains("백업 실패"));
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM holidays WHERE holiday_date='2090-01-01'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            0
+        );
+        assert!(!paths.session_backup_created.load(Ordering::Acquire));
+        drop(db);
+        fs::remove_dir_all(&root)?;
         Ok(())
     }
 
