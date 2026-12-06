@@ -6,7 +6,7 @@ export async function openCalculator(trigger) {
     const settings = await api('/api/settings');
     if (!trigger.isConnected) return;
     if (calculatorMode(settings.calculator_mode) === 'system') {
-        if (!window.ipc?.postMessage) throw Error('시스템 계산기를 실행할 수 없습니다.');
+        if (!window.ipc?.postMessage) throw Error('시스템 계산기를 실행할 수 없어.');
         window.ipc.postMessage('open-calculator');
         return;
     }
@@ -51,7 +51,7 @@ export async function openCalculator(trigger) {
             replace = false;
             if (key === '.' && input.includes('.')) return;
             if (input.length >= 30) {
-                message.textContent = '숫자는 30자리까지 입력할 수 있습니다.';
+                message.textContent = '숫자는 30자리까지 입력할 수 있어.';
                 return;
             }
             input = key === '.' ? input + '.' : input === '0' ? key : input === '-0' ? '-' + key : input + key;
@@ -72,7 +72,7 @@ export async function openCalculator(trigger) {
             return;
         }
         display.textContent = groupDigits(replace ? format(value) : input);
-        if (display.textContent.endsWith('…')) message.textContent = '소수점 12자리 이후는 생략했습니다.';
+        if (display.textContent.endsWith('…')) message.textContent = '소수점 12자리 이후는 생략했어.';
     };
     content.querySelectorAll('[data-key]').forEach((button) => {
         button.onclick = () => press(button.dataset.key);
@@ -89,34 +89,34 @@ export async function openCalculator(trigger) {
     };
     content.querySelector('.calculator-copy').onclick = async () => {
         try {
-            if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없습니다.');
+            if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없어.');
             const truncated = display.textContent.endsWith('…');
             await navigator.clipboard.writeText(displayedNumber());
-            message.textContent = truncated ? '소수점 12자리 이후를 생략해 복사했습니다.' : '복사했습니다.';
+            message.textContent = truncated ? '소수점 12자리 이후를 생략해 복사했어.' : '복사했어.';
         } catch (error) {
-            message.textContent = `복사하지 못했습니다: ${error.message}`;
+            message.textContent = `복사하지 못했어: ${error.message}`;
         }
     };
     const pasteButton = content.querySelector('.calculator-paste');
     let pastePending = false;
     pasteButton.onclick = async () => {
         if (pastePending) {
-            message.textContent = '붙여넣기를 처리 중입니다.';
+            message.textContent = '붙여넣기를 처리 중이야.';
             return;
         }
         const previousRevision = revision;
         pastePending = true;
         try {
-            if (!navigator.clipboard?.readText) throw Error('클립보드를 사용할 수 없습니다.');
+            if (!navigator.clipboard?.readText) throw Error('클립보드를 사용할 수 없어.');
             const text = await navigator.clipboard.readText();
             if (!modal.element.isConnected) return;
             if (revision !== previousRevision) {
-                message.textContent = '입력이 변경되어 붙여넣기를 취소했습니다.';
+                message.textContent = '입력이 변경되어 붙여넣기를 취소했어.';
                 return;
             }
             pasteNumber(text);
         } catch (error) {
-            message.textContent = `붙여넣지 못했습니다: ${error.message}`;
+            message.textContent = `붙여넣지 못했어: ${error.message}`;
         } finally {
             pastePending = false;
         }
@@ -124,7 +124,7 @@ export async function openCalculator(trigger) {
     modal.dialog.addEventListener('copy', (event) => {
         event.preventDefault();
         if (!event.clipboardData) {
-            message.textContent = '클립보드에 복사할 수 없습니다.';
+            message.textContent = '클립보드에 복사할 수 없어.';
             return;
         }
         event.clipboardData.setData('text/plain', displayedNumber());
@@ -132,7 +132,7 @@ export async function openCalculator(trigger) {
     modal.dialog.addEventListener('paste', (event) => {
         event.preventDefault();
         if (!event.clipboardData) {
-            message.textContent = '클립보드에서 붙여넣을 수 없습니다.';
+            message.textContent = '클립보드에서 붙여넣을 수 없어.';
             return;
         }
         try {

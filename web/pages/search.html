@@ -3,15 +3,15 @@
         <div class="search-layout">
             <section aria-label="검색 결과">
                 <div class="search-result-header"><strong>검색 결과</strong><span id="result-status"></span><button type="button" id="export-search" disabled>전체 결과 CSV 저장</button></div>
-                <small>마지막 검색 조건의 전체 결과를 저장합니다. 수식처럼 보이는 텍스트에는 작은따옴표가 추가됩니다.</small>
+                <small>마지막 검색 조건의 전체 결과를 저장해. 수식처럼 보이는 텍스트에는 작은따옴표가 추가돼.</small>
                 <div id="search-summary" class="bar search-summary" aria-live="polite" hidden>
                     <span id="summary-count"></span><span id="summary-income"></span>
                     <span id="summary-expense"></span><span id="summary-net"></span>
                 </div>
                 <details id="tag-summary" hidden>
                     <summary>태그별 집계</summary>
-                    <small>가계부 메모의 태그만 집계합니다. 한 거래에 태그가 여러 개면 각각 포함되므로 태그별 합계는 전체 합계와 다를 수 있습니다.</small>
-                    <p id="tag-summary-empty" hidden>검색 결과에 태그가 없습니다.</p>
+                    <small>가계부 메모의 태그만 집계해. 한 거래에 태그가 여러 개면 각각 포함되므로 태그별 합계는 전체 합계와 다를 수 있어.</small>
+                    <p id="tag-summary-empty" hidden>검색 결과에 태그가 없어.</p>
                     <div class="tag-summary-grid">
                         <table><thead><tr><th>태그</th><th>건수</th><th>수입</th><th>지출</th><th>순수지</th></tr></thead><tbody id="tag-summary-body"></tbody></table>
                     </div>
@@ -21,7 +21,7 @@
                         <thead><tr><th hidden>번호</th><th class="date-column">날짜</th><th>품목</th><th class="money-column">수입</th><th class="money-column">지출</th><th>계정과목</th><th class="date-column">실제 거래일</th><th>메모</th></tr></thead>
                         <tbody></tbody>
                     </table>
-                    <p id="empty-result" class="search-empty">검색 조건을 입력하고 검색해 주세요.</p>
+                    <p id="empty-result" class="search-empty">검색 조건을 입력하고 검색해야 해.</p>
                 </div>
                 <div class="search-pagination" hidden>
                     <button type="button" id="previous-page">이전</button>
@@ -33,11 +33,11 @@
                 <label>품목으로 찾기<input name="title"></label>
                 <label>계정과목 코드로 찾기<input name="codes" placeholder="00, 01, 0*"></label>
                 <input type="hidden" name="category_code">
-                <button type="button" class="category-picker-trigger" id="category-picker-trigger">계정과목 추가</button>
-                <small>쉼표로 구분하며, *는 해당 대분류 전체를 뜻합니다.</small>
+                <button type="button" class="category-picker-trigger" id="category-picker-trigger">계정코드 추가</button>
+                <small>쉼표로 구분하며, *는 해당 대분류 전체를 뜻해.</small>
                 <label>메모로 찾기<input name="memo"></label>
                 <label>태그로 찾기<input name="tag" placeholder="#여행"></label>
-                <small>메모 시작 또는 공백 뒤의 #태그를 정확히 찾습니다. 태그는 문자·숫자·밑줄로 구성되며 대소문자를 구분합니다.</small>
+                <small>메모 시작 또는 공백 뒤의 #태그를 정확히 찾아. 태그는 문자·숫자·밑줄로 구성되며 대소문자를 구분해.</small>
                 <fieldset><legend>날짜범위로 찾기</legend>
                     <label><input type="checkbox" name="dateEnabled"> 검색조건에 포함하기</label>
                     <label>시작일자<input type="date" name="from" disabled></label>
@@ -51,7 +51,7 @@
                     <label>찾기조건<select name="comparison">
                         <option value="equal">같은 금액</option><option value="greater">보다 큰 금액</option><option value="less">보다 작은 금액</option>
                     </select></label>
-                    <small>금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 찾습니다.</small>
+                    <small>금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 찾아.</small>
                 </fieldset>
                 <fieldset><legend>정렬순서</legend>
                     <label>항목<select name="sort">

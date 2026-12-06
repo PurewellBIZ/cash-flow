@@ -87,7 +87,7 @@ pub(super) fn checked_add_opt(acc: Option<i64>, value: Option<i64>) -> Result<Op
         (Some(left), Some(right)) => left
             .checked_add(right)
             .map(Some)
-            .ok_or_else(|| "예산 합계가 저장 가능한 정수 범위를 벗어났습니다.".to_string()),
+            .ok_or_else(|| "예산 합계가 저장 가능한 정수 범위를 벗어났어.".to_string()),
     }
 }
 
@@ -171,7 +171,7 @@ fn round_div_3(total: i128) -> Result<i64, String> {
         (total - 1) / 3
     };
     i64::try_from(rounded)
-        .map_err(|_| "최근 3개월 평균 금액이 저장 가능한 정수 범위를 벗어났습니다.".to_string())
+        .map_err(|_| "최근 3개월 평균 금액이 저장 가능한 정수 범위를 벗어났어.".to_string())
 }
 
 pub(super) async fn list(
@@ -324,7 +324,7 @@ pub(super) async fn list(
                 Ok(v) => v,
                 Err(_) => {
                     return error(
-                        "지난달 실지출 합계가 정수 범위를 벗어났습니다.",
+                        "지난달 실지출 합계가 정수 범위를 벗어났어.",
                         StatusCode::INTERNAL_SERVER_ERROR,
                     )
                 }
@@ -346,7 +346,7 @@ pub(super) async fn list(
                 Some(v) => v,
                 None => {
                     return error(
-                        "지난달 실지출 합계가 정수 범위를 벗어났습니다.",
+                        "지난달 실지출 합계가 정수 범위를 벗어났어.",
                         StatusCode::INTERNAL_SERVER_ERROR,
                     )
                 }
@@ -355,7 +355,7 @@ pub(super) async fn list(
                 Some(v) => v,
                 None => {
                     return error(
-                        "최근 3개월 평균 합계가 정수 범위를 벗어났습니다.",
+                        "최근 3개월 평균 합계가 정수 범위를 벗어났어.",
                         StatusCode::INTERNAL_SERVER_ERROR,
                     )
                 }
@@ -392,7 +392,7 @@ pub(super) async fn list(
             Some(v) => v,
             None => {
                 return error(
-                    "지난달 실지출 합계가 정수 범위를 벗어났습니다.",
+                    "지난달 실지출 합계가 정수 범위를 벗어났어.",
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
             }
@@ -401,7 +401,7 @@ pub(super) async fn list(
             Some(v) => v,
             None => {
                 return error(
-                    "최근 3개월 평균 합계가 정수 범위를 벗어났습니다.",
+                    "최근 3개월 평균 합계가 정수 범위를 벗어났어.",
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
             }
@@ -446,12 +446,7 @@ pub(super) async fn save(
             }
             month.to_owned()
         }
-        _ => {
-            return error(
-                "예산 저장 모드가 올바르지 않습니다.",
-                StatusCode::BAD_REQUEST,
-            )
-        }
+        _ => return error("예산 저장 모드가 올바르지 않아.", StatusCode::BAD_REQUEST),
     };
 
     let mut seen = HashSet::with_capacity(input.items.len());
@@ -459,21 +454,21 @@ pub(super) async fn save(
     for item in input.items {
         let code = item.category_code.trim().to_owned();
         if code.is_empty() {
-            return error("계정과목 코드가 비어 있습니다.", StatusCode::BAD_REQUEST);
+            return error("계정과목 코드가 비어 있어.", StatusCode::BAD_REQUEST);
         }
         if code.starts_with('0') {
             return error(
-                "수입 계정과목에는 지출 예산을 설정할 수 없습니다.",
+                "수입 계정과목에는 지출 예산을 설정할 수 없어.",
                 StatusCode::BAD_REQUEST,
             );
         }
         if !seen.insert(code.clone()) {
-            return error("중복된 계정과목 코드가 있습니다.", StatusCode::BAD_REQUEST);
+            return error("중복된 계정과목 코드가 있어.", StatusCode::BAD_REQUEST);
         }
         if let Some(amount) = item.amount {
             if amount < 0 {
                 return error(
-                    "예산 금액은 0 이상의 정수로 입력해 주세요.",
+                    "예산 금액은 0 이상의 정수로 입력해야 해.",
                     StatusCode::BAD_REQUEST,
                 );
             }
@@ -484,7 +479,7 @@ pub(super) async fn save(
             .filter(|m| !m.is_empty());
         if memo.as_ref().is_some_and(|m| m.chars().count() > 500) {
             return error(
-                "예산 비고는 500자 이하로 입력해 주세요.",
+                "예산 비고는 500자 이하로 입력해야 해.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -507,7 +502,7 @@ pub(super) async fn save(
     for (code, _, _) in &normalized {
         if !valid_codes.contains(code) {
             return error(
-                format!("존재하지 않는 지출 계정과목입니다: {code}"),
+                format!("존재하지 않는 지출 계정과목이야: {code}"),
                 StatusCode::BAD_REQUEST,
             );
         }

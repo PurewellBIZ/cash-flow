@@ -49,7 +49,7 @@ const emptyForm = (config) => Object.fromEntries(config.fields.map(([key, , type
 
 export async function paymentMethodManager(version, type, selectedId = '') {
     const config = configs[type];
-    if (!config) throw Error(`지원하지 않는 결제수단입니다: ${type}`);
+    if (!config) throw Error(`지원하지 않는 결제수단이야: ${type}`);
     const [templates, amountTemplates, options, accounts, selected, nameTemplates] = await Promise.all([
         loadTemplates('components/payment-method-manager'),
         loadTemplates('components/amount-input'),
@@ -86,7 +86,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     const dirty = () => config.fields.some(([key, , kind]) =>
         values[key] !== initial[key] ||
         (['amount', 'optional-amount'].includes(kind) && fields.querySelector(`[data-field="${key}"] .amount-input-field`).value.replace(/,/g, '') !== values[key]));
-    const canLeave = () => !busy && (!dirty() || confirm('저장하지 않은 변경사항을 버릴까요?'));
+    const canLeave = () => !busy && (!dirty() || confirm('저장하지 않은 변경사항을 버릴까?'));
     const renderList = () => {
         rows.replaceChildren();
         list.querySelector(type === 'accounts' ? '.account-management-empty' : '.card-management-empty').hidden = currentOptions.length !== 0;
@@ -285,7 +285,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 if (key === 'billing_end_day') {
                     const warning = document.createElement('small');
                     warning.className = 'billing-legacy-warning';
-                    warning.textContent = '기존 청구기간 코드를 변환하지 못했습니다. 기간을 직접 입력해 주세요.';
+                    warning.textContent = '기존 청구기간 코드를 변환하지 못했어. 기간을 직접 입력해야 해.';
                     warning.hidden = true;
                     billingGroup.append(warning);
                 }
@@ -348,7 +348,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     const deleteMethod = async (item) => {
         const id = String(item.id);
         if (id === managedId && !canLeave()) return;
-        if (!confirm(`${config.label} "${item.name || item.bank || item.company}"과 모든 거래 내역을 삭제할까요?`)) return;
+        if (!confirm(`${config.label} "${item.name || item.bank || item.company}"과 모든 거래 내역을 삭제할까?`)) return;
         setBusy(true);
         setError('');
         try {

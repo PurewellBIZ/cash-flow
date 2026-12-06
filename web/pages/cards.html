@@ -23,7 +23,7 @@
                     <button type="button" id="pay-all">모두 결제하기</button>
                 </div>
             </div>
-            <p id="pay-month-note" class="search-error" hidden>카드 결제일이 없어 현재 월을 표시합니다. 카드 관리에서 결제일을 설정해 주세요.</p>
+            <p id="pay-month-note" class="search-error" hidden>카드 결제일이 없어 현재 월을 표시해. 카드 관리에서 결제일을 설정해야 해.</p>
             <div class="grid">
                 <table class="card-charges-table transaction-table fixed-action-table">
                     <thead>
@@ -45,7 +45,7 @@
                     </thead>
                     <tbody></tbody>
                 </table>
-                <p class="search-empty" id="card-empty" hidden>카드 거래 내역이 없습니다.</p>
+                <p class="search-empty" id="card-empty" hidden>카드 거래 내역이 없어.</p>
             </div>
             <div class="search-pagination" id="card-pagination" hidden>
                 <button type="button" id="card-previous-page">이전</button>
@@ -61,13 +61,13 @@
                 <label>품목<div id="item-autocomplete"></div></label>
                 <label>계정과목
                     <input type="hidden" name="category_code">
-                    <button type="button" class="category-picker-trigger" id="category-picker-trigger">분류 선택</button>
+                    <button type="button" class="category-picker-trigger" id="category-picker-trigger">소분류 선택</button>
                 </label>
                 <div id="amount-input"></div>
                 <div id="fee-input"></div>
                 <label>할부개월<input name="installments" type="number" min="0" max="120" step="1" value="0"></label>
-                <small id="installment-help">일시불은 0, 할부는 2~120개월이며 총 금액과 수수료가 분할됩니다.</small>
-                <small id="card-duplicate-note" hidden>선택한 할부 회차의 금액과 수수료를 일시불로 복제합니다.</small>
+                <small id="installment-help">일시불은 0, 할부는 2~120개월이며 총 금액과 수수료가 분할돼.</small>
+                <small id="card-duplicate-note" hidden>선택한 할부 회차의 금액과 수수료를 일시불로 복제해.</small>
                 <label><span id="pay-date-label">첫 결제일</span><input name="pay_date" type="date" required></label>
                 <small id="pay-date-help"></small>
                 <label>메모<textarea name="memo" rows="3"></textarea></label>
@@ -92,7 +92,7 @@
             <label>기간 <select id="card-schedule-months"><option value="3">3개월</option><option value="6" selected>6개월</option><option value="12">12개월</option></select></label>
             <label><input id="card-schedule-installments" type="checkbox"> 할부만 보기</label>
         </div>
-        <small>원금과 수수료를 포함한 미결제 금액입니다. 결제일 오류는 별도로 표시합니다.</small>
+        <small>원금과 수수료를 포함한 미결제 금액이야. 결제일 오류는 별도로 표시해.</small>
         <p id="card-schedule-error" class="search-error" role="alert" hidden></p>
         <div class="grid card-schedule-grid">
             <table><thead></thead><tbody></tbody><tfoot></tfoot></table>
@@ -122,7 +122,7 @@
                     </thead>
                     <tbody></tbody>
                 </table>
-                <p class="search-empty" id="payment-empty" hidden>이 달에 결제할 미결제 내역이 없습니다.</p>
+                <p class="search-empty" id="payment-empty" hidden>이 달에 결제할 미결제 내역이 없어.</p>
             </div>
             <div class="bar" id="payment-summary">
                 <span id="payment-count"></span>
@@ -137,8 +137,8 @@
                 <p id="payment-account"></p>
                 <label><input type="checkbox" name="add_to_ledger" checked> 가계부에도 추가하기</label>
                 <label><input type="checkbox" name="add_to_account" checked> 통장에도 추가하기</label>
-                <small>항목별 결제일과 사용금액 및 수수료 합계로 기록합니다. 기존 가계부·통장 내역과 중복될 수 있으며, 이후 카드 거래를 수정·삭제해도 기록은 자동 변경되지
-                    않습니다.</small>
+                <small>항목별 결제일과 사용금액 및 수수료 합계로 기록해. 기존 가계부·통장 내역과 중복될 수 있으며, 이후 카드 거래를 수정·삭제해도 기록은 자동 변경되지
+                    않아.</small>
                 <p class="search-error" id="payment-error" role="alert" hidden></p>
                 <button class="go" type="submit">결제하기</button>
             </form>

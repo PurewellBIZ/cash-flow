@@ -1,10 +1,19 @@
 <template id="category-picker">
     <div class="category-picker-content">
-        <div class="category-picker-heading"><h2 id="category-picker-title"></h2><p></p></div>
-        <button type="button" class="category-picker-back" hidden>← 분류 그룹으로</button>
+        <div class="category-picker-heading">
+            <h2 id="category-picker-title"></h2>
+            <p><span class="category-picker-description"></span> <button type="button" class="category-picker-add" aria-label="대분류 추가">+ 추가</button></p>
+        </div>
+        <button type="button" class="category-picker-back" hidden>← 대분류 목록으로</button>
+        <form class="category-picker-add-form" hidden>
+            <label><span class="category-picker-add-code-label">대분류 코드</span><output class="category-picker-add-code"></output></label>
+            <label><span class="category-picker-add-name-label">대분류명</span><input name="name" maxlength="50" required></label>
+            <button type="submit" class="category-picker-add-submit">대분류 추가</button>
+            <button type="button" class="category-picker-add-cancel">취소</button>
+        </form>
         <div class="category-picker-options" role="group"></div>
         <footer class="category-picker-footer">
-            <span>방향키로 이동 · Enter로 선택 · 코드 문자 입력</span>
+            <span>방향키 이동 · Enter 선택 · Backspace 대분류 목록 (추가 입력 중 제외) · 대분류 코드 첫 글자 / 소분류 코드 둘째 글자 입력</span>
         </footer>
     </div>
 </template>

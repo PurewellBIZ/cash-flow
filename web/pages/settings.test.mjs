@@ -151,7 +151,7 @@ test('each setting saves on change without rebuilding the screen', async () => {
     await elements['clear-password'].onclick();
     assert.deepEqual(calls.at(-1), { key: 'app_password', value: '' });
     assert.equal(elements['clear-password'].hidden, true);
-    assert.match(elements['password-status'].textContent, /설정되지 않았습니다/);
+    assert.match(elements['password-status'].textContent, /설정되지 않았어/);
 });
 
 test('calendar update button starts the file selection flow', async () => {

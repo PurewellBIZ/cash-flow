@@ -1,11 +1,11 @@
-import { cloneTemplate } from '../lib.js';
+import { api, cloneTemplate, runAction } from '../lib.js';
 import { createModal } from './modal.js';
 
 export function requireCategory(form) {
     const code = form.elements.namedItem('category_code').value.trim();
     if (!code) {
         form.querySelector('#category-picker-trigger').focus();
-        throw Error('계정과목을 선택해 주세요.');
+        throw Error('소분류를 선택해야 해.');
     }
     return code;
 }
@@ -24,15 +24,23 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
     manual = false,
     openOnTab = false,
     onClose,
+    onOpenError,
 } = {}) {
     const trigger = pickerTrigger;
     const input = pickerInput;
     const picker = cloneTemplate(templates, 'category-picker').firstElementChild;
     const options = picker.querySelector('.category-picker-options');
     const back = picker.querySelector('.category-picker-back');
+    const add = picker.querySelector('.category-picker-add');
+    const addForm = picker.querySelector('.category-picker-add-form');
+    const addCode = addForm.querySelector('.category-picker-add-code');
+    const addName = addForm.elements.namedItem('name');
+    const addCodeLabel = addForm.querySelector('.category-picker-add-code-label');
+    const addNameLabel = addForm.querySelector('.category-picker-add-name-label');
+    const addSubmit = addForm.querySelector('.category-picker-add-submit');
     const title = picker.querySelector('#category-picker-title');
     const heading = picker.querySelector('.category-picker-heading');
-    const description = heading.querySelector('p');
+    const description = heading.querySelector('.category-picker-description');
     const groups = [];
     const byGroup = new Map();
     const selectableCategories = () => categories.filter(isSelectable);
@@ -54,15 +62,34 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         if (!code) continue;
         const first = code.slice(0, 1);
         if (!byGroup.has(first)) {
-            const group = { code: first, name: category.group || `분류 ${first}` };
+            const group = { code: first, name: category.group || `대분류 ${first}` };
             byGroup.set(first, group);
             groups.push(group);
         }
     }
 
     const selected = () => categories.find((category) => category.code === input.value);
-    const selectableGroups = () => groups.filter((group) =>
-        selectableCategories().some((category) => String(category.code).startsWith(group.code)));
+    const suggestedCode = () => {
+        const addingGroup = groupCode === null;
+        const existing = addingGroup
+            ? groups.map((group) => group.code)
+            : categories
+                .filter((category) => String(category.code).startsWith(groupCode))
+                .map((category) => String(category.code).slice(1));
+        const highestDigit = Math.max(
+            addingGroup ? 0 : -1,
+            ...existing.filter((code) => /^\d$/.test(code)).map(Number),
+        );
+        if (highestDigit + 1 < 10 && (!addingGroup || highestDigit + 1 > 0)) {
+            const next = String(highestDigit + 1);
+            return addingGroup ? next : `${groupCode}${next}`;
+        }
+        const next = [...'abcdefghijklmnopqrstuvwxyz'].find((code) => !existing.includes(code));
+        return next ? (addingGroup ? next : `${groupCode}${next}`) : '';
+    };
+    const selectableGroups = () => groups.filter((group) => group.added
+        ? isSelectable({ code: group.code, name: group.name })
+        : selectableCategories().some((category) => String(category.code).startsWith(group.code)));
     const choose = (code) => {
         if (groupCode === null) {
             groupCode = code;
@@ -72,7 +99,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         if (!selectableCategories().some((category) => category.code === code)) return;
         input.value = code;
         const category = selected();
-        if (!manual) trigger.textContent = category ? `${category.code} ${category.name}` : '분류 선택';
+        if (!manual) trigger.textContent = category ? `${category.code} ${category.name}` : '소분류 선택';
         onChange(code);
         modal.close();
     };
@@ -80,10 +107,22 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         const entries = groupCode === null
             ? selectableGroups()
             : selectableCategories().filter((category) => String(category.code).startsWith(groupCode));
-        title.textContent = groupCode === null ? '첫 번째 코드 선택' : '두 번째 코드 선택';
-        description.textContent = groupCode === null
-            ? '분류 그룹을 선택하거나 코드 첫 글자를 입력하세요.'
-            : `${byGroup.get(groupCode)?.name || groupCode}에서 세부 분류를 선택하세요. 코드 둘째 글자를 입력하면 바로 선택됩니다.`;
+        const addingGroup = groupCode === null;
+        const typeName = addingGroup ? '대분류' : '소분류';
+        add.setAttribute('aria-label', `${typeName} 추가`);
+        addCodeLabel.textContent = `${typeName} 코드`;
+        addNameLabel.textContent = `${typeName}명`;
+        addSubmit.textContent = `${typeName} 추가`;
+        addForm.hidden = true;
+        addCode.textContent = '';
+        addName.value = '';
+        const group = byGroup.get(groupCode);
+        title.textContent = addingGroup
+            ? '대분류 선택'
+            : `소분류 선택: ${group?.name || ''} (${groupCode})`;
+        description.textContent = addingGroup
+            ? '대분류를 선택하거나 대분류 코드 첫 글자를 입력할 수 있어.'
+            : `${byGroup.get(groupCode)?.name || groupCode} 대분류의 소분류를 선택할 수 있어. 소분류 코드 둘째 글자를 입력하면 바로 선택돼.`;
         back.hidden = groupCode === null;
         options.replaceChildren();
         optionButtons = [];
@@ -100,15 +139,35 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         }
         if (!optionButtons.length) {
             const empty = document.createElement('p');
-            empty.textContent = '선택할 수 있는 분류가 없습니다.';
+            empty.textContent = `선택할 수 있는 ${addingGroup ? '대분류' : '소분류'}가 없어.`;
             options.append(empty);
         }
-        if (!modal.element.hidden) optionButtons[0]?.focus();
+        if (!modal.element.hidden) {
+            if (!addingGroup && !optionButtons.length) add.click();
+            else (optionButtons[0] || add).focus();
+        }
     };
-    const open = () => {
-        groupCode = null;
-        modal.open();
-        renderOptions();
+    const open = async (requestedGroup = null) => {
+        try {
+            const data = await api('/api/categories/manage');
+            categories.splice(0, categories.length, ...data.groups.flatMap((group) =>
+                group.categories.map((category) => ({ ...category, group: group.name }))));
+            groups.splice(0, groups.length, ...data.groups.map((group) => ({
+                code: group.code,
+                name: group.name,
+                added: group.categories.length === 0,
+            })));
+            byGroup.clear();
+            for (const group of groups) byGroup.set(group.code, group);
+            groupCode = requestedGroup && selectableGroups().some((group) => group.code === requestedGroup)
+                ? requestedGroup
+                : null;
+            modal.open();
+            renderOptions();
+        } catch (error) {
+            await runAction(() => Promise.reject(error));
+            onOpenError?.();
+        }
     };
 
     input.value = selectedCode || '';
@@ -128,25 +187,73 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         }
         trigger.textContent = selectedCode
             ? `${selected()?.code || selectedCode} ${selected()?.name || ''}`.trim()
-            : '분류 선택';
-        trigger.onclick = open;
+            : '계정과목 선택';
+        trigger.onclick = () => open();
         trigger.onkeydown = (event) => {
             const key = shortcutKey(event);
             const group = key && selectableGroups().find((entry) => entry.code.toUpperCase() === key);
             if (group) {
                 event.preventDefault();
-                groupCode = group.code;
-                modal.open();
-                renderOptions();
+                open(group.code);
             }
         };
     }
     back.onclick = () => { groupCode = null; renderOptions(); };
+    add.onclick = () => {
+        addForm.hidden = false;
+        addCode.textContent = suggestedCode();
+        addName.focus();
+    };
+    addForm.onsubmit = (event) => {
+        event.preventDefault();
+        const addingGroup = groupCode === null;
+        const code = addCode.textContent.trim().toLowerCase();
+        const name = addName.value.trim();
+        const group = groupCode;
+        void runAction(async () => {
+            await api('/api/categories/manage', {
+                method: 'POST',
+                body: JSON.stringify({
+                    kind: addingGroup ? 'group' : 'category',
+                    ...(addingGroup ? {} : { group_code: group }),
+                    code,
+                    name,
+                }),
+            });
+            if (addingGroup) {
+                const entry = { code, name, added: true };
+                groups.push(entry);
+                byGroup.set(code, entry);
+                if (isSelectable({ code, name })) groupCode = code;
+            } else {
+                categories.push({ code, name, group: byGroup.get(group)?.name || group });
+            }
+            renderOptions();
+        });
+    };
+    addForm.querySelector('.category-picker-add-cancel').onclick = () => {
+        addForm.hidden = true;
+        add.focus();
+    };
     modal.dialog.onkeydown = (event) => {
-        if (event.key === 'Backspace' && groupCode !== null) {
+        if (event.isComposing || event.keyCode === 229) return;
+        const editing = event.target.closest?.('input, textarea, select');
+        if (event.key === 'Backspace' && !addForm.hidden) {
+            if (!editing) event.preventDefault();
+            return;
+        }
+        if (event.key === 'Backspace' && groupCode !== null
+            && !event.ctrlKey && !event.metaKey && !event.altKey
+            && !editing) {
             event.preventDefault();
             groupCode = null;
             renderOptions();
+            return;
+        }
+        if (editing) return;
+        if (event.key === '+' || event.code === 'NumpadAdd') {
+            event.preventDefault();
+            add.click();
         } else if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(event.key) && optionButtons.length) {
             event.preventDefault();
             const direction = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1;
@@ -169,7 +276,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         const category = selected();
         trigger.textContent = code
             ? `${category?.code || code} ${category?.name || ''}`.trim()
-            : '분류 선택';
+            : '계정과목 선택';
         onChange(input.value);
     };
     page.append(modal.element);
@@ -193,6 +300,10 @@ export function openCategoryPicker(page, templates, modalTemplates, categories, 
                 input: document.createElement('input'),
                 manual: true,
                 onClose: () => {
+                    picker.element.remove();
+                    resolve(selectedCode);
+                },
+                onOpenError: () => {
                     picker.element.remove();
                     resolve(selectedCode);
                 },

@@ -47,7 +47,7 @@ pub(crate) fn install_application_menu(
         menu.init_for_hwnd(window.hwnd() as isize)?;
         let hwnd = windows::Win32::Foundation::HWND(window.hwnd() as *mut _);
         if windows::Win32::UI::WindowsAndMessaging::GetMenu(hwnd).is_invalid() {
-            return Err("네이티브 메뉴를 창에 연결하지 못했습니다.".into());
+            return Err("네이티브 메뉴를 창에 연결하지 못했어.".into());
         }
     }
     #[cfg(target_os = "linux")]
@@ -110,7 +110,7 @@ fn application_menu() -> Result<Menu, muda::Error> {
     let settings = Submenu::new("설정", true);
     settings.append_items(&[
         &item(MENU_SETTINGS, "환경설정"),
-        &item(MENU_CATEGORIES, "계정코드"),
+        &item(MENU_CATEGORIES, "계정과목 관리"),
         &item(MENU_ITEMS, "템플릿관리"),
         &item(MENU_BACKUPS, "백업관리"),
         &PredefinedMenuItem::separator(),

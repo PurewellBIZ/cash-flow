@@ -51,7 +51,7 @@ impl Instance {
         let listener = self
             .listener
             .take()
-            .ok_or("인스턴스 활성화가 이미 시작되었습니다.")?;
+            .ok_or("인스턴스 활성화가 이미 시작됐어.")?;
         listener.set_nonblocking(true)?;
         let stop = Arc::clone(&self.stop);
         self.thread = Some(
@@ -83,7 +83,7 @@ impl Instance {
 }
 
 pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
-    let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+    let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
     acquire_in(&local.join("cash-flow").join("instance"))
 }
 
@@ -95,7 +95,7 @@ fn acquire_in(directory: &Path) -> Result<Option<Instance>, Box<dyn Error>> {
     let metadata = fs::symlink_metadata(directory)?;
     if !metadata.file_type().is_dir() || metadata.permissions().mode() & 0o077 != 0 {
         return Err(format!(
-            "인스턴스 폴더의 권한이 안전하지 않습니다: {}",
+            "인스턴스 폴더의 권한이 안전하지 않아: {}",
             directory.display()
         )
         .into());
@@ -136,8 +136,7 @@ fn acquire_in(directory: &Path) -> Result<Option<Instance>, Box<dyn Error>> {
         }
         if Instant::now() >= deadline {
             return Err(
-                "실행 중인 창을 활성화하지 못했습니다. 기존 프로그램의 시작 상태를 확인해 주세요."
-                    .into(),
+                "실행 중인 창을 활성화하지 못했어. 기존 프로그램의 시작 상태를 확인해야 해.".into(),
             );
         }
         thread::sleep(INTERVAL);

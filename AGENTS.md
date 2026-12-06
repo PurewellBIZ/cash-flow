@@ -164,13 +164,15 @@ manually, and trust the new public certificate. The MSIX does not include
 - Monthly and annual report grids fill the remaining window height while
   retaining their scrollable tables and fixed headers/annual columns.
 - `web\pages\settings.js`: environment settings screen.
-- `web\pages\categories.js`: account-code group and category management.
+- `web\pages\categories.js`: `계정과목 관리` page for category group and category management.
 - `web\pages\categories.html` and `categories.js` use the
   `category-management-layout`/`category-group-*` identifiers from
   `globals.css`; preserve the single-root template and render group/category
   controls inside the existing responsive layout. The group list is on the
   left; the shared group form on the right adds a group when none is selected
   and edits the selected group otherwise. `새 대분류` returns to add mode.
+  Categories with transaction, recurring-rule, or budget references cannot be
+  deleted; groups can be deleted only when empty, and income group `0` is fixed.
 - `web\pages\items.js`: item, financial-institution, and card-company template management.
 - The template management page keeps template sections equally tall with
   independently scrollable lists, including empty states; its count summary
@@ -181,6 +183,9 @@ manually, and trust the new public certificate. The MSIX does not include
   the embedded platform-specific third-party notices.
 - `web\components\category-picker.js` and
   `web\components\category-picker.html`: reusable account-code picker.
+  An empty category list immediately opens the category form. Backspace
+  returns from category selection to groups only when the add form is closed;
+  it must not interrupt typing or IME composition.
 - `web\components\amount-input.js` and
   `web\components\amount-input.html`: reusable integer amount input.
 - `web\components\item-autocomplete.js` and
@@ -408,6 +413,9 @@ added when their tables are first created and during legacy import. Import
 preserves existing item, bank, and card-company templates, trims their names
 using Rust `trim()`, and keeps one entry per trimmed name before adding
 defaults. Ordinary restarts do not restore deleted defaults.
+Only when creating a new database, seed the category groups and categories
+from `defaults/templates.json`; concatenate each group and subcategory code.
+Existing databases and imported categories must not be changed by this seed.
 
 The optional Windows-only `cash-flow-import.exe` imports the legacy MDB files
 using `jetdb`. It shares the main application's instance lock, makes a
@@ -607,6 +615,9 @@ platform-specific mapping above.
 - Reuse existing UI components where possible.
 - Preserve the Korean user-facing text and the existing compact desktop
   layout unless the task explicitly asks for a UX change.
+- Use informal Korean declarative sentences for user-facing messages (for
+  example, `저장했어.` and `삭제할 수 없어.`); keep confirmation prompts as questions.
+  Do not change `web\components\about-notice.md` for this convention.
 - Populate template elements using `textContent` and form `value` properties
   for user-provided content instead of interpolating HTML strings.
 - Keep form validation and error messages visible; do not silently ignore

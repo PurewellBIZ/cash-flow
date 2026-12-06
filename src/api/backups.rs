@@ -61,15 +61,15 @@ pub(crate) fn stage_restore(
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
     if backup_date(&selection.name).is_none() {
-        return Err("백업 파일명이 올바르지 않습니다.".into());
+        return Err("백업 파일명이 올바르지 않아.".into());
     }
     let live = db
         .path()
         .filter(|path| !path.is_empty())
-        .ok_or("현재 데이터베이스 경로를 확인할 수 없습니다.")?;
+        .ok_or("현재 데이터베이스 경로를 확인할 수 없어.")?;
     let source = backup_file_path(&paths.backup, &selection.name)?;
     if !regular_file(&source)? || protected_file(&source, Some(live))? {
-        return Err("복원할 수 없는 파일입니다.".into());
+        return Err("복원할 수 없는 파일이야.".into());
     }
     let mut input = fs::OpenOptions::new()
         .read(true)
@@ -85,7 +85,7 @@ pub(crate) fn stage_restore(
         || DateTime::<Local>::from(metadata.modified().map_err(|err| err.to_string())?).to_rfc3339()
             != selection.modified
     {
-        return Err("백업 파일이 변경되었습니다. 목록을 다시 불러와 주세요.".into());
+        return Err("백업 파일이 변경됐어. 목록을 다시 불러와야 해.".into());
     }
     validate_file(&source, Some(live))?;
     let prefix = format!("restore-{}", Local::now().format("%Y%m%d-%H%M%S"));
@@ -103,7 +103,7 @@ pub(crate) fn stage_restore(
                 Err(err) => Some(Err(err.to_string())),
             }
         })
-        .ok_or("복원 폴더명을 생성할 수 없습니다.")??;
+        .ok_or("복원 폴더명을 생성할 수 없어.")??;
     let staged = directory.join("restore.sqlite");
     let result = (|| -> Result<(), String> {
         let mut output = fs::OpenOptions::new()
@@ -156,7 +156,7 @@ pub(super) async fn database_info(State(state): State<AppState>) -> Response {
         let path = db
             .path()
             .filter(|path| !path.is_empty())
-            .ok_or("현재 데이터베이스 경로를 확인할 수 없습니다.")?;
+            .ok_or("현재 데이터베이스 경로를 확인할 수 없어.")?;
         let version: i64 = db
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|err| err.to_string())?;
@@ -178,7 +178,7 @@ pub(super) async fn database_info(State(state): State<AppState>) -> Response {
     match read() {
         Ok(info) => Json(info).into_response(),
         Err(err) => error(
-            format!("현재 데이터베이스 정보를 읽을 수 없습니다: {err}"),
+            format!("현재 데이터베이스 정보를 읽을 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }
@@ -216,19 +216,19 @@ fn regular_file(path: &Path) -> Result<bool, String> {
 
 fn backup_file_path(directory: &Path, name: &str) -> Result<std::path::PathBuf, String> {
     if backup_date(name).is_none() {
-        return Err("백업 폴더명이 올바르지 않습니다.".into());
+        return Err("백업 폴더명이 올바르지 않아.".into());
     }
     let folder = directory.join(name);
     let metadata = fs::symlink_metadata(&folder).map_err(|err| err.to_string())?;
     if !metadata.file_type().is_dir() {
-        return Err("백업 폴더가 올바르지 않습니다.".into());
+        return Err("백업 폴더가 올바르지 않아.".into());
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-            return Err("링크된 백업 폴더는 사용할 수 없습니다.".into());
+            return Err("링크된 백업 폴더는 사용할 수 없어.".into());
         }
     }
     Ok(folder.join("cashflow.sqlite"))
@@ -240,7 +240,7 @@ fn schema_version(path: &Path) -> Result<u32, String> {
         .and_then(|mut file| file.read_exact(&mut header))
         .map_err(|err| err.to_string())?;
     if &header[..16] != b"SQLite format 3\0" {
-        return Err("SQLite 데이터베이스 파일이 아닙니다.".into());
+        return Err("SQLite 데이터베이스 파일이 아니야.".into());
     }
     Ok(u32::from_be_bytes(header[60..64].try_into().unwrap()))
 }
@@ -260,7 +260,7 @@ pub(super) async fn files(
             let name = entry
                 .file_name()
                 .into_string()
-                .map_err(|_| "파일명을 표시할 수 없습니다.")?;
+                .map_err(|_| "파일명을 표시할 수 없어.")?;
             let path = if backup_date(&name).is_some()
                 && entry.file_type().map_err(|err| err.to_string())?.is_dir()
             {
@@ -297,7 +297,7 @@ pub(super) async fn files(
     match read() {
         Ok(files) => Json(files).into_response(),
         Err(err) => error(
-            format!("백업 목록을 읽을 수 없습니다: {err}"),
+            format!("백업 목록을 읽을 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }
@@ -321,7 +321,7 @@ pub(super) async fn validate_managed_file(
         && (!matches!(components.next(), Some(Component::Normal(name)) if name == selection.name.as_str())
             || components.next().is_some())
     {
-        return error("파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+        return error("파일명이 올바르지 않아.", StatusCode::BAD_REQUEST);
     }
     let live = match live_path(&state) {
         Ok(path) => path,
@@ -337,13 +337,13 @@ pub(super) async fn validate_managed_file(
     };
     let validate = || -> Result<ManagedFileValidation, String> {
         if !regular_file(&path)? || protected_file(&path, live.as_deref())? {
-            return Err("백업 파일을 확인할 수 없습니다.".into());
+            return Err("백업 파일을 확인할 수 없어.".into());
         }
         let metadata = fs::metadata(&path).map_err(|err| err.to_string())?;
         let modified = DateTime::<Local>::from(metadata.modified().map_err(|err| err.to_string())?)
             .to_rfc3339();
         if metadata.len() != selection.size || modified != selection.modified {
-            return Err("파일이 변경되었습니다. 목록을 다시 불러와 주세요.".into());
+            return Err("파일이 변경됐어. 목록을 다시 불러와야 해.".into());
         }
         let (version, result) = match schema_version(&path) {
             Ok(version) => (Some(version), validate_file(&path, live.as_deref())),
@@ -375,7 +375,7 @@ pub(super) async fn delete_file(
         && (!matches!(components.next(), Some(Component::Normal(name)) if name == selection.name.as_str())
             || components.next().is_some())
     {
-        return error("파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+        return error("파일명이 올바르지 않아.", StatusCode::BAD_REQUEST);
     }
     let live = match live_path(&state) {
         Ok(path) => path,
@@ -405,7 +405,7 @@ pub(super) async fn delete_file(
                 .map_err(|err| err.to_string())?
         };
         if !regular_file(&path)? || protected_file(&path, live.as_deref())? {
-            return Err("삭제할 수 없는 파일입니다.".into());
+            return Err("삭제할 수 없는 파일이야.".into());
         }
         #[cfg(windows)]
         let metadata = guard.metadata().map_err(|err| err.to_string())?;
@@ -416,14 +416,14 @@ pub(super) async fn delete_file(
             use std::os::windows::fs::MetadataExt;
             use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
             if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                return Err("링크된 파일은 삭제할 수 없습니다.".into());
+                return Err("링크된 파일은 삭제할 수 없어.".into());
             }
         }
         let modified = metadata.modified().map_err(|err| err.to_string())?;
         if metadata.len() != selection.size
             || DateTime::<Local>::from(modified).to_rfc3339() != selection.modified
         {
-            return Err("파일이 변경되었습니다. 목록을 다시 불러와 주세요.".into());
+            return Err("파일이 변경됐어. 목록을 다시 불러와야 해.".into());
         }
         #[cfg(windows)]
         {
@@ -473,7 +473,7 @@ pub(super) async fn restore_target(State(state): State<AppState>) -> Response {
     match live_path(&state) {
         Ok(Some(path)) => Json(serde_json::json!({ "database": path })).into_response(),
         Ok(None) => error(
-            "현재 데이터베이스 경로를 확인할 수 없습니다.",
+            "현재 데이터베이스 경로를 확인할 수 없어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
         Err(response) => response,
@@ -486,7 +486,7 @@ pub(super) async fn prepare_restore(
     Json(input): Json<RestorePreparation>,
 ) -> Response {
     if backup_date(&input.name).is_none() {
-        return error("백업 파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+        return error("백업 파일명이 올바르지 않아.", StatusCode::BAD_REQUEST);
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -494,13 +494,13 @@ pub(super) async fn prepare_restore(
     };
     let Some(live) = db.path().filter(|path| !path.is_empty()) else {
         return error(
-            "현재 데이터베이스 경로를 확인할 수 없습니다.",
+            "현재 데이터베이스 경로를 확인할 수 없어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     };
     if input.database != live {
         return error(
-            "대상 데이터베이스 경로가 변경되었습니다. 다시 확인해 주세요.",
+            "대상 데이터베이스 경로가 변경됐어. 다시 확인해야 해.",
             StatusCode::CONFLICT,
         );
     }
@@ -515,7 +515,7 @@ pub(super) async fn prepare_restore(
         Ok(path) => match path.to_str() {
             Some(path) => Json(serde_json::json!({ "snapshot": path })).into_response(),
             None => error(
-                "안전 스냅샷은 생성됐지만 경로를 표시할 수 없습니다.",
+                "안전 스냅샷은 생성됐지만 경로를 표시할 수 없어.",
                 StatusCode::INTERNAL_SERVER_ERROR,
             ),
         },
@@ -572,7 +572,7 @@ pub(super) async fn list(
     match read() {
         Ok(entries) => Json(entries).into_response(),
         Err(err) => error(
-            format!("백업 목록을 읽을 수 없습니다: {err}"),
+            format!("백업 목록을 읽을 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }
@@ -584,7 +584,7 @@ pub(super) async fn validate(
     Json(selection): Json<BackupSelection>,
 ) -> Response {
     if backup_date(&selection.name).is_none() {
-        return error("백업 파일명이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+        return error("백업 파일명이 올바르지 않아.", StatusCode::BAD_REQUEST);
     }
     let live = match live_path(&state) {
         Ok(path) => path,
@@ -603,7 +603,7 @@ pub(super) async fn validate(
 pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path).map_err(|err| err.to_string())?;
     if !metadata.file_type().is_file() {
-        return Err("일반 백업 파일이 아닙니다.".into());
+        return Err("일반 백업 파일이 아니야.".into());
     }
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -627,22 +627,22 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             & FILE_ATTRIBUTE_REPARSE_POINT.0
             != 0
         {
-            return Err("링크된 백업 파일은 선택할 수 없습니다.".into());
+            return Err("링크된 백업 파일은 선택할 수 없어.".into());
         }
     }
     if let Some(live) = live {
         if same_file(path, Path::new(live))? {
-            return Err("사용 중인 데이터베이스는 선택할 수 없습니다.".into());
+            return Err("사용 중인 데이터베이스는 선택할 수 없어.".into());
         }
     }
     let mut wal = path.as_os_str().to_os_string();
     wal.push("-wal");
     match fs::symlink_metadata(wal) {
-        Ok(_) => return Err("WAL 파일이 있는 백업은 검증할 수 없습니다.".into()),
+        Ok(_) => return Err("WAL 파일이 있는 백업은 검증할 수 없어.".into()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err.to_string()),
     }
-    let path = path.to_str().ok_or("백업 경로를 표시할 수 없습니다.")?;
+    let path = path.to_str().ok_or("백업 경로를 표시할 수 없어.")?;
     let encoded = path
         .as_bytes()
         .iter()
@@ -677,7 +677,7 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
         checked = true;
     }
     if !checked {
-        return Err("무결성 검사 결과가 없습니다.".into());
+        return Err("무결성 검사 결과가 없어.".into());
     }
     let expected = Connection::open_in_memory().map_err(|err| err.to_string())?;
     expected
@@ -689,7 +689,7 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             .map_err(|err| err.to_string())
     };
     if version(&db)? != version(&expected)? {
-        return Err("데이터베이스 버전이 현재 앱과 다릅니다.".into());
+        return Err("데이터베이스 버전이 현재 앱과 달라.".into());
     }
     let mut tables = expected.prepare(
         "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -711,7 +711,7 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             if name == "holidays" && version(&db)? == 2 {
                 continue;
             }
-            return Err(format!("필수 테이블이 없습니다: {name}"));
+            return Err(format!("필수 테이블이 없어: {name}"));
         }
         let required = columns(&expected, &name)?;
         let actual = columns(&db, &name)?;
@@ -723,9 +723,7 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
                 continue;
             }
             if actual.get(column) != Some(definition) {
-                return Err(format!(
-                    "필수 열이 없거나 호환되지 않습니다: {name}.{column}"
-                ));
+                return Err(format!("필수 열이 없거나 호환되지 않아: {name}.{column}"));
             }
         }
         for (column, (_, not_null, default, primary_key, hidden)) in &actual {
@@ -736,12 +734,12 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
                 && *hidden == 0
             {
                 return Err(format!(
-                    "추가 필수 열이 있어 호환되지 않습니다: {name}.{column}"
+                    "추가 필수 열이 있어 호환되지 않아: {name}.{column}"
                 ));
             }
         }
         if !unique_indexes(&expected, &name)?.is_subset(&unique_indexes(&db, &name)?) {
-            return Err(format!("필수 고유 제약이 없습니다: {name}"));
+            return Err(format!("필수 고유 제약이 없어: {name}"));
         }
     }
     Ok(())

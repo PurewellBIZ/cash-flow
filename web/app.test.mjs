@@ -203,8 +203,8 @@ test('accounts and card management redirect to account management when no accoun
     await context.window.go('cards-manage');
 
     assert.deepEqual(alerts, [
-        '등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.',
-        '등록된 통장이 없습니다. 통장을 먼저 추가해 주세요.',
+        '등록된 통장이 없어. 통장을 먼저 추가해야 해.',
+        '등록된 통장이 없어. 통장을 먼저 추가해야 해.',
     ]);
     assert.deepEqual(pages.map(([page, , type]) => [page, type]), [
         ['manager', 'accounts'],

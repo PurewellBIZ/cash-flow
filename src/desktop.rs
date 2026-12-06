@@ -47,24 +47,23 @@ impl CalendarUpdate {
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     db.lock()
-                        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())
+                        .map_err(|_| "데이터베이스 잠금에 실패했어.".to_owned())
                         .and_then(|mut db| {
                             import_holiday_file(&mut db, &paths, &file)
                                 .map_err(|err| err.to_string())
                         })
                 }))
-                .unwrap_or_else(|_| {
-                    Err("달력 업데이트 중 예상치 못한 오류가 발생했습니다.".into())
-                });
+                .unwrap_or_else(|_| Err("달력 업데이트 중 예상치 못한 오류가 발생했어.".into()));
                 if sender.send(result).is_err() {
-                    eprintln!("달력 업데이트 결과를 전달하지 못했습니다.");
+                    eprintln!("달력 업데이트 결과를 전달하지 못했어.");
                 }
                 if let Err(err) = proxy.send_event(CALENDAR_UPDATE_FINISHED) {
                     eprintln!("달력 업데이트 완료 알림 실패: {err}");
                 }
             });
         if let Err(err) = worker {
-            let result = serde_json::json!({ "error": format!("달력 업데이트를 시작하지 못했습니다: {err}") });
+            let result =
+                serde_json::json!({ "error": format!("달력 업데이트를 시작하지 못했어: {err}") });
             webview.evaluate_script(&format!("window.calendarUpdateFinished({result})"))?;
             return Err(err.into());
         }
@@ -76,7 +75,7 @@ impl CalendarUpdate {
         let result = self
             .result
             .take()
-            .ok_or("진행 중인 달력 업데이트가 없습니다.")?;
+            .ok_or("진행 중인 달력 업데이트가 없어.")?;
         let message = match result.try_recv() {
             Ok(Ok((inserted, skipped))) => {
                 serde_json::json!({ "inserted": inserted, "skipped": skipped })
@@ -126,7 +125,7 @@ fn is_recent_page(page: &str) -> bool {
 fn load_last_page(db: &Db) -> Result<String, Box<dyn std::error::Error>> {
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
     let page: String = db.query_row(
         "SELECT setting_value FROM settings WHERE setting_key='last_page'",
         [],
@@ -141,11 +140,11 @@ fn load_last_page(db: &Db) -> Result<String, Box<dyn std::error::Error>> {
 
 fn save_last_page(db: &Db, page: &str) -> Result<(), Box<dyn std::error::Error>> {
     if !is_recent_page(page) {
-        return Err(std::io::Error::other("최근 사용한 페이지 설정이 올바르지 않습니다.").into());
+        return Err(std::io::Error::other("최근 사용한 페이지 설정이 올바르지 않아.").into());
     }
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
     db.execute(
         "INSERT INTO settings(setting_key,setting_value) VALUES('last_page',?)
          ON CONFLICT(setting_key) DO UPDATE SET

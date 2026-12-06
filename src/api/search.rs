@@ -56,7 +56,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             || from > to
         {
             return Err(error(
-                "올바른 시작일자와 종료일자를 입력해 주세요.",
+                "올바른 시작일자와 종료일자를 입력해야 해.",
                 StatusCode::BAD_REQUEST,
             ));
         }
@@ -79,7 +79,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
         let name = tag.strip_prefix('#').unwrap_or(tag);
         if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
             return Err(error(
-                "태그는 문자, 숫자와 밑줄만 입력해 주세요.",
+                "태그는 문자, 숫자와 밑줄만 입력해야 해.",
                 StatusCode::BAD_REQUEST,
             ));
         }
@@ -102,7 +102,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             })
         {
             return Err(error(
-                "계정코드는 00, 01, 0* 형식으로 쉼표로 구분해 주세요.",
+                "계정코드는 00, 01, 0* 형식으로 쉼표로 구분해야 해.",
                 StatusCode::BAD_REQUEST,
             ));
         }
@@ -130,7 +130,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             "less" => "<",
             _ => {
                 return Err(error(
-                    "수입/지출 검색 조건과 금액을 확인해 주세요.",
+                    "수입/지출 검색 조건과 금액을 확인해야 해.",
                     StatusCode::BAD_REQUEST,
                 ))
             }
@@ -139,7 +139,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             Ok(value) if value >= 0 => value,
             _ => {
                 return Err(error(
-                    "수입/지출 검색 조건과 금액을 확인해 주세요.",
+                    "수입/지출 검색 조건과 금액을 확인해야 해.",
                     StatusCode::BAD_REQUEST,
                 ))
             }
@@ -150,7 +150,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
             "either" => vec!["l.income", "l.expense"],
             _ => {
                 return Err(error(
-                    "수입/지출 검색 조건과 금액을 확인해 주세요.",
+                    "수입/지출 검색 조건과 금액을 확인해야 해.",
                     StatusCode::BAD_REQUEST,
                 ))
             }
@@ -174,7 +174,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
         "memo" => "l.memo",
         _ => {
             return Err(error(
-                "정렬 또는 페이지 설정이 올바르지 않습니다.",
+                "정렬 또는 페이지 설정이 올바르지 않아.",
                 StatusCode::BAD_REQUEST,
             ))
         }
@@ -184,7 +184,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
         "desc" => "DESC",
         _ => {
             return Err(error(
-                "정렬 또는 페이지 설정이 올바르지 않습니다.",
+                "정렬 또는 페이지 설정이 올바르지 않아.",
                 StatusCode::BAD_REQUEST,
             ))
         }
@@ -198,7 +198,7 @@ fn parse_query(query: &HashMap<String, String>) -> Result<SearchQuery, Response>
         Ok(page) if (1..=9999999).contains(&page) => page,
         _ => {
             return Err(error(
-                "정렬 또는 페이지 설정이 올바르지 않습니다.",
+                "정렬 또는 페이지 설정이 올바르지 않아.",
                 StatusCode::BAD_REQUEST,
             ))
         }
@@ -242,7 +242,7 @@ pub(super) async fn search(
     };
     if let Err(err) = register_tag_search(&db) {
         return error(
-            format!("태그 검색을 준비할 수 없습니다: {err}"),
+            format!("태그 검색을 준비할 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     }
@@ -253,7 +253,7 @@ pub(super) async fn search(
             Ok(summary) => summary,
             Err(err) => {
                 return error(
-                    format!("검색 결과 합계를 계산할 수 없습니다: {err}"),
+                    format!("검색 결과 합계를 계산할 수 없어: {err}"),
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
             }
@@ -262,7 +262,7 @@ pub(super) async fn search(
         Some(amount) => amount,
         None => {
             return error(
-                "검색 결과 순수지 계산 중 정수 오버플로가 발생했습니다.",
+                "검색 결과 순수지 계산 중 정수 오버플로가 발생했어.",
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
@@ -271,7 +271,7 @@ pub(super) async fn search(
         Ok(summary) => summary,
         Err(err) => {
             return error(
-                format!("태그 집계를 계산할 수 없습니다: {err}"),
+                format!("태그 집계를 계산할 수 없어: {err}"),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
@@ -395,7 +395,7 @@ pub(super) async fn export(
     };
     if let Err(err) = register_tag_search(&db) {
         return error(
-            format!("태그 검색을 준비할 수 없습니다: {err}"),
+            format!("태그 검색을 준비할 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     }
@@ -442,7 +442,7 @@ pub(super) async fn export(
         )
             .into_response(),
         Err(err) => error(
-            format!("CSV를 생성할 수 없습니다: {err}"),
+            format!("CSV를 생성할 수 없어: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }

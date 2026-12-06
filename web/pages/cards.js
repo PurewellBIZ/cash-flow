@@ -230,7 +230,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             if (!payDateManual && selectedCard) {
                 const next = nextCardPayDate(form.elements.namedItem('used_date').value, selectedCard.pay_day);
                 form.elements.namedItem('pay_date').value = next;
-                form.querySelector('#pay-date-help').textContent = next ? '자동 입력된 날짜는 거래일 이후 가장 가까운 결제일입니다.' : '카드 결제일을 확인하고 첫 결제일을 직접 입력해 주세요.';
+                form.querySelector('#pay-date-help').textContent = next ? '자동 입력된 날짜는 거래일 이후 가장 가까운 결제일이야.' : '카드 결제일을 확인하고 첫 결제일을 직접 입력해야 해.';
             }
 
         };
@@ -295,7 +295,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             element.querySelector('.memo').textContent = row.memo || '';
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
-                if (confirm('이 회차만 삭제할까요?')) runAction(async () => {
+                if (confirm('이 회차만 삭제할까?')) runAction(async () => {
                     await api(`/api/cards/${cardId}/charges?entry=${row.id}`, { method: 'DELETE' });
                     await cards(version, cardId, false);
                 });
@@ -351,7 +351,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             page.querySelector('#card-payment-amount').textContent = `결제 예정 금액: ${money(payment.amount)}원`;
             paymentSummary.classList.toggle('card-payment-urgent', days !== null && days <= 3);
         } else {
-            page.querySelector('#card-payment-date').textContent = '결제일이 지정된 미결제 내역이 없습니다.';
+            page.querySelector('#card-payment-date').textContent = '결제일이 지정된 미결제 내역이 없어.';
         }
         if (result.undatedCount > 0) {
             page.querySelector('#card-payment-note').textContent = `결제일 미입력 미결제 ${result.undatedCount}건 제외`;
@@ -383,7 +383,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
                     const url = edit ? `/api/cards/${cardId}/charges?entry=${edit.id}` : `/api/cards/${cardId}/charges`;
                     const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
                     saved = true;
-                    if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했습니다.`);
+                    if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했어.`);
                     await cards(version, cardId, false, focus);
                 } finally {
                     submit.disabled = saved;
@@ -416,7 +416,7 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
     page.querySelector('#payment-heading').textContent = `${preview.company || ''} ${preview.name || ''} · ${paymentIds ? '선택 내역' : month} 결제 예정`.trim();
     page.querySelector('#payment-account').textContent = preview.account_exists
         ? `연결 통장: ${[preview.account_bank, preview.account_number, preview.account_owner].filter(Boolean).join(' / ')}`
-        : '연결 통장이 없습니다. 통장에 추가하려면 카드 관리에서 연결해 주세요.';
+        : '연결 통장이 없어. 통장에 추가하려면 카드 관리에서 연결해야 해.';
     let amountTotal = 0n;
     let feeTotal = 0n;
     for (const row of preview.rows) {
@@ -463,11 +463,11 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
                 }),
             });
             completed = true;
-            await showAlert(`${result.count}건을 결제했습니다.`);
+            await showAlert(`${result.count}건을 결제했어.`);
             busy = false;
             await window.go('cards', cardId, month);
         } catch (reason) {
-            error.textContent = completed ? `결제는 완료됐지만 화면을 갱신하지 못했습니다: ${reason.message}` : reason.message;
+            error.textContent = completed ? `결제는 완료됐지만 화면을 갱신하지 못했어: ${reason.message}` : reason.message;
             error.hidden = false;
             busy = false;
             submit.disabled = completed;

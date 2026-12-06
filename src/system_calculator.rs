@@ -3,7 +3,7 @@ use std::{io, process::Command};
 #[cfg(windows)]
 pub(crate) fn open() -> io::Result<()> {
     let root = std::env::var_os("SystemRoot")
-        .ok_or_else(|| io::Error::other("Windows 시스템 경로를 찾을 수 없습니다."))?;
+        .ok_or_else(|| io::Error::other("Windows 시스템 경로를 찾을 수 없어."))?;
     Command::new(
         std::path::PathBuf::from(root)
             .join("System32")
@@ -48,7 +48,7 @@ fn open_first(commands: &[&str]) -> io::Result<()> {
     }
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        "설치된 시스템 계산기를 찾을 수 없습니다.",
+        "설치된 시스템 계산기를 찾을 수 없어.",
     ))
 }
 

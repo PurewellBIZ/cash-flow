@@ -23,6 +23,12 @@ pub(super) struct CategoryInput {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct CategoryDeleteInput {
+    kind: String,
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub(super) struct CategoryAssignmentInput {
     kind: String,
     #[serde(default)]
@@ -47,7 +53,7 @@ fn assignment_ids(ids: &[String], kind: &str, owner_id: Option<i64>) -> Result<V
         ("ledger", None) | ("account_entry" | "card_charge", Some(1..))
     ) {
         return Err(error(
-            "일괄 변경 대상이 올바르지 않습니다.",
+            "일괄 변경 대상이 올바르지 않아.",
             StatusCode::BAD_REQUEST,
         ));
     }
@@ -58,16 +64,13 @@ fn assignment_ids(ids: &[String], kind: &str, owner_id: Option<i64>) -> Result<V
         .filter(|ids| !ids.is_empty())
         .ok_or_else(|| {
             error(
-                "하나 이상의 유효한 거래를 선택해 주세요.",
+                "하나 이상의 유효한 거래를 선택해야 해.",
                 StatusCode::BAD_REQUEST,
             )
         })?;
     let mut unique_ids = HashSet::with_capacity(ids.len());
     if ids.iter().any(|id| !unique_ids.insert(*id)) {
-        return Err(error(
-            "거래 번호가 중복되었습니다.",
-            StatusCode::BAD_REQUEST,
-        ));
+        return Err(error("거래 번호가 중복됐어.", StatusCode::BAD_REQUEST));
     }
     Ok(ids)
 }
@@ -103,6 +106,8 @@ pub(super) async fn category_management(State(state): State<AppState>) -> Respon
                     (SELECT COUNT(*) FROM ledger l WHERE l.category_code=c.code)
                     +(SELECT COUNT(*) FROM account_entries e WHERE e.category_code=c.code)
                     +(SELECT COUNT(*) FROM card_charges ch WHERE ch.category_code=c.code)
+                    +(SELECT COUNT(*) FROM recurring_rules r WHERE r.category_code=c.code)
+                    +(SELECT COUNT(*) FROM category_budgets b WHERE b.category_code=c.code)
                  FROM categories c WHERE substr(c.code,1,1)=? ORDER BY c.code",
             )
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
@@ -132,7 +137,7 @@ pub(super) async fn create_category(
     let code = input.code.unwrap_or_default().trim().to_ascii_lowercase();
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 50 {
-        return error("분류명은 1~50자여야 합니다.", StatusCode::BAD_REQUEST);
+        return error("분류명은 1~50자여야 해.", StatusCode::BAD_REQUEST);
     }
     let valid = |value: &str, len: usize| {
         value.len() == len
@@ -157,7 +162,7 @@ pub(super) async fn create_category(
             .to_ascii_lowercase();
         if !valid(&code, 2) || !valid(&group, 1) || !code.starts_with(&group) {
             return error(
-                "소분류 코드는 대분류 코드로 시작하는 영문/숫자 2자여야 합니다.",
+                "소분류 코드는 대분류 코드로 시작하는 영문/숫자 2자여야 해.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -166,11 +171,87 @@ pub(super) async fn create_category(
             params![code, name],
         )
     } else {
-        return error("지원하지 않는 분류 종류입니다.", StatusCode::BAD_REQUEST);
+        return error("지원하지 않는 분류 종류야.", StatusCode::BAD_REQUEST);
     };
     match result {
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::CONFLICT),
+    }
+}
+
+pub(super) async fn delete_category(
+    State(state): State<AppState>,
+    Json(input): Json<CategoryDeleteInput>,
+) -> Response {
+    let code = input.code.trim().to_ascii_lowercase();
+    let valid_code = |value: &str, len: usize| {
+        value.len() == len
+            && value
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    };
+    if (input.kind == "group" && !valid_code(&code, 1))
+        || (input.kind == "category" && !valid_code(&code, 2))
+        || !matches!(input.kind.as_str(), "group" | "category")
+    {
+        return error("삭제할 분류 코드가 올바르지 않아.", StatusCode::BAD_REQUEST);
+    }
+    if input.kind == "group" && code == "0" {
+        return error("0은 수입 대분류라 삭제할 수 없어.", StatusCode::BAD_REQUEST);
+    }
+
+    let db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(e) => return e,
+    };
+    let (exists_sql, usage_sql, blocked_message) = if input.kind == "group" {
+        (
+            "SELECT EXISTS(SELECT 1 FROM category_groups WHERE code=?)",
+            "SELECT EXISTS(SELECT 1 FROM categories WHERE substr(code,1,1)=?)",
+            "소분류가 남아 있는 대분류는 삭제할 수 없어.",
+        )
+    } else {
+        (
+            "SELECT EXISTS(SELECT 1 FROM categories WHERE code=?)",
+            "SELECT
+                (SELECT COUNT(*) FROM ledger WHERE category_code=?)
+                +(SELECT COUNT(*) FROM account_entries WHERE category_code=?)
+                +(SELECT COUNT(*) FROM card_charges WHERE category_code=?)
+                +(SELECT COUNT(*) FROM recurring_rules WHERE category_code=?)
+                +(SELECT COUNT(*) FROM category_budgets WHERE category_code=?)",
+            "사용 내역이 있는 소분류는 삭제할 수 없어.",
+        )
+    };
+    let exists = match db.query_row(exists_sql, [&code], |row| row.get::<_, bool>(0)) {
+        Ok(exists) => exists,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    if !exists {
+        return error("삭제할 분류를 찾을 수 없어.", StatusCode::NOT_FOUND);
+    }
+    let in_use = if input.kind == "group" {
+        db.query_row(usage_sql, [&code], |row| row.get::<_, bool>(0))
+    } else {
+        db.query_row(
+            usage_sql,
+            params![&code, &code, &code, &code, &code],
+            |row| row.get::<_, i64>(0).map(|count| count > 0),
+        )
+    };
+    match in_use {
+        Ok(true) => return error(blocked_message, StatusCode::CONFLICT),
+        Ok(false) => {}
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+    let table = if input.kind == "group" {
+        "category_groups"
+    } else {
+        "categories"
+    };
+    match db.execute(&format!("DELETE FROM {table} WHERE code=?"), [&code]) {
+        Ok(1) => Json(json!({"ok": true})).into_response(),
+        Ok(_) => error("삭제할 분류를 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
@@ -186,7 +267,7 @@ pub(super) async fn update_category(
     let code = input.code.unwrap_or_default().trim().to_ascii_lowercase();
     let name = input.name.trim();
     if name.is_empty() || old_code.is_empty() || code.is_empty() {
-        return error("분류 코드와 이름이 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("분류 코드와 이름이 필요해.", StatusCode::BAD_REQUEST);
     }
     let mut db = match lock_db(&state) {
         Ok(db) => db,
@@ -199,7 +280,7 @@ pub(super) async fn update_category(
     let result = if input.kind == "group" {
         if old_code == "0" && code != "0" {
             return error(
-                "0은 수입 대분류 코드로 변경할 수 없습니다.",
+                "0은 수입 대분류 코드로 변경할 수 없어.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -284,16 +365,11 @@ pub(super) async fn assign_text(
             if input.value.trim().is_empty()
                 || (input.kind == "card_charge" && input.value.chars().count() > 100) =>
         {
-            return error("품목이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
+            return error("품목이 올바르지 않아.", StatusCode::BAD_REQUEST);
         }
         "title" => input.value.trim(),
         "memo" => input.value.as_str(),
-        _ => {
-            return error(
-                "일괄 변경 항목이 올바르지 않습니다.",
-                StatusCode::BAD_REQUEST,
-            )
-        }
+        _ => return error("일괄 변경 항목이 올바르지 않아.", StatusCode::BAD_REQUEST),
     };
     let sql = match (input.kind.as_str(), input.field.as_str()) {
         ("ledger", "title") => "UPDATE ledger SET title=? WHERE id=?",
@@ -306,12 +382,7 @@ pub(super) async fn assign_text(
         }
         ("card_charge", "title") => "UPDATE card_charges SET title=? WHERE id=? AND card_id=?",
         ("card_charge", "memo") => "UPDATE card_charges SET memo=? WHERE id=? AND card_id=?",
-        _ => {
-            return error(
-                "일괄 변경 대상이 올바르지 않습니다.",
-                StatusCode::BAD_REQUEST,
-            )
-        }
+        _ => return error("일괄 변경 대상이 올바르지 않아.", StatusCode::BAD_REQUEST),
     };
     let mut db = match lock_db(&state) {
         Ok(db) => db,
@@ -328,8 +399,8 @@ pub(super) async fn assign_text(
         };
         match updated {
             Ok(1) => {}
-            Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
-            Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
+            Ok(0) => return error("선택한 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
+            Ok(_) => return error("거래를 한 건씩만 변경할 수 없어.", StatusCode::CONFLICT),
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
     }
@@ -349,7 +420,7 @@ pub(super) async fn assign_category(
     };
     let code = input.category_code.trim();
     if code.is_empty() {
-        return error("계정과목을 선택해 주세요.", StatusCode::BAD_REQUEST);
+        return error("계정과목을 선택해야 해.", StatusCode::BAD_REQUEST);
     }
     let (sql, owner_id) = match (input.kind.as_str(), input.owner_id) {
         ("ledger", None) => ("UPDATE ledger SET category_code=? WHERE id=?", None),
@@ -361,12 +432,7 @@ pub(super) async fn assign_category(
             "UPDATE card_charges SET category_code=? WHERE id=? AND card_id=?",
             Some(id),
         ),
-        _ => {
-            return error(
-                "일괄 변경 대상이 올바르지 않습니다.",
-                StatusCode::BAD_REQUEST,
-            )
-        }
+        _ => return error("일괄 변경 대상이 올바르지 않아.", StatusCode::BAD_REQUEST),
     };
     let mut db = match lock_db(&state) {
         Ok(db) => db,
@@ -380,10 +446,7 @@ pub(super) async fn assign_category(
         )
         .unwrap_or(0);
     if exists == 0 {
-        return error(
-            "선택한 계정과목을 찾을 수 없습니다.",
-            StatusCode::BAD_REQUEST,
-        );
+        return error("선택한 계정과목을 찾을 수 없어.", StatusCode::BAD_REQUEST);
     }
     let tx = match db.transaction() {
         Ok(tx) => tx,
@@ -405,7 +468,7 @@ pub(super) async fn assign_category(
             let (old_code, income, expense) = match existing {
                 Ok(row) => row,
                 Err(rusqlite::Error::QueryReturnedNoRows) => {
-                    return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND)
+                    return error("선택한 거래를 찾을 수 없어.", StatusCode::NOT_FOUND)
                 }
                 Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
             };
@@ -444,8 +507,8 @@ pub(super) async fn assign_category(
         };
         match updated {
             Ok(1) => {}
-            Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
-            Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
+            Ok(0) => return error("선택한 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
+            Ok(_) => return error("거래를 한 건씩만 변경할 수 없어.", StatusCode::CONFLICT),
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
     }

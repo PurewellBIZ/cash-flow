@@ -33,7 +33,7 @@ pub(crate) fn version(repo: &Path) -> Result<String, String> {
     let tags = git(repo, &["tag", "--list"])?;
     let tags: Vec<_> = tags.lines().filter(|tag| is_version_tag(tag)).collect();
     if tags.is_empty() {
-        return Err("vX.Y.Z 형식의 Git 버전 태그가 없습니다.".into());
+        return Err("vX.Y.Z 형식의 Git 버전 태그가 없어.".into());
     }
     let mut args = vec!["describe", "--tags", "--abbrev=0"];
     for tag in tags {
@@ -42,7 +42,7 @@ pub(crate) fn version(repo: &Path) -> Result<String, String> {
     let tag = git(repo, &args)?;
     tag.strip_prefix('v')
         .map(str::to_owned)
-        .ok_or_else(|| format!("Git 버전 태그가 올바르지 않습니다: {tag}"))
+        .ok_or_else(|| format!("Git 버전 태그가 올바르지 않아: {tag}"))
 }
 
 #[cfg(not(test))]

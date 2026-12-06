@@ -4,7 +4,7 @@
             <label class="backup-retention" for="backup-retention-days">
                 백업 보관 일수
                 <input id="backup-retention-days" type="number" min="1" max="4294967295" step="1" aria-describedby="backup-retention-note">
-                <small id="backup-retention-note">오늘을 포함한 일수만큼 일반·수동·가져오기 전 백업을 보관합니다. 기간이 지난 백업은 다음 백업 시 삭제됩니다.</small>
+                <small id="backup-retention-note">오늘을 포함한 일수만큼 일반·수동·가져오기 전 백업을 보관해. 기간이 지난 백업은 다음 백업 시 삭제돼.</small>
             </label>
             <button type="button" id="open-data-path">데이터 저장 경로 열기</button>
             <button type="button" id="open-backup-path">백업 경로 열기</button>
@@ -14,7 +14,7 @@
                 <thead><tr><th>마지막 수정</th><th>이름</th><th>용량</th><th>버전</th><th>호환여부</th><th class="action-column"></th></tr></thead>
                 <tbody></tbody>
             </table>
-            <p class="backup-empty" hidden>백업 폴더에 파일이 없습니다.</p>
+            <p class="backup-empty" hidden>백업 폴더에 파일이 없어.</p>
         </div>
     </div>
     <div class="summary-dock backup-summary-dock">
@@ -30,8 +30,8 @@
 <template id="restore-dialog">
     <div>
         <h2 class="restore-heading" id="restore-heading">백업 복원</h2>
-        <p>현재 가계부와 설정, 비밀번호가 선택한 백업으로 교체되며 앱이 재시작됩니다.</p>
-        <p>현재 데이터는 복원 시각별 백업 폴더에 보관됩니다. 복원 후에는 백업에 저장된 비밀번호를 사용해야 합니다.</p>
+        <p>현재 가계부와 설정, 비밀번호가 선택한 백업으로 교체되며 앱이 재시작돼.</p>
+        <p>현재 데이터는 복원 시각별 백업 폴더에 보관돼. 복원 후에는 백업에 저장된 비밀번호를 사용해야 해.</p>
         <p>선택한 파일: <strong class="restore-name"></strong></p>
         <p>대상 데이터베이스: <strong class="restore-target"></strong></p>
         <p class="restore-error red" role="alert" hidden></p>

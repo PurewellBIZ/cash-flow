@@ -9,7 +9,7 @@ export function calculatorMode(value) {
 }
 export function platform() {
     const value = document.documentElement.dataset.platform;
-    if (!['windows', 'macos', 'linux'].includes(value)) throw Error('플랫폼을 확인할 수 없습니다.');
+    if (!['windows', 'macos', 'linux'].includes(value)) throw Error('플랫폼을 확인할 수 없어.');
     return value;
 }
 export function primaryModifier(event) {
@@ -19,18 +19,18 @@ export function primaryModifier(event) {
 }
 export function monthShortcutTitle(offset) {
     const key = { '-12': '[', '-1': ',', '1': '.', '12': ']' }[offset];
-    if (!key) throw Error('날짜 단축키가 올바르지 않습니다.');
+    if (!key) throw Error('날짜 단축키가 올바르지 않아.');
     return `${platform() === 'macos' ? '⌘' : 'Ctrl'}+${key}`;
 }
 export function setFontFamily(value = 'Malgun Gothic') {
     if (!['Malgun Gothic', 'Gulim', 'Dotum', 'Batang', 'Gungsuh', 'system-ui'].includes(value)) {
-        throw Error('글꼴 설정이 올바르지 않습니다.');
+        throw Error('글꼴 설정이 올바르지 않아.');
     }
     const selected = platform() !== 'windows' || value === 'system-ui' ? 'system-ui' : `"${value}"`;
     document.body.style.fontFamily = `${selected}, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", sans-serif`;
 }
 export function setFontSize(value = '14') {
-    if (!['12', '14', '16', '18'].includes(value)) throw Error('글꼴 크기 설정이 올바르지 않습니다.');
+    if (!['12', '14', '16', '18'].includes(value)) throw Error('글꼴 크기 설정이 올바르지 않아.');
     document.documentElement.style.setProperty('--font-scale', String(Number(value) / 14));
 }
 export const money = (value) => {
@@ -83,9 +83,9 @@ export async function api(url, options) {
     try {
         data = text ? JSON.parse(text) : {};
     } catch {
-        throw Error(text.trim() ? `서버 응답이 올바르지 않습니다: ${text.trim()}` : '서버 응답이 올바르지 않습니다.');
+        throw Error(text.trim() ? `서버 응답이 올바르지 않아: ${text.trim()}` : '서버 응답이 올바르지 않아.');
     }
-    if (!response.ok) throw Error(data.error || '요청에 실패했습니다.');
+    if (!response.ok) throw Error(data.error || '요청에 실패했어.');
     return data;
 }
 const templates = new Map();
@@ -113,7 +113,7 @@ export async function loadTemplates(page) {
     if (!templates.has(page)) {
         const path = page.startsWith('components/') ? page : `pages/${page}`;
         const request = fetch(`/assets/${path}.html`).then(async (response) => {
-            if (!response.ok) throw Error(`화면을 불러오지 못했습니다: ${page} (${response.status})`);
+            if (!response.ok) throw Error(`화면을 불러오지 못했어: ${page} (${response.status})`);
             return new DOMParser().parseFromString(await response.text(), 'text/html');
         }).catch((error) => {
             templates.delete(page);
@@ -127,7 +127,7 @@ export async function loadTemplates(page) {
 export function cloneTemplate(document, id = 'page') {
     const template = document.getElementById(id);
     if (!(template instanceof HTMLTemplateElement)) {
-        throw Error(`화면 템플릿을 찾을 수 없습니다: ${id}`);
+        throw Error(`화면 템플릿을 찾을 수 없어: ${id}`);
     }
     return template.content.cloneNode(true);
 }

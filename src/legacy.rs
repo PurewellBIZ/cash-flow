@@ -16,7 +16,7 @@ fn legacy_value(
 ) -> Result<String, Box<dyn std::error::Error>> {
     row.get(field)
         .cloned()
-        .ok_or_else(|| format!("{table}: 필수 컬럼이 없습니다: {field}").into())
+        .ok_or_else(|| format!("{table}: 필수 컬럼이 없어: {field}").into())
 }
 
 fn legacy_date(
@@ -56,7 +56,7 @@ fn legacy_datetime(
         return Ok(None);
     }
     let (date, time) = value.split_once(' ').unwrap_or((value, "00:00:00"));
-    let date = legacy_date(date, table, field)?.ok_or("날짜가 비어 있습니다.")?;
+    let date = legacy_date(date, table, field)?.ok_or("날짜가 비어 있어.")?;
     Ok(Some(format!(
         "{date} {}",
         time.get(..8).unwrap_or("00:00:00")
@@ -165,19 +165,19 @@ fn mdb_rows(
 ) -> Result<Vec<LegacyRow>, Box<dyn std::error::Error>> {
     let path = folder.join(database);
     if !path.is_file() {
-        return Err(format!("필수 MDB 파일이 없습니다: {}", path.display()).into());
+        return Err(format!("필수 MDB 파일이 없어: {}", path.display()).into());
     }
     let mut reader = PageReader::open(&path)?;
     let catalog = read_catalog(&mut reader)?;
     let entry = catalog
         .iter()
         .find(|entry| entry.name == table)
-        .ok_or_else(|| format!("{database}에 테이블이 없습니다: {table}"))?;
+        .ok_or_else(|| format!("{database}에 테이블이 없어: {table}"))?;
     let definition = read_table_def(&mut reader, &entry.name, entry.table_page)?;
     let result = read_table_rows(&mut reader, &definition)?;
     if result.skipped_rows != 0 {
         return Err(format!(
-            "{database}의 {table} 테이블에서 {}개 행을 읽지 못했습니다.",
+            "{database}의 {table} 테이블에서 {}개 행을 읽지 못했어.",
             result.skipped_rows
         )
         .into());
@@ -204,7 +204,7 @@ fn remap_legacy_ids(
     for row in rows.iter_mut() {
         let original = row
             .first()
-            .ok_or("기본 키가 없는 행입니다.")?
+            .ok_or("기본 키가 없는 행이야.")?
             .parse::<i64>()
             .map_err(|_| format!("{table}: 잘못된 기본 키"))?;
         if used.contains_key(&original) {
@@ -268,9 +268,9 @@ fn legacy_card_account(value: &str, account_ids: &HashSet<i64>) -> Result<Option
     }
     let id = value
         .parse::<i64>()
-        .map_err(|_| "연결 통장 일련번호가 올바르지 않습니다.".to_string())?;
+        .map_err(|_| "연결 통장 일련번호가 올바르지 않아.".to_string())?;
     if !account_ids.contains(&id) {
-        return Err("연결 통장의 일련번호를 찾을 수 없습니다.".to_string());
+        return Err("연결 통장의 일련번호를 찾을 수 없어.".to_string());
     }
     Ok(Some(id))
 }
@@ -308,7 +308,7 @@ pub(crate) fn import_legacy(
             Ok(vec![
                 legacy_value(&r, "내역", "번호")?,
                 legacy_date(&legacy_value(&r, "내역", "날짜")?, "내역", "날짜")?
-                    .ok_or("내역 날짜가 비어 있습니다.")?,
+                    .ok_or("내역 날짜가 비어 있어.")?,
                 legacy_value(&r, "내역", "품목")?,
                 legacy_amount(&legacy_value(&r, "내역", "수입")?, "내역", "수입")?.to_string(),
                 legacy_amount(&legacy_value(&r, "내역", "지출")?, "내역", "지출")?.to_string(),
@@ -365,7 +365,7 @@ pub(crate) fn import_legacy(
                     "통장거래",
                     "거래일자",
                 )?
-                .ok_or("통장거래 날짜가 비어 있습니다.")?,
+                .ok_or("통장거래 날짜가 비어 있어.")?,
                 legacy_value(&r, "통장거래", "적요")?,
                 legacy_amount(
                     &legacy_value(&r, "통장거래", "입금액")?,
@@ -524,7 +524,7 @@ pub(crate) fn import_legacy(
     }
 
     progress(10, "데이터 교체 준비 중");
-    let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
+    let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했어.")?;
     let tx = db.transaction()?;
     reset_card_tables_for_import(&tx)?;
     normalize_templates(&tx)?;

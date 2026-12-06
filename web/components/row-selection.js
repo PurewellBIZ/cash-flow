@@ -65,7 +65,7 @@ function openTextEditor(field, trigger, modalTemplates, itemTemplates, items) {
         form.onsubmit = (event) => {
             event.preventDefault();
             if (field === 'title' && !input.value.trim()) {
-                input.setCustomValidity('품목을 입력해 주세요.');
+                input.setCustomValidity('품목을 입력해야 해.');
                 input.reportValidity();
                 return;
             }
@@ -160,11 +160,11 @@ export function attachRowSelection(body, {
                 message.setAttribute('role', 'status');
                 copy.onclick = async () => {
                     try {
-                        if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없습니다.');
+                        if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없어.');
                         await navigator.clipboard.writeText(input.value);
-                        message.textContent = '복사했습니다.';
+                        message.textContent = '복사했어.';
                     } catch (error) {
-                        message.textContent = `복사하지 못했습니다: ${error.message}`;
+                        message.textContent = `복사하지 못했어: ${error.message}`;
                     }
                 };
                 result.append(input, copy);
@@ -227,8 +227,8 @@ export function attachRowSelection(body, {
         );
         if (!code) return;
         const category = categories.find((item) => item.code === code);
-        if (!category) throw Error('선택한 계정과목을 찾을 수 없습니다.');
-        if (!confirm(`${ids.length}개를 [${category.code} ${category.name}]으로 한 번에 업데이트 하겠습니까?`)) return;
+        if (!category) throw Error('선택한 계정과목을 찾을 수 없어.');
+        if (!confirm(`${ids.length}개를 [${category.code} ${category.name}]으로 한 번에 업데이트 할까?`)) return;
         await api('/api/categories/assign', {
             method: 'PUT',
             body: JSON.stringify({
@@ -258,8 +258,8 @@ export function attachRowSelection(body, {
                 if (value === null) return;
                 const label = field === 'memo' ? '메모를' : '품목을';
                 const warning = field === 'memo' && kind === 'ledger'
-                    ? '\n기존 메모 전체가 바뀌며 기존 #태그가 삭제될 수 있습니다.' : '';
-                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 하겠습니까?${warning}`)) return;
+                    ? '\n기존 메모 전체가 바뀌며 기존 #태그가 삭제될 수 있어.' : '';
+                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 할까?${warning}`)) return;
                 await api('/api/transactions/assign-text', {
                     method: 'PUT',
                     body: JSON.stringify({

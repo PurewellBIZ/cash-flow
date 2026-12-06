@@ -7,7 +7,7 @@ export function calculate([a, b], [c, d], operator) {
     if (operator === '+') return [a * d + c * b, b * d];
     if (operator === '-') return [a * d - c * b, b * d];
     if (operator === '*') return [a * c, b * d];
-    if (c === 0n) throw Error('0으로 나눌 수 없습니다.');
+    if (c === 0n) throw Error('0으로 나눌 수 없어.');
     return [a * d, b * c];
 }
 
@@ -38,11 +38,11 @@ export function parsePastedNumber(text) {
     number = number.replace(/^([+-])\s+/, '$1');
     if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/.test(number)
         || (parenthesized && /^[+-]/.test(number))) {
-        throw Error('붙여넣을 숫자를 확인해 주세요.');
+        throw Error('붙여넣을 숫자를 확인해야 해.');
     }
     number = number.replace(/,/g, '').replace(/^\+/, '');
     if (parenthesized) number = '-' + number;
     number = number.replace(/^(-?)\./, '$10.').replace(/^(-?)0+(?=\d)/, '$1');
-    if (number.length > 30) throw Error('숫자는 30자리까지 입력할 수 있습니다.');
+    if (number.length > 30) throw Error('숫자는 30자리까지 입력할 수 있어.');
     return number;
 }

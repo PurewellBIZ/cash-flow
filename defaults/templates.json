@@ -36,5 +36,85 @@
         "NH농협카드",
         "IBK기업카드",
         "씨티카드"
+    ],
+    "categories": [
+        {
+            "code": "0",
+            "group": "수입",
+            "subcategories": [
+                {
+                    "code": "0",
+                    "name": "급여"
+                },
+                {
+                    "code": "1",
+                    "name": "상여금"
+                },
+                {
+                    "code": "2",
+                    "name": "복권"
+                },
+                {
+                    "code": "3",
+                    "name": "기타"
+                }
+            ]
+        },
+        {
+            "code": "1",
+            "group": "공과금",
+            "subcategories": [
+                {
+                    "code": "0",
+                    "name": "관리비"
+                },
+                {
+                    "code": "1",
+                    "name": "임대료"
+                }
+            ]
+        },
+        {
+            "code": "2",
+            "group": "식비",
+            "subcategories": [
+                {
+                    "code": "0",
+                    "name": "외식"
+                },
+                {
+                    "code": "1",
+                    "name": "장보기"
+                }
+            ]
+        },
+        {
+            "code": "3",
+            "group": "교통",
+            "subcategories": [
+                {
+                    "code": "0",
+                    "name": "대중교통"
+                },
+                {
+                    "code": "1",
+                    "name": "주유"
+                }
+            ]
+        },
+        {
+            "code": "4",
+            "group": "의료비",
+            "subcategories": [
+                {
+                    "code": "0",
+                    "name": "병원"
+                },
+                {
+                    "code": "1",
+                    "name": "약국"
+                }
+            ]
+        }
     ]
 }

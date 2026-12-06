@@ -63,7 +63,7 @@ fn validate_payment_categories(preview: &PaymentPreview) -> Result<(), Response>
             || row.category.is_none()
     }) {
         return Err(error(
-            "계정과목이 없는 카드 내역이 있습니다. 계정과목을 지정한 후 결제해 주세요.",
+            "계정과목이 없는 카드 내역이 있어. 계정과목을 지정한 후 결제해야 해.",
             StatusCode::BAD_REQUEST,
         ));
     }
@@ -95,7 +95,7 @@ fn validate_selected_ids(ids: &[String]) -> Result<Vec<i64>, Response> {
         parsed.filter(|parsed| !parsed.is_empty() && parsed.iter().all(|id| unique.insert(*id)))
     else {
         return Err(error(
-            "선택한 거래 번호가 올바르지 않습니다.",
+            "선택한 거래 번호가 올바르지 않아.",
             StatusCode::BAD_REQUEST,
         ));
     };
@@ -182,14 +182,14 @@ pub(super) async fn preview_selected_payment(
     };
     match payment_preview_for(&db, id, "", Some(&ids)) {
         Ok(Some(preview)) if preview.rows.len() != ids.len() => error(
-            "선택한 거래가 변경됐거나 미결제가 아닙니다. 목록을 새로고침해 주세요.",
+            "선택한 거래가 변경됐거나 미결제가 아니야. 목록을 새로고침해야 해.",
             StatusCode::CONFLICT,
         ),
         Ok(Some(preview)) => match validate_payment_categories(&preview) {
             Ok(()) => Json(preview).into_response(),
             Err(response) => response,
         },
-        Ok(None) => error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(None) => error("카드를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -203,7 +203,7 @@ pub(super) async fn preview_payment(
         .get("month")
         .filter(|month| valid_date(&format!("{month}-01")))
     else {
-        return error("month=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("month=YYYY-MM이 필요해.", StatusCode::BAD_REQUEST);
     };
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -214,7 +214,7 @@ pub(super) async fn preview_payment(
             Ok(()) => Json(preview).into_response(),
             Err(response) => response,
         },
-        Ok(None) => error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(None) => error("카드를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -225,7 +225,7 @@ pub(super) async fn pay(
     Json(input): Json<PaymentInput>,
 ) -> Response {
     if !valid_date(&format!("{}-01", input.month)) {
-        return error("month=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("month=YYYY-MM이 필요해.", StatusCode::BAD_REQUEST);
     }
     let selected_ids = match input
         .selected_ids
@@ -246,7 +246,7 @@ pub(super) async fn pay(
     };
     let preview = match payment_preview_for(&tx, id, &input.month, selected_ids.as_deref()) {
         Ok(Some(preview)) => preview,
-        Ok(None) => return error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(None) => return error("카드를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     if selected_ids
@@ -255,19 +255,19 @@ pub(super) async fn pay(
         || preview != input.preview
     {
         return error(
-            "결제 내역이나 카드 설정이 변경됐습니다. 새로고침 후 다시 확인해 주세요.",
+            "결제 내역이나 카드 설정이 변경됐어. 새로고침 후 다시 확인해야 해.",
             StatusCode::CONFLICT,
         );
     }
     if preview.rows.is_empty() {
-        return error("결제할 미결제 내역이 없습니다.", StatusCode::BAD_REQUEST);
+        return error("결제할 미결제 내역이 없어.", StatusCode::BAD_REQUEST);
     }
     if let Err(response) = validate_payment_categories(&preview) {
         return response;
     }
     if input.add_to_account && !preview.account_exists {
         return error(
-            "연결 통장이 없습니다. 카드 관리에서 연결 통장을 설정해 주세요.",
+            "연결 통장이 없어. 카드 관리에서 연결 통장을 설정해야 해.",
             StatusCode::BAD_REQUEST,
         );
     }
@@ -280,13 +280,13 @@ pub(super) async fn pay(
         });
         let Some(total) = total.filter(|total| *total >= 0) else {
             return error(
-                "결제 금액이 음수이거나 너무 큽니다. 해당 거래를 확인해 주세요.",
+                "결제 금액이 음수이거나 너무 커. 해당 거래를 확인해야 해.",
                 StatusCode::BAD_REQUEST,
             );
         };
         if !valid_date(&row.pay_date) {
             return error(
-                "결제일이 올바르지 않은 거래가 있습니다.",
+                "결제일이 올바르지 않은 거래가 있어.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -297,7 +297,7 @@ pub(super) async fn pay(
                 .is_some_and(|code| code.starts_with('0'))
         {
             return error(
-                "수입 계정코드가 지정된 카드 거래가 있습니다. 계정코드를 확인해 주세요.",
+                "수입 계정코드가 지정된 카드 거래가 있어. 계정코드를 확인해야 해.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -308,7 +308,7 @@ pub(super) async fn pay(
                 .is_none_or(|title| title.trim().is_empty())
         {
             return error(
-                "품목이 없는 카드 거래가 있습니다. 해당 거래를 확인해 주세요.",
+                "품목이 없는 카드 거래가 있어. 해당 거래를 확인해야 해.",
                 StatusCode::BAD_REQUEST,
             );
         }
@@ -337,7 +337,7 @@ pub(super) async fn pay(
             params![row.id, id],
         ) {
             Ok(1) => {}
-            Ok(_) => return error("결제 상태를 변경하지 못했습니다.", StatusCode::CONFLICT),
+            Ok(_) => return error("결제 상태를 변경하지 못했어.", StatusCode::CONFLICT),
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
     }
@@ -379,22 +379,22 @@ fn valid_date(value: &str) -> bool {
 
 fn amount(value: &str, label: &str) -> Result<i64, String> {
     if !value.chars().all(|character| character.is_ascii_digit()) || value.is_empty() {
-        return Err(format!("{label}은 0 이상의 정수로 입력해 주세요."));
+        return Err(format!("{label}은 0 이상의 정수로 입력해야 해."));
     }
     value
         .parse::<i64>()
-        .map_err(|_| format!("{label}은 0 이상의 정수로 입력해 주세요."))
+        .map_err(|_| format!("{label}은 0 이상의 정수로 입력해야 해."))
 }
 
 fn validate(input: &CardChargeInput, creating: bool) -> Result<(i64, i64, u32), String> {
     if input.save_to_ledger && !creating {
-        return Err("가계부 저장은 새 카드 거래에서만 가능합니다.".to_string());
+        return Err("가계부 저장은 새 카드 거래에서만 가능해.".to_string());
     }
     if !valid_date(&input.used_date) || !valid_date(&input.pay_date) {
-        return Err("올바른 거래일자와 결제일을 입력해 주세요.".to_string());
+        return Err("올바른 거래일자와 결제일을 입력해야 해.".to_string());
     }
     if input.title.trim().is_empty() || input.title.chars().count() > 100 {
-        return Err("품목은 1~100자로 입력해 주세요.".to_string());
+        return Err("품목은 1~100자로 입력해야 해.".to_string());
     }
     if let Some(code) = &input.category_code {
         if !code.is_empty()
@@ -403,17 +403,17 @@ fn validate(input: &CardChargeInput, creating: bool) -> Result<(i64, i64, u32), 
                     .chars()
                     .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit()))
         {
-            return Err("계정코드를 확인해 주세요.".to_string());
+            return Err("계정코드를 확인해야 해.".to_string());
         }
         if input.save_to_ledger && code.starts_with('0') {
-            return Err("가계부에 저장할 지출 계정코드를 선택해 주세요.".to_string());
+            return Err("가계부에 저장할 지출 계정코드를 선택해야 해.".to_string());
         }
     }
     let principal = amount(&input.amount, "사용금액")?;
     let fee = amount(&input.fee, "수수료")?;
     principal
         .checked_add(fee)
-        .ok_or_else(|| "사용금액과 수수료의 합계가 너무 큽니다.".to_string())?;
+        .ok_or_else(|| "사용금액과 수수료의 합계가 너무 커.".to_string())?;
     let installments = if creating {
         let value = if input.installments.is_empty() {
             "0"
@@ -422,9 +422,9 @@ fn validate(input: &CardChargeInput, creating: bool) -> Result<(i64, i64, u32), 
         };
         let count = value
             .parse::<u32>()
-            .map_err(|_| "할부개월을 확인해 주세요.".to_string())?;
+            .map_err(|_| "할부개월을 확인해야 해.".to_string())?;
         if count == 1 || count > 120 {
-            return Err("할부개월은 일시불(0) 또는 2~120개월로 입력해 주세요.".to_string());
+            return Err("할부개월은 일시불(0) 또는 2~120개월로 입력해야 해.".to_string());
         }
         count
     } else {
@@ -441,12 +441,12 @@ fn schedule(
 ) -> Result<Vec<(String, i64, i64, bool, i64)>, String> {
     let count = installments.max(1);
     let start = NaiveDate::parse_from_str(&input.pay_date, "%Y-%m-%d")
-        .map_err(|_| "결제일을 확인해 주세요.".to_string())?;
+        .map_err(|_| "결제일을 확인해야 해.".to_string())?;
     let mut rows = Vec::new();
     for index in 0..count {
         let date = start
             .checked_add_months(Months::new(index))
-            .ok_or_else(|| "할부 결제일이 지원 범위를 벗어납니다.".to_string())?;
+            .ok_or_else(|| "할부 결제일이 지원 범위를 벗어나.".to_string())?;
         let day = start.day().min(
             date.with_day(1)
                 .and_then(|first| first.checked_add_months(Months::new(1)))
@@ -456,7 +456,7 @@ fn schedule(
         );
         let date = date
             .with_day(day)
-            .ok_or_else(|| "결제일을 확인해 주세요.".to_string())?;
+            .ok_or_else(|| "결제일을 확인해야 해.".to_string())?;
         let count_i64 = i64::from(count);
         let part_amount =
             principal / count_i64 + if index == 0 { principal % count_i64 } else { 0 };
@@ -482,7 +482,7 @@ async fn card_exists(state: &AppState, id: i64) -> Result<(), Response> {
         )
         .unwrap_or(0);
     if exists == 0 {
-        return Err(error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND));
+        return Err(error("카드를 찾을 수 없어.", StatusCode::NOT_FOUND));
     }
     Ok(())
 }
@@ -528,30 +528,30 @@ pub(super) async fn charges(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if id <= 0 {
-        return error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND);
+        return error("카드를 찾을 수 없어.", StatusCode::NOT_FOUND);
     }
     if let Err(response) = card_exists(&state, id).await {
         return response;
     }
     let from = query.get("from");
     if from.is_some_and(|value| !valid_date(value)) {
-        return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("from=YYYY-MM-DD가 필요해.", StatusCode::BAD_REQUEST);
     }
     let paid = match query.get("paid").map(String::as_str) {
         None => None,
         Some("0") => Some(0),
         Some("1") => Some(1),
-        Some(_) => return error("paid는 0 또는 1이어야 합니다.", StatusCode::BAD_REQUEST),
+        Some(_) => return error("paid는 0 또는 1이어야 해.", StatusCode::BAD_REQUEST),
     };
     let pay_through = query.get("pay_through");
     if pay_through.is_some_and(|value| !valid_date(&format!("{value}-01"))) {
-        return error("pay_through=YYYY-MM이 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("pay_through=YYYY-MM이 필요해.", StatusCode::BAD_REQUEST);
     }
     let page = match query.get("page") {
         None => None,
         Some(value) => match value.parse::<i64>() {
             Ok(page) if (1..=9999999).contains(&page) => Some(page),
-            _ => return error("페이지 번호가 올바르지 않습니다.", StatusCode::BAD_REQUEST),
+            _ => return error("페이지 번호가 올바르지 않아.", StatusCode::BAD_REQUEST),
         },
     };
     let limit = if page.is_some() { PAGE_SIZE + 1 } else { -1 };
@@ -655,10 +655,7 @@ pub(super) async fn create(
             )
             .unwrap_or(0);
         if exists == 0 {
-            return error(
-                "선택한 계정코드를 찾을 수 없습니다.",
-                StatusCode::BAD_REQUEST,
-            );
+            return error("선택한 계정코드를 찾을 수 없어.", StatusCode::BAD_REQUEST);
         }
     }
     let transaction = match db.transaction() {
@@ -720,7 +717,7 @@ pub(super) async fn update(
         .filter(|value| *value > 0);
     let Some(entry) = entry else {
         return error(
-            "카드 또는 거래 번호가 올바르지 않습니다.",
+            "카드 또는 거래 번호가 올바르지 않아.",
             StatusCode::BAD_REQUEST,
         );
     };
@@ -748,17 +745,14 @@ pub(super) async fn update(
             )
             .unwrap_or(0);
         if exists == 0 {
-            return error(
-                "선택한 계정코드를 찾을 수 없습니다.",
-                StatusCode::BAD_REQUEST,
-            );
+            return error("선택한 계정코드를 찾을 수 없어.", StatusCode::BAD_REQUEST);
         }
     }
     match db.execute(
         "UPDATE card_charges SET used_date=?,title=?,amount=?,fee=?,paid=?,pay_date=?,memo=?,category_code=? WHERE id=? AND card_id=?",
         params![input.used_date, input.title.trim(), amount, fee, input.paid as i64, input.pay_date, input.memo.as_deref(), input.category_code.as_deref().filter(|code| !code.is_empty()), entry, id],
     ) {
-        Ok(0) => error("카드 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(0) => error("카드 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }
@@ -775,7 +769,7 @@ pub(super) async fn delete(
         .filter(|value| *value > 0);
     let Some(entry) = entry else {
         return error(
-            "카드 또는 거래 번호가 올바르지 않습니다.",
+            "카드 또는 거래 번호가 올바르지 않아.",
             StatusCode::BAD_REQUEST,
         );
     };
@@ -787,7 +781,7 @@ pub(super) async fn delete(
         "DELETE FROM card_charges WHERE id=? AND card_id=?",
         params![entry, id],
     ) {
-        Ok(0) => error("카드 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(0) => error("카드 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }
@@ -1035,7 +1029,7 @@ mod tests {
             let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(
                 body["error"],
-                "계정과목이 없는 카드 내역이 있습니다. 계정과목을 지정한 후 결제해 주세요."
+                "계정과목이 없는 카드 내역이 있어. 계정과목을 지정한 후 결제해야 해."
             );
             for (ledger, account) in [(true, true), (true, false), (false, true), (false, false)] {
                 let input = payment_input(&state, ledger, account);

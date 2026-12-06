@@ -104,7 +104,7 @@ test('CSV export uses the last successful search and handles cancel and errors',
     await new Promise(setImmediate);
     listeners.get('cashflow-csv-done')({ detail: 'failed' });
     await failed;
-    assert.equal(nodes.get('#search-error').textContent, 'CSV 저장에 실패했습니다.');
+    assert.equal(nodes.get('#search-error').textContent, 'CSV 저장에 실패했어.');
     fail = true;
     await button.onclick();
     assert.equal(nodes.get('#search-error').textContent, '생성 실패');

@@ -58,21 +58,18 @@ fn template_write_error(err: rusqlite::Error, label: &str) -> Response {
         .is_some_and(|code| code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
     {
         return error(
-            format!("이미 등록된 {label} 템플릿입니다."),
+            format!("이미 등록된 {label} 템플릿이야."),
             StatusCode::CONFLICT,
         );
     }
     eprintln!("{label} 템플릿 저장 실패: {err}");
-    error(
-        "템플릿 저장에 실패했습니다.",
-        StatusCode::INTERNAL_SERVER_ERROR,
-    )
+    error("템플릿 저장에 실패했어.", StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn lock_db(state: &AppState) -> Result<std::sync::MutexGuard<'_, Connection>, Response> {
     state.db.lock().map_err(|_| {
         error(
-            "데이터베이스 잠금에 실패했습니다.",
+            "데이터베이스 잠금에 실패했어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         )
     })
@@ -87,7 +84,7 @@ fn ensure_prewrite_backup(state: &AppState, paths: &StoragePaths) -> Result<(), 
                 paths.backup.display()
             );
             return Err(error(
-                format!("업무 데이터 변경 전 백업에 실패했습니다: {err}"),
+                format!("업무 데이터 변경 전 백업에 실패했어: {err}"),
                 StatusCode::INTERNAL_SERVER_ERROR,
             ));
         }
@@ -120,7 +117,7 @@ async fn backup_before_business_write(
 
         #[cfg(not(test))]
         return error(
-            "저장 경로를 확인할 수 없어 업무 데이터를 변경할 수 없습니다.",
+            "저장 경로를 확인할 수 없어 업무 데이터를 변경할 수 없어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     };
@@ -141,7 +138,7 @@ pub(crate) fn unlocked_on_start(db: &Connection) -> rusqlite::Result<Arc<AtomicB
 
 async fn require_unlock(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if !state.unlocked.load(Ordering::Acquire) {
-        return error("비밀번호를 먼저 입력해 주세요.", StatusCode::UNAUTHORIZED);
+        return error("비밀번호를 먼저 입력해야 해.", StatusCode::UNAUTHORIZED);
     }
     next.run(request).await
 }
@@ -178,7 +175,8 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             "/api/categories/manage",
             get(categories::category_management)
                 .post(categories::create_category)
-                .put(categories::update_category),
+                .put(categories::update_category)
+                .delete(categories::delete_category),
         )
         .route("/api/categories/assign", put(categories::assign_category))
         .route(
@@ -690,7 +688,7 @@ mod tests {
                 let (status, response) =
                     request_with_status(address, "POST", "/api/unlock", password);
                 assert_eq!(status, 401);
-                assert_eq!(response["error"], "비밀번호가 일치하지 않습니다.");
+                assert_eq!(response["error"], "비밀번호가 일치하지 않아.");
             }
             assert_eq!(request(address, "GET", "/api/unlock", "")["locked"], true);
             assert_eq!(
@@ -1208,7 +1206,7 @@ mod tests {
             assert!(body["error"]
                 .as_str()
                 .unwrap()
-                .contains("검색 결과 합계를 계산할 수 없습니다"));
+                .contains("검색 결과 합계를 계산할 수 없어"));
         })
         .await
         .unwrap();
@@ -1339,6 +1337,102 @@ mod tests {
                 .get::<_, i64>(0))
                 .unwrap(),
             40
+        );
+    }
+
+    #[tokio::test]
+    async fn category_deletion_preserves_referenced_categories_and_nonempty_groups() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO category_groups(code,name) VALUES('0','수입'),('1','지출'),('2','빈 대분류');
+             INSERT INTO categories(code,name) VALUES('01','급여'),('11','식비'),('12','교통'),('13','기타');
+             INSERT INTO ledger(date,title,expense,category_code) VALUES('2026-01-01','식사',100,'11');
+             INSERT INTO category_budgets(category_code,amount) VALUES('11',0);
+             INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,target_type,title,amount,category_code)
+                 VALUES('monthly','2026-01','day',1,'ledger','정기 거래',100,'12');",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let groups = request(address, "GET", "/api/categories/manage", "");
+            let expense_group = groups["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["code"] == "1")
+                .unwrap();
+            assert_eq!(expense_group["categories"][0]["usage_count"], 2);
+            assert_eq!(expense_group["categories"][1]["usage_count"], 1);
+
+            for (body, expected_status) in [
+                (r#"{"kind":"category","code":"11"}"#, 409),
+                (r#"{"kind":"category","code":"12"}"#, 409),
+                (r#"{"kind":"group","code":"1"}"#, 409),
+                (r#"{"kind":"group","code":"0"}"#, 400),
+            ] {
+                let (status, _) =
+                    request_with_status(address, "DELETE", "/api/categories/manage", body);
+                assert_eq!(status, expected_status);
+            }
+            assert_eq!(
+                request(
+                    address,
+                    "DELETE",
+                    "/api/categories/manage",
+                    r#"{"kind":"category","code":"13"}"#,
+                )["ok"],
+                true
+            );
+            assert_eq!(
+                request(
+                    address,
+                    "DELETE",
+                    "/api/categories/manage",
+                    r#"{"kind":"group","code":"2"}"#,
+                )["ok"],
+                true
+            );
+        })
+        .await
+        .unwrap();
+        server.abort();
+        let db = db.lock().unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM categories WHERE code IN ('11','12')",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM categories WHERE code='13'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM category_groups WHERE code='2'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
         );
     }
 
@@ -2425,7 +2519,7 @@ mod tests {
             ] {
                 let first = request(address, "POST", endpoint, r#"{"title":"기존"}"#);
                 let second = request(address, "POST", endpoint, r#"{"title":"다른 항목"}"#);
-                let message = format!("이미 등록된 {label} 템플릿입니다.");
+                let message = format!("이미 등록된 {label} 템플릿이야.");
                 let (status, body) =
                     request_with_status(address, "POST", endpoint, r#"{"title":" 기존 "}"#);
                 assert_eq!(status, 409);
@@ -2462,7 +2556,7 @@ mod tests {
             let (status, body) =
                 request_with_status(address, "POST", "/api/items", r#"{"title":"새 항목"}"#);
             assert_eq!(status, 500);
-            assert_eq!(body["error"], "템플릿 저장에 실패했습니다.");
+            assert_eq!(body["error"], "템플릿 저장에 실패했어.");
         })
         .await
         .unwrap();

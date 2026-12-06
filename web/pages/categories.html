@@ -1,7 +1,7 @@
 <template id="page">
     <main class="category-management">
         <div class="tools">
-            <h1>계정코드 관리</h1>
+            <h1>계정과목 관리</h1>
             <span>코드를 바꾸면 기존 가계부와 카드 내역에도 반영돼.</span>
         </div>
         <p class="category-error" role="alert" hidden></p>
@@ -21,6 +21,7 @@
                         <small class="group-code-note" hidden>0은 수입 분류 코드로 고정</small>
                         <button class="group-submit">대분류 추가</button>
                         <button type="button" class="group-new" hidden>새 대분류</button>
+                        <button type="button" class="group-delete" hidden>대분류 삭제</button>
                     </form>
                 </section>
                 <div class="category-subcategory-detail"></div>
@@ -61,7 +62,10 @@
         <td><input class="cat-code" maxlength="2" required></td>
         <td><input class="cat-name" maxlength="50" required></td>
         <td class="usage n"></td>
-        <td class="category-action-cell"><button type="button" class="cat-save">저장</button></td>
+        <td class="category-action-cell">
+            <button type="button" class="cat-save">저장</button>
+            <button type="button" class="cat-delete">삭제</button>
+        </td>
     </tr>
 </template>
 <template id="empty">

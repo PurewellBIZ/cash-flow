@@ -92,7 +92,7 @@ struct WindowSettings {
 fn load_window_settings(db: &Db) -> Result<WindowSettings, Box<dyn std::error::Error>> {
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
     let (width, height, mode): (String, String, String) = db.query_row(
         "SELECT
             (SELECT setting_value FROM settings WHERE setting_key='window_width'),
@@ -103,16 +103,16 @@ fn load_window_settings(db: &Db) -> Result<WindowSettings, Box<dyn std::error::E
     )?;
     let width = width
         .parse::<u32>()
-        .map_err(|_| std::io::Error::other("저장된 창 너비 설정이 올바르지 않습니다."))?
+        .map_err(|_| std::io::Error::other("저장된 창 너비 설정이 올바르지 않아."))?
         .max(MIN_WINDOW_WIDTH);
     let height = height
         .parse::<u32>()
-        .map_err(|_| std::io::Error::other("저장된 창 높이 설정이 올바르지 않습니다."))?
+        .map_err(|_| std::io::Error::other("저장된 창 높이 설정이 올바르지 않아."))?
         .max(MIN_WINDOW_HEIGHT);
     let mode = match mode.as_str() {
         "normal" => WindowMode::Normal,
         "fullscreen" => WindowMode::Fullscreen,
-        _ => return Err(std::io::Error::other("저장된 창 모드 설정이 올바르지 않습니다.").into()),
+        _ => return Err(std::io::Error::other("저장된 창 모드 설정이 올바르지 않아.").into()),
     };
     Ok(WindowSettings {
         width,
@@ -131,7 +131,7 @@ fn save_window_size(
     let height = (size.height.round() as u32).max(MIN_WINDOW_HEIGHT);
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
     db.execute(
         "INSERT INTO settings(setting_key,setting_value) VALUES
             ('window_width',?),('window_height',?)
@@ -163,7 +163,7 @@ fn set_window_mode(
     };
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
     db.execute(
         "INSERT INTO settings(setting_key,setting_value) VALUES('window_mode',?)
          ON CONFLICT(setting_key) DO UPDATE SET
@@ -181,7 +181,7 @@ fn set_window_mode(
 fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     let db = db
         .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())?;
+        .map_err(|_| "데이터베이스 잠금에 실패했어.".to_owned())?;
     let value: Option<String> = db
         .query_row(
             "SELECT setting_value FROM settings WHERE setting_key='confirm_exit'",
@@ -193,7 +193,7 @@ fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     match value.as_deref() {
         None | Some("yes") => Ok(true),
         Some("no") => Ok(false),
-        Some(_) => Err("종료 확인 설정이 올바르지 않습니다.".to_owned()),
+        Some(_) => Err("종료 확인 설정이 올바르지 않아.".to_owned()),
     }
 }
 
@@ -240,7 +240,7 @@ pub(crate) fn run(
     let url = format!("http://{addr}/");
     let notices_url = format!("http://{addr}/api/third-party-notices");
     let data_directory = dirs::data_local_dir()
-        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
+        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없어.")?
         .join("CashFlowRust")
         .join("WebView2");
     let mut web_context = WebContext::new(Some(data_directory));
@@ -277,7 +277,7 @@ pub(crate) fn run(
                         Some(RESTORE_BACKUP)
                     }
                     Err(err) => {
-                        let text = menu_text(&format!("복원 요청이 올바르지 않습니다: {err}"));
+                        let text = menu_text(&format!("복원 요청이 올바르지 않아: {err}"));
                         let title = menu_text("복원 오류");
                         unsafe {
                             MessageBoxW(
@@ -315,18 +315,18 @@ pub(crate) fn run(
             if let Some(command) = command {
                 if let Err(err) = proxy.send_event(command) {
                     let (message, title) = if command == OPEN_CALCULATOR {
-                        ("계산기 실행 요청에 실패했습니다", "계산기 오류")
+                        ("계산기 실행 요청에 실패했어", "계산기 오류")
                     } else if command == SET_WINDOW_NORMAL || command == SET_WINDOW_FULLSCREEN {
-                        ("창 모드 변경 요청에 실패했습니다", "창 모드 오류")
+                        ("창 모드 변경 요청에 실패했어", "창 모드 오류")
                     } else if command == SAVE_SEARCH_CSV {
-                        ("CSV 저장 요청에 실패했습니다", "CSV 저장 오류")
+                        ("CSV 저장 요청에 실패했어", "CSV 저장 오류")
                     } else if command == RESTORE_BACKUP {
                         ipc_restore_requests.borrow_mut().pop_back();
-                        ("복원 요청에 실패했습니다", "복원 오류")
+                        ("복원 요청에 실패했어", "복원 오류")
                     } else if command == OPEN_THIRD_PARTY_NOTICES {
-                        ("오픈소스 알림 창 요청에 실패했습니다", "오픈소스 알림 오류")
+                        ("오픈소스 알림 창 요청에 실패했어", "오픈소스 알림 오류")
                     } else {
-                        ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
+                        ("폴더 열기 요청에 실패했어", "폴더 열기 오류")
                     };
                     let text = menu_text(&format!("{message}: {err}"));
                     let title = menu_text(title);
@@ -448,7 +448,7 @@ pub(crate) fn run(
                         match save_last_page(&db, &current_page.borrow()) {
                             Ok(()) => ControlFlow::Exit,
                             Err(err) => {
-                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했습니다: {err}"));
+                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했어: {err}"));
                                 let title = menu_text("설정 저장 오류");
                                 unsafe {
                                     MessageBoxW(
@@ -499,7 +499,7 @@ pub(crate) fn run(
                 };
                 if let Some(mode) = mode {
                     if let Err(err) = set_window_mode(&db, &window, mode) {
-                        let text = menu_text(&format!("창 모드를 저장하지 못했습니다: {err}"));
+                        let text = menu_text(&format!("창 모드를 저장하지 못했어: {err}"));
                         let title = menu_text("창 모드 오류");
                         unsafe {
                             MessageBoxW(
@@ -527,7 +527,7 @@ pub(crate) fn run(
                         match save_last_page(&db, &current_page.borrow()) {
                             Ok(()) => ControlFlow::Exit,
                             Err(err) => {
-                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했습니다: {err}"));
+                                let text = menu_text(&format!("최근 사용한 페이지를 저장하지 못했어: {err}"));
                                 let title = menu_text("설정 저장 오류");
                                 unsafe {
                                     MessageBoxW(
@@ -563,7 +563,7 @@ pub(crate) fn run(
                     }
                     *control_flow = ControlFlow::Wait;
                 } else if !unlocked.load(Ordering::Acquire) {
-                    let text = menu_text("비밀번호를 먼저 입력해 주세요.");
+                    let text = menu_text("비밀번호를 먼저 입력해야 해.");
                     let title = menu_text("잠금");
                     unsafe {
                         MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK);
@@ -579,7 +579,7 @@ pub(crate) fn run(
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {
                         Ok(notice) => notice_windows.push(notice),
                         Err(err) => {
-                            let text = menu_text(&format!("오픈소스 알림 창을 열지 못했습니다: {err}"));
+                            let text = menu_text(&format!("오픈소스 알림 창을 열지 못했어: {err}"));
                             let title = menu_text("오픈소스 알림 오류");
                             unsafe {
                                 MessageBoxW(
@@ -594,11 +594,11 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                 } else if command == RESTORE_BACKUP {
                     let result = restore_requests.borrow_mut().pop_front()
-                        .ok_or_else(|| "복원 요청을 찾을 수 없습니다.".to_owned())
+                        .ok_or_else(|| "복원 요청을 찾을 수 없어.".to_owned())
                         .and_then(|request| {
-                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())?;
+                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했어.".to_owned())?;
                             if connection.path() != Some(request.database.as_str()) {
-                                return Err("대상 데이터베이스 경로가 변경되었습니다. 다시 확인해 주세요.".into());
+                                return Err("대상 데이터베이스 경로가 변경됐어. 다시 확인해야 해.".into());
                             }
                             stage_restore(&request.file, &paths, &connection)
                         });
@@ -621,11 +621,11 @@ pub(crate) fn run(
                 } else if command == SAVE_SEARCH_CSV {
                     let result = choose_csv_path(hwnd).and_then(|path| {
                         if let Some(path) = &path {
-                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_string())?;
+                            let connection = db.lock().map_err(|_| "데이터베이스 잠금에 실패했어.".to_string())?;
                             if let Some(live) = connection.path() {
                                 if path.try_exists().map_err(|err| err.to_string())?
                                     && same_file(path, FsPath::new(live))? {
-                                    return Err("사용 중인 데이터베이스에는 저장할 수 없습니다.".to_string());
+                                    return Err("사용 중인 데이터베이스에는 저장할 수 없어.".to_string());
                                 }
                             }
                         }
@@ -638,7 +638,7 @@ pub(crate) fn run(
                         }
                         Ok(None) => ("cashflow-csv-done", "cancelled"),
                         Err(err) => {
-                            let text = menu_text(&format!("CSV 저장을 시작할 수 없습니다: {err}"));
+                            let text = menu_text(&format!("CSV 저장을 시작할 수 없어: {err}"));
                             let title = menu_text("CSV 저장 오류");
                             unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK); }
                             ("cashflow-csv-done", "cancelled")
@@ -655,7 +655,7 @@ pub(crate) fn run(
                         let detail = if success { "saved" } else { "failed" };
                         let script = format!("window.dispatchEvent(new CustomEvent('cashflow-csv-done', {{detail:'{detail}'}}))");
                         if let Err(err) = webview.evaluate_script(&script) {
-                            let text = menu_text(&format!("CSV 저장 결과를 표시할 수 없습니다: {err}"));
+                            let text = menu_text(&format!("CSV 저장 결과를 표시할 수 없어: {err}"));
                             let title = menu_text("CSV 저장 오류");
                             unsafe { MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK); }
                         }
@@ -663,7 +663,7 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                 } else if command == OPEN_CALCULATOR {
                     if let Err(err) = crate::system_calculator::open() {
-                        let text = menu_text(&format!("계산기를 실행하지 못했습니다: {err}"));
+                        let text = menu_text(&format!("계산기를 실행하지 못했어: {err}"));
                         let title = menu_text("계산기 오류");
                         unsafe {
                             MessageBoxW(
@@ -694,7 +694,7 @@ pub(crate) fn run(
                         Ok(())
                     });
                     if let Err(err) = result {
-                        let text = menu_text(&format!("폴더를 열지 못했습니다: {err}"));
+                        let text = menu_text(&format!("폴더를 열지 못했어: {err}"));
                         let title = menu_text("폴더 열기 오류");
                         unsafe {
                             MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_ICONERROR | MB_OK);
@@ -748,7 +748,7 @@ fn choose_csv_path(hwnd: HWND) -> Result<Option<PathBuf>, String> {
     let length = filename
         .iter()
         .position(|&value| value == 0)
-        .ok_or("저장 경로가 올바르지 않습니다.")?;
+        .ok_or("저장 경로가 올바르지 않아.")?;
     Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(
         &filename[..length],
     ))))
@@ -765,7 +765,7 @@ fn show_script_dialog(
         args.Message(&mut message)?;
         let message = CoTaskMemPWSTR::from(message);
         let text = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD {
-            menu_text("이 페이지를 떠나시겠습니까?")
+            menu_text("이 페이지를 떠날까?")
         } else {
             menu_text(&message.to_string())
         };
@@ -777,7 +777,7 @@ fn show_script_dialog(
             ("확인", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
         } else {
             let title = menu_text("대화상자 오류");
-            let text = menu_text("입력 대화상자는 지원하지 않습니다.");
+            let text = menu_text("입력 대화상자는 지원하지 않아.");
             MessageBoxW(
                 hwnd,
                 PCWSTR(text.as_ptr()),
@@ -803,7 +803,7 @@ fn confirm_exit(db: &Db, hwnd: HWND) -> bool {
         Ok(false) => return true,
         Ok(true) => {}
         Err(err) => {
-            let text = menu_text(&format!("종료 확인 설정을 읽지 못했습니다: {err}"));
+            let text = menu_text(&format!("종료 확인 설정을 읽지 못했어: {err}"));
             let title = menu_text("종료 오류");
             unsafe {
                 MessageBoxW(
@@ -816,7 +816,7 @@ fn confirm_exit(db: &Db, hwnd: HWND) -> bool {
             return false;
         }
     }
-    let text = menu_text("종료할까요?");
+    let text = menu_text("종료할까?");
     let title = menu_text("종료 확인");
     unsafe {
         MessageBoxW(

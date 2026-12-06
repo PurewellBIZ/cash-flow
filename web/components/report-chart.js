@@ -158,7 +158,7 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
             const total = totals.reduce((sum, value) => sum + value, 0n);
             if (totals.some((value) => value < 0n) || total === 0n) {
                 appendText({ x: width / 2, y: height / 2, 'text-anchor': 'middle' },
-                    totals.some((value) => value < 0n) ? '음수 금액은 원형 그래프로 표시할 수 없습니다.' : '선택한 조건에 해당하는 금액이 없습니다.');
+                    totals.some((value) => value < 0n) ? '음수 금액은 원형 그래프로 표시할 수 없어.' : '선택한 조건에 해당하는 금액이 없어.');
             } else {
                 const centerX = width / 2, centerY = height / 2, radius = 130;
                 let angle = -Math.PI / 2;
@@ -309,7 +309,7 @@ export function attachReportChart(page, templates, modalTemplates, { getReport, 
         updateDateControls();
         if (dateInput.reportValidity()) return true;
         latestRequest++;
-        error.textContent = annual ? '연도는 1000~9999 사이로 입력해 주세요.' : '월은 1000-01~9999-12 사이로 입력해 주세요.';
+        error.textContent = annual ? '연도는 1000~9999 사이로 입력해야 해.' : '월은 1000-01~9999-12 사이로 입력해야 해.';
         error.hidden = false;
         return false;
     };

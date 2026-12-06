@@ -29,6 +29,23 @@ export async function categories(version) {
                 selected = '';
                 render();
             };
+            const deleteGroup = page.querySelector('.group-delete');
+            deleteGroup.hidden = !group || group.code === '0';
+            deleteGroup.disabled = Boolean(group?.categories.length);
+            deleteGroup.title = deleteGroup.disabled
+                ? '소분류가 남아 있는 대분류는 삭제할 수 없어.'
+                : '';
+            deleteGroup.onclick = () => {
+                if (!group || group.code === '0' || group.categories.length) return;
+                if (!confirm(`대분류 [${group.code} ${group.name}]를 삭제할까?`)) return;
+                runAction(async () => {
+                    await api('/api/categories/manage', {
+                        method: 'DELETE',
+                        body: JSON.stringify({ kind: 'group', code: group.code }),
+                    });
+                    await reload('');
+                });
+            };
             groupForm.onsubmit = (event) => {
                 event.preventDefault();
                 runAction(async () => {
@@ -62,7 +79,7 @@ export async function categories(version) {
             const detail = page.querySelector('.category-subcategory-detail');
             if (!group) {
                 detail.append(cloneTemplate(templates, 'empty'));
-                shell('계정코드', page, version);
+                shell('계정과목 관리', page, version);
                 return;
             }
             const content = cloneTemplate(templates, 'group');
@@ -87,6 +104,22 @@ export async function categories(version) {
                     });
                     await reload(group.code);
                 });
+                const deleteCategory = row.querySelector('.cat-delete');
+                deleteCategory.disabled = category.usage_count > 0;
+                deleteCategory.title = deleteCategory.disabled
+                    ? '사용 내역이 있는 소분류는 삭제할 수 없어.'
+                    : '';
+                deleteCategory.onclick = () => {
+                    if (category.usage_count > 0) return;
+                    if (!confirm(`소분류 [${category.code} ${category.name}]를 삭제할까?`)) return;
+                    runAction(async () => {
+                        await api('/api/categories/manage', {
+                            method: 'DELETE',
+                            body: JSON.stringify({ kind: 'category', code: category.code }),
+                        });
+                        await reload(group.code);
+                    });
+                };
                 body.append(row);
             }
             const addCategory = content.querySelector('#cat-add');
@@ -107,10 +140,10 @@ export async function categories(version) {
                 });
             };
             detail.append(content);
-            shell('계정코드', page, version);
+            shell('계정과목 관리', page, version);
         };
         render();
     } catch (error) {
-        showError(error, version, '계정코드');
+        showError(error, version, '계정과목 관리');
     }
 }

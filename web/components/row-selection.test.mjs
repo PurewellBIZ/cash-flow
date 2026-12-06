@@ -80,7 +80,7 @@ test('bulk ledger memo replacement warns that tags may be lost', async () => {
     form.children[0].children[0].value = '새 메모';
     form.onsubmit({ preventDefault() {} });
     await new Promise(setImmediate);
-    assert.match(confirmation, /기존 #태그가 삭제될 수 있습니다/);
+    assert.match(confirmation, /기존 #태그가 삭제될 수 있어/);
 });
 
 test('context menu totals the selected rows exactly and opens a modal', async () => {
@@ -184,10 +184,10 @@ test('context menu totals the selected rows exactly and opens a modal', async ()
             assert.equal(input.readOnly, true);
             await copy.onclick();
             assert.equal(copied, amount);
-            assert.equal(message.textContent, '복사했습니다.');
+            assert.equal(message.textContent, '복사했어.');
             copyError = true;
             await copy.onclick();
-            assert.equal(message.textContent, '복사하지 못했습니다: 권한 거부');
+            assert.equal(message.textContent, '복사하지 못했어: 권한 거부');
             copyError = false;
             assert.equal(opened.trigger, rows[0]);
             assert.equal(menu.hidden, true);

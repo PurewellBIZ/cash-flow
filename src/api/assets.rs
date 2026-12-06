@@ -306,7 +306,7 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/css; charset=utf-8",
             include_str!("../../web/globals.css"),
         ),
-        _ => return error("리소스를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        _ => return error("리소스를 찾을 수 없어.", StatusCode::NOT_FOUND),
     };
     ([(header::CONTENT_TYPE, content_type)], body).into_response()
 }

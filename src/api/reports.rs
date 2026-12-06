@@ -28,7 +28,7 @@ pub(super) async fn annual(
     if !matches!(query.year.as_str(), year if year.len() == 4 && year.parse::<i32>().ok().filter(|year| (1000..=9999).contains(year)).is_some())
     {
         return error(
-            "연도는 1000~9999 사이로 입력해 주세요.",
+            "연도는 1000~9999 사이로 입력해야 해.",
             StatusCode::BAD_REQUEST,
         );
     }
@@ -327,7 +327,7 @@ pub(super) async fn report(
                     Some(v) => v,
                     None => {
                         return error(
-                            "지출 합계가 정수 범위를 벗어났습니다.",
+                            "지출 합계가 정수 범위를 벗어났어.",
                             StatusCode::INTERNAL_SERVER_ERROR,
                         )
                     }
@@ -342,7 +342,7 @@ pub(super) async fn report(
                         Some(v) => v,
                         None => {
                             return error(
-                                "예산 항목 지출 합계가 정수 범위를 벗어났습니다.",
+                                "예산 항목 지출 합계가 정수 범위를 벗어났어.",
                                 StatusCode::INTERNAL_SERVER_ERROR,
                             )
                         }
@@ -378,7 +378,7 @@ pub(super) async fn report(
             Some(v) => Some(v),
             None => {
                 return error(
-                    "잔여 예산이 정수 범위를 벗어났습니다.",
+                    "잔여 예산이 정수 범위를 벗어났어.",
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
             }
@@ -390,7 +390,7 @@ pub(super) async fn report(
             Some(v) => Some(v),
             None => {
                 return error(
-                    "잔여 예산이 정수 범위를 벗어났습니다.",
+                    "잔여 예산이 정수 범위를 벗어났어.",
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
             }
@@ -532,10 +532,7 @@ pub(super) fn parse_month(value: &str) -> Result<(i32, u32), Response> {
         || !matches!(value.get(5..7), Some(month) if month.parse::<u32>().ok().filter(|month| (1..=12).contains(month)).is_some())
         || value.len() != 7
     {
-        return Err(error(
-            "month=YYYY-MM이 필요합니다.",
-            StatusCode::BAD_REQUEST,
-        ));
+        return Err(error("month=YYYY-MM이 필요해.", StatusCode::BAD_REQUEST));
     }
     let (year, month) = value.split_once('-').unwrap();
     Ok((year.parse::<i32>().unwrap(), month.parse::<u32>().unwrap()))
@@ -549,10 +546,10 @@ pub(super) struct ReportPeriod {
 
 pub(super) fn period(year: i32, month: u32, day: u32) -> Result<ReportPeriod, Response> {
     let date = NaiveDate::from_ymd_opt(year, month, day)
-        .ok_or_else(|| error("결산기간을 계산할 수 없습니다.", StatusCode::BAD_REQUEST))?;
+        .ok_or_else(|| error("결산기간을 계산할 수 없어.", StatusCode::BAD_REQUEST))?;
     let end = date
         .checked_add_months(Months::new(1))
-        .ok_or_else(|| error("결산기간을 계산할 수 없습니다.", StatusCode::BAD_REQUEST))?;
+        .ok_or_else(|| error("결산기간을 계산할 수 없어.", StatusCode::BAD_REQUEST))?;
     let last = end.pred_opt().unwrap_or(end);
     Ok(ReportPeriod {
         start: date.format("%Y-%m-%d").to_string(),

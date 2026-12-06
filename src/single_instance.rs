@@ -109,7 +109,7 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
         if !hwnd.is_invalid() {
             unsafe {
                 if IsIconic(hwnd).as_bool() && !ShowWindowAsync(hwnd, SW_RESTORE).as_bool() {
-                    return Err("실행 중인 창을 복원하지 못했습니다.".into());
+                    return Err("실행 중인 창을 복원하지 못했어.".into());
                 }
                 let popup = GetLastActivePopup(hwnd);
                 let target = if IsWindowVisible(popup).as_bool() {
@@ -118,7 +118,7 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
                     hwnd
                 };
                 if !SetForegroundWindow(target).as_bool() {
-                    eprintln!("Windows에서 포커스 전환을 막아 작업 표시줄로 알립니다.");
+                    eprintln!("Windows에서 포커스 전환을 막아 작업 표시줄로 알려.");
                     let flash = FLASHWINFO {
                         cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
                         hwnd,
@@ -134,7 +134,7 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
         }
         if Instant::now() >= deadline {
             return Err(
-                "실행 중인 창을 찾지 못했습니다. 기존 프로그램의 시작 상태를 확인해 주세요.".into(),
+                "실행 중인 창을 찾지 못했어. 기존 프로그램의 시작 상태를 확인해야 해.".into(),
             );
         }
         std::thread::sleep(Duration::from_millis(50));

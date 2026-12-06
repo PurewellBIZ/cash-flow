@@ -51,7 +51,7 @@ pub(super) async fn ledger(
     Query(query): Query<LedgerQuery>,
 ) -> Response {
     if NaiveDate::parse_from_str(&query.from, "%Y-%m-%d").is_err() {
-        return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("from=YYYY-MM-DD가 필요해.", StatusCode::BAD_REQUEST);
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -90,17 +90,17 @@ pub(super) async fn ledger(
         .map_err(|_| ())
         .ok();
     let Some(month_start) = month_start else {
-        return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("from=YYYY-MM-DD가 필요해.", StatusCode::BAD_REQUEST);
     };
     let Some(period_start) = month_start.with_day(settle_day) else {
         return error(
-            "결산기간을 계산할 수 없습니다.",
+            "결산기간을 계산할 수 없어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     };
     let Some(period_end) = period_start.checked_add_months(Months::new(1)) else {
         return error(
-            "결산기간을 계산할 수 없습니다.",
+            "결산기간을 계산할 수 없어.",
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     };
@@ -139,7 +139,7 @@ pub(super) async fn create_ledger(
     Json(input): Json<LedgerInput>,
 ) -> Response {
     if input.date.len() != 10 || input.title.trim().is_empty() {
-        return error("날짜와 품목이 필요합니다.", StatusCode::BAD_REQUEST);
+        return error("날짜와 품목이 필요해.", StatusCode::BAD_REQUEST);
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -182,7 +182,7 @@ pub(super) async fn update_ledger(
             id
         ],
     ) {
-        Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(0) => error("거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }
@@ -194,7 +194,7 @@ pub(super) async fn delete_ledger(State(state): State<AppState>, Path(id): Path<
         Err(e) => return e,
     };
     match db.execute("DELETE FROM ledger WHERE id=?", [id]) {
-        Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+        Ok(0) => error("거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }

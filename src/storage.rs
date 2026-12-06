@@ -83,7 +83,7 @@ impl StoragePaths {
         let db_path = std::path::absolute(db_path)?;
         let data = db_path
             .parent()
-            .ok_or("데이터 파일의 상위 폴더를 찾을 수 없습니다.")?
+            .ok_or("데이터 파일의 상위 폴더를 찾을 수 없어.")?
             .to_path_buf();
         Ok(Self {
             data,
@@ -96,9 +96,9 @@ impl StoragePaths {
 pub(crate) fn explorer_directory(path: &FsPath) -> Result<String, Box<dyn std::error::Error>> {
     let path = fs::canonicalize(path)?;
     if !path.is_dir() {
-        return Err(format!("폴더가 아닙니다: {}", path.display()).into());
+        return Err(format!("폴더가 아니야: {}", path.display()).into());
     }
-    let text = path.to_str().ok_or("폴더 경로를 표시할 수 없습니다.")?;
+    let text = path.to_str().ok_or("폴더 경로를 표시할 수 없어.")?;
     if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         Ok(format!(r"\\{unc}"))
     } else if let Some(disk) = text
@@ -117,7 +117,7 @@ pub(crate) fn application_directories(
     #[cfg(not(windows))]
     {
         let _ = executable;
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
         return Ok(user_directories(&local));
     }
 
@@ -178,7 +178,7 @@ fn parse_application_directories(
         if line.starts_with('[') && line.ends_with(']') {
             in_main = line[1..line.len() - 1].trim().eq_ignore_ascii_case("main");
             if in_main && std::mem::replace(&mut main_seen, true) {
-                return Err("[main] 섹션이 중복되었습니다.".into());
+                return Err("[main] 섹션이 중복됐어.".into());
             }
             continue;
         }
@@ -196,33 +196,29 @@ fn parse_application_directories(
         };
         let value = value.trim();
         if value.is_empty() || target.replace(value).is_some() {
-            return Err(format!("설정이 비어 있거나 중복되었습니다: {}", key.trim()));
+            return Err(format!("설정이 비어 있거나 중복됐어: {}", key.trim()));
         }
     }
-    let method = method.ok_or("[main] install_method가 없습니다.")?;
+    let method = method.ok_or("[main] install_method가 없어.")?;
     let path = |value: Option<&str>, name: &str| -> Result<PathBuf, String> {
-        let value = value.ok_or_else(|| format!("[main] {name}가 없습니다."))?;
+        let value = value.ok_or_else(|| format!("[main] {name}가 없어."))?;
         let path = if let Some(suffix) = value.strip_prefix("%LOCALDATA%") {
             if !suffix.is_empty() && !suffix.starts_with('\\') && !suffix.starts_with('/') {
-                return Err(format!(
-                    "{name}: %LOCALDATA% 뒤에는 경로 구분자가 필요합니다."
-                ));
+                return Err(format!("{name}: %LOCALDATA% 뒤에는 경로 구분자가 필요해."));
             }
-            let local = local_data.ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+            let local = local_data.ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
             local.join(suffix.trim_start_matches(['\\', '/']))
         } else {
             PathBuf::from(value)
         };
         if !path.is_absolute() || value.contains('%') && !value.starts_with("%LOCALDATA%") {
-            return Err(format!(
-                "{name}: 절대 경로 또는 %LOCALDATA% 경로가 필요합니다."
-            ));
+            return Err(format!("{name}: 절대 경로 또는 %LOCALDATA% 경로가 필요해."));
         }
         if value
             .strip_prefix("%LOCALDATA%")
             .is_some_and(|suffix| suffix.contains('%'))
         {
-            return Err(format!("{name}: 알 수 없는 환경 변수가 있습니다."));
+            return Err(format!("{name}: 알 수 없는 환경 변수가 있어."));
         }
         Ok(path)
     };
@@ -237,7 +233,7 @@ pub(crate) fn executable_directory() -> Result<PathBuf, Box<dyn std::error::Erro
     let exe = std::env::current_exe()?;
     Ok(exe
         .parent()
-        .ok_or("실행 파일의 상위 폴더를 찾을 수 없습니다.")?
+        .ok_or("실행 파일의 상위 폴더를 찾을 수 없어.")?
         .to_path_buf())
 }
 
@@ -265,7 +261,7 @@ fn resolve_db_path(
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     if let Some(path) = override_path {
         if path.is_empty() {
-            return Err("CASHFLOW_DB_PATH가 비어 있습니다.".into());
+            return Err("CASHFLOW_DB_PATH가 비어 있어.".into());
         }
         return Ok(PathBuf::from(path));
     }
@@ -330,7 +326,7 @@ fn unique_snapshot(
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 match index.checked_add(1) {
                     Some(next) => index = next,
-                    None => break Err("백업 파일명을 생성할 수 없습니다.".to_owned()),
+                    None => break Err("백업 파일명을 생성할 수 없어.".to_owned()),
                 }
             }
             Err(err) => break Err(err.to_string()),
@@ -350,7 +346,7 @@ fn unique_snapshot(
         Ok(false) => {
             fs::remove_file(&temporary)?;
             fs::remove_dir(path.parent().expect("backup path has parent"))?;
-            return Err("백업 파일이 이미 존재합니다.".into());
+            return Err("백업 파일이 이미 존재해.".into());
         }
         Err(err) => {
             fs::remove_file(&temporary).map_err(|cleanup| {
@@ -474,14 +470,14 @@ fn publish_backup(
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
             let metadata = fs::symlink_metadata(&target_directory)?;
             if !metadata.file_type().is_dir() {
-                return Err("백업 폴더 경로가 디렉터리가 아닙니다.".into());
+                return Err("백업 폴더 경로가 디렉터리가 아니야.".into());
             }
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
                 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
                 if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                    return Err("링크된 백업 폴더에는 저장할 수 없습니다.".into());
+                    return Err("링크된 백업 폴더에는 저장할 수 없어.".into());
                 }
             }
         }
@@ -490,7 +486,7 @@ fn publish_backup(
     let path = target_directory.join("cashflow.sqlite");
     if let Some(live_db) = &live_db {
         if path.try_exists()? && fs::canonicalize(&path)? == *live_db {
-            return Err("백업 경로가 사용 중인 데이터베이스와 같습니다.".into());
+            return Err("백업 경로가 사용 중인 데이터베이스와 같아.".into());
         }
     }
     let temporary = temporary_snapshot(db, directory)?;
@@ -511,8 +507,7 @@ fn backup_retention_days(db: &Connection) -> Result<u32, Box<dyn std::error::Err
         [],
         |row| row.get(0),
     )?;
-    parse_backup_retention_days(&value)
-        .ok_or_else(|| "백업 보관 일수 설정이 올바르지 않습니다.".into())
+    parse_backup_retention_days(&value).ok_or_else(|| "백업 보관 일수 설정이 올바르지 않아.".into())
 }
 
 #[cfg(windows)]
@@ -584,7 +579,7 @@ pub(crate) fn migrate_legacy_db(
     if path.try_exists()? || !legacy.try_exists()? {
         return Ok(());
     }
-    let parent = path.parent().ok_or("데이터 폴더를 찾을 수 없습니다.")?;
+    let parent = path.parent().ok_or("데이터 폴더를 찾을 수 없어.")?;
     let source = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     source.busy_timeout(std::time::Duration::from_secs(5))?;
     let temporary = temporary_snapshot(&source, parent)?;
@@ -632,10 +627,23 @@ pub(crate) fn open_db(path: &FsPath) -> Result<Connection, Box<dyn std::error::E
             std::fs::create_dir_all(parent)?;
         }
     }
+    let new_database = if path.try_exists()? {
+        false
+    } else {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Ok(_) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(err) => return Err(err.into()),
+        }
+    };
     let mut db = Connection::open(path)?;
     db.pragma_update(None, "foreign_keys", "ON")?;
     db.pragma_update(None, "busy_timeout", 5000)?;
-    initialize_schema(&mut db)?;
+    initialize_schema(&mut db, new_database)?;
     Ok(db)
 }
 
@@ -644,6 +652,22 @@ pub(crate) fn open_db(path: &FsPath) -> Result<Connection, Box<dyn std::error::E
 struct DefaultTemplates {
     bank_templates: Vec<String>,
     card_company_templates: Vec<String>,
+    categories: Vec<DefaultCategoryGroup>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultCategoryGroup {
+    code: String,
+    group: String,
+    subcategories: Vec<DefaultCategory>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultCategory {
+    code: String,
+    name: String,
 }
 
 const DEFAULT_HOLIDAYS: &[(&str, &str)] =
@@ -652,7 +676,7 @@ const DEFAULT_HOLIDAYS: &[(&str, &str)] =
 fn current_app_version() -> Result<String, Box<dyn std::error::Error>> {
     let timestamp = env!("CASHFLOW_BUILD_TIMESTAMP").parse::<i64>()?;
     let date = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
-        .ok_or_else(|| std::io::Error::other("빌드 날짜가 올바르지 않습니다."))?;
+        .ok_or_else(|| std::io::Error::other("빌드 날짜가 올바르지 않아."))?;
     Ok(format!(
         "{}-{}",
         env!("CASHFLOW_VERSION"),
@@ -695,7 +719,7 @@ fn parse_holidays(
             || !matches!(holiday.lunar, 0 | 1)
         {
             return Err(format!(
-                "{filename} 휴일 유형 또는 여부가 올바르지 않습니다: {}",
+                "{filename} 휴일 유형 또는 여부가 올바르지 않아: {}",
                 holiday.name
             )
             .into());
@@ -745,7 +769,7 @@ pub(crate) fn import_holiday_file(
     let filename = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or("파일 이름이 올바르지 않습니다.")?;
+        .ok_or("파일 이름이 올바르지 않아.")?;
     let json = fs::read_to_string(path).map_err(|err| format!("{filename} 읽기 실패: {err}"))?;
     let holidays = parse_holidays(filename, &json, false)?;
     let mut missing = false;
@@ -780,7 +804,7 @@ pub(crate) fn seed_default_templates(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let defaults: DefaultTemplates =
         serde_json::from_str(include_str!("../defaults/templates.json"))
-            .map_err(|err| format!("기본 템플릿을 읽지 못했습니다: {err}"))?;
+            .map_err(|err| format!("기본 템플릿을 읽지 못했어: {err}"))?;
     for (enabled, values, sql) in [
         (
             banks,
@@ -800,7 +824,7 @@ pub(crate) fn seed_default_templates(
         for value in values {
             let title = value.trim();
             if title.is_empty() || title.chars().count() > 100 {
-                return Err("기본 템플릿 이름은 1~100자여야 합니다.".into());
+                return Err("기본 템플릿 이름은 1~100자여야 해.".into());
             }
             stmt.execute([title])?;
         }
@@ -808,7 +832,45 @@ pub(crate) fn seed_default_templates(
     Ok(())
 }
 
-fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Error>> {
+fn seed_default_categories(
+    tx: &Transaction<'_>,
+    groups: &[DefaultCategoryGroup],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let valid_code = |code: &str| {
+        code.len() == 1
+            && code
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    };
+    let valid_name = |name: &str| !name.trim().is_empty() && name.trim().chars().count() <= 50;
+    for group in groups {
+        if !valid_code(&group.code) || !valid_name(&group.group) {
+            return Err("기본 대분류의 코드 또는 이름이 올바르지 않아.".into());
+        }
+        tx.execute(
+            "INSERT INTO category_groups(code,name) VALUES(?1,?2)",
+            rusqlite::params![group.code, group.group.trim()],
+        )?;
+        for category in &group.subcategories {
+            if !valid_code(&category.code) || !valid_name(&category.name) {
+                return Err("기본 소분류의 코드 또는 이름이 올바르지 않아.".into());
+            }
+            tx.execute(
+                "INSERT INTO categories(code,name) VALUES(?1,?2)",
+                rusqlite::params![
+                    format!("{}{}", group.code, category.code),
+                    category.name.trim()
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn initialize_schema(
+    db: &mut Connection,
+    new_database: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let app_version = current_app_version()?;
     let tx = db.transaction()?;
     let previous_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -842,6 +904,12 @@ fn initialize_schema(db: &mut Connection) -> Result<(), Box<dyn std::error::Erro
         }
     }
     tx.execute_batch(include_str!("../schema.sql"))?;
+    if new_database {
+        let defaults: DefaultTemplates =
+            serde_json::from_str(include_str!("../defaults/templates.json"))
+                .map_err(|err| format!("기본 템플릿을 읽지 못했어: {err}"))?;
+        seed_default_categories(&tx, &defaults.categories)?;
+    }
     if !bank_templates_exist || !card_templates_exist {
         seed_default_templates(&tx, !bank_templates_exist, !card_templates_exist)?;
     }
@@ -913,7 +981,7 @@ mod tests {
                  VALUES(1,'2026-01-02','entry','2026-01-01');
              PRAGMA user_version=1;",
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         assert_eq!(
             db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
             2
@@ -962,7 +1030,7 @@ mod tests {
              VALUES('monthly','2026-01','day',1,'ledger','rent',10,'101');
              INSERT INTO recurring_runs(rule_id,occurrence_date,status) VALUES(1,'2026-01-01','applied');",
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         assert_eq!(
             db.query_row("SELECT COUNT(*) FROM recurring_runs", [], |r| r
                 .get::<_, i64>(0))?,
@@ -981,7 +1049,7 @@ mod tests {
              INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,target_type,title,amount,category_code)
              VALUES('monthly','2026-01','day',1,'ledger','급여',10,'01');",
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
             2
@@ -998,7 +1066,7 @@ mod tests {
             "UPDATE recurring_rules SET business_day_adjustment='previous'",
             [],
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         assert_eq!(
             db.query_row(
                 "SELECT business_day_adjustment FROM recurring_rules",
@@ -1020,7 +1088,7 @@ mod tests {
              CREATE TABLE recurring_runs(id INTEGER PRIMARY KEY);
              PRAGMA user_version=1;",
         )?;
-        assert!(initialize_schema(&mut db).is_err());
+        assert!(initialize_schema(&mut db, false).is_err());
         assert_eq!(
             db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
             1
@@ -1046,7 +1114,7 @@ mod tests {
             0
         );
         db.pragma_update(None, "user_version", 3)?;
-        assert!(initialize_schema(&mut db).is_err());
+        assert!(initialize_schema(&mut db, false).is_err());
         assert_eq!(
             db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
             3
@@ -1072,7 +1140,7 @@ mod tests {
             INSERT INTO ledger(id,date,title,expense) VALUES(9,'2026-01-02','ledger entry',20);
             INSERT INTO account_entries(id,account_id,date,title,deposit) VALUES(3,1,'2026-01-01','entry',10);",
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         for (table, id) in [("ledger", 9), ("account_entries", 3)] {
             let (title, actual): (String, Option<String>) = db.query_row(
                 &format!("SELECT title, transaction_date FROM {table} WHERE id=?"),
@@ -1114,7 +1182,7 @@ mod tests {
             "INSERT INTO card_company_templates(title) VALUES('카드사')",
             [],
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         for (table, id) in [("ledger", 9), ("account_entries", 3)] {
             assert_eq!(
                 db.query_row(
@@ -1150,7 +1218,7 @@ mod tests {
         );
 
         let mut fresh = Connection::open_in_memory()?;
-        initialize_schema(&mut fresh)?;
+        initialize_schema(&mut fresh, false)?;
         fresh.execute("INSERT INTO accounts(id) VALUES(1)", [])?;
         fresh.execute("INSERT INTO cards(id) VALUES(1)", [])?;
         for table in ["accounts", "cards"] {
@@ -1164,12 +1232,124 @@ mod tests {
     }
 
     #[test]
+    fn default_categories_are_seeded_only_when_creating_database(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-default-categories-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        let fresh_path = root.join("fresh.sqlite");
+        let db = open_db(&fresh_path)?;
+        let defaults: DefaultTemplates =
+            serde_json::from_str(include_str!("../defaults/templates.json"))?;
+        let mut expected_groups: Vec<_> = defaults
+            .categories
+            .iter()
+            .map(|group| (group.code.clone(), group.group.clone()))
+            .collect();
+        let mut expected_categories: Vec<_> = defaults
+            .categories
+            .iter()
+            .flat_map(|group| {
+                group.subcategories.iter().map(|category| {
+                    (
+                        format!("{}{}", group.code, category.code),
+                        category.name.clone(),
+                    )
+                })
+            })
+            .collect();
+        expected_groups.sort();
+        expected_categories.sort();
+        let read = |db: &Connection, sql: &str| -> rusqlite::Result<Vec<(String, String)>> {
+            db.prepare(sql)?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        };
+        assert!(expected_groups.contains(&("0".into(), "수입".into())));
+        assert!(expected_categories.contains(&("00".into(), "급여".into())));
+        assert_eq!(
+            read(&db, "SELECT code,name FROM category_groups ORDER BY code")?,
+            expected_groups
+        );
+        assert_eq!(
+            read(&db, "SELECT code,name FROM categories ORDER BY code")?,
+            expected_categories
+        );
+        db.execute("DELETE FROM categories WHERE code='00'", [])?;
+        db.execute(
+            "UPDATE category_groups SET name='사용자 수입' WHERE code='0'",
+            [],
+        )?;
+        drop(db);
+
+        let db = open_db(&fresh_path)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM categories WHERE code='00'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT name FROM category_groups WHERE code='0'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            "사용자 수입"
+        );
+        drop(db);
+
+        let existing_path = root.join("existing.sqlite");
+        drop(Connection::open(&existing_path)?);
+        let existing = open_db(&existing_path)?;
+        assert!(read(&existing, "SELECT code,name FROM category_groups")?.is_empty());
+        assert!(read(&existing, "SELECT code,name FROM categories")?.is_empty());
+        drop(existing);
+        fs::remove_file(fresh_path)?;
+        fs::remove_file(existing_path)?;
+        fs::remove_dir(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_default_categories_roll_back() -> Result<(), Box<dyn std::error::Error>> {
+        for json in [
+            r#"[{"code":"1","group":"지출","subcategories":[{"code":"0","name":"식비"},{"code":"10","name":"잘못된 코드"}]}]"#,
+            r#"[{"code":"1","group":"지출","subcategories":[]},{"code":"1","group":"중복","subcategories":[]}]"#,
+        ] {
+            let groups: Vec<DefaultCategoryGroup> = serde_json::from_str(json)?;
+            let mut db = Connection::open_in_memory()?;
+            db.execute_batch(include_str!("../schema.sql"))?;
+            {
+                let tx = db.transaction()?;
+                assert!(seed_default_categories(&tx, &groups).is_err());
+            }
+            assert_eq!(
+                db.query_row("SELECT COUNT(*) FROM category_groups", [], |row| row
+                    .get::<_, i64>(0))?,
+                0
+            );
+            assert_eq!(
+                db.query_row("SELECT COUNT(*) FROM categories", [], |row| row
+                    .get::<_, i64>(0))?,
+                0
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn default_templates_seed_new_tables_without_restoring_user_deletions(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let defaults: DefaultTemplates =
             serde_json::from_str(include_str!("../defaults/templates.json"))?;
         let mut db = Connection::open_in_memory()?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         for (table, mut expected) in [
             ("bank_templates", defaults.bank_templates),
             ("card_company_templates", defaults.card_company_templates),
@@ -1187,7 +1367,7 @@ mod tests {
             "INSERT INTO card_company_templates(title) VALUES('사용자 카드사')",
             [],
         )?;
-        initialize_schema(&mut db)?;
+        initialize_schema(&mut db, false)?;
         assert_eq!(
             db.query_row(
                 "SELECT COUNT(*) FROM bank_templates WHERE title='KB국민은행'",
@@ -1207,7 +1387,7 @@ mod tests {
 
         let mut upgraded = Connection::open_in_memory()?;
         upgraded.execute_batch("CREATE TABLE bank_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL UNIQUE); INSERT INTO bank_templates(title) VALUES('기존 은행');")?;
-        initialize_schema(&mut upgraded)?;
+        initialize_schema(&mut upgraded, false)?;
         assert_eq!(
             upgraded.query_row("SELECT COUNT(*) FROM bank_templates", [], |r| r
                 .get::<_, i64>(0))?,
@@ -1224,16 +1404,14 @@ mod tests {
     #[test]
     fn default_holidays_seed_new_and_migrated_databases_without_overwriting_existing_data(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let (_, json) = DEFAULT_HOLIDAYS
-            .first()
-            .ok_or("기본 휴일 파일이 없습니다")?;
+        let (_, json) = DEFAULT_HOLIDAYS.first().ok_or("기본 휴일 파일이 없어")?;
         let defaults: Vec<HolidayRecord> = serde_json::from_str(json)?;
-        let first = defaults.first().ok_or("기본 휴일 데이터가 없습니다")?;
+        let first = defaults.first().ok_or("기본 휴일 데이터가 없어")?;
         let count = |db: &Connection| -> rusqlite::Result<i64> {
             db.query_row("SELECT COUNT(*) FROM holidays", [], |row| row.get(0))
         };
         let mut fresh = Connection::open_in_memory()?;
-        initialize_schema(&mut fresh)?;
+        initialize_schema(&mut fresh, false)?;
         let expected_count = DEFAULT_HOLIDAYS.iter().try_fold(0, |sum, (_, json)| {
             serde_json::from_str::<Vec<HolidayRecord>>(json).map(|items| sum + items.len() as i64)
         })?;
@@ -1258,13 +1436,13 @@ mod tests {
             "DELETE FROM holidays WHERE holiday_date=?1 AND name=?2",
             rusqlite::params![first.holiday_date, first.name],
         )?;
-        initialize_schema(&mut fresh)?;
+        initialize_schema(&mut fresh, false)?;
         assert_eq!(count(&fresh)?, expected_count - 1);
         fresh.execute(
             "UPDATE settings SET setting_value='older-build' WHERE setting_key='last_app_version'",
             [],
         )?;
-        initialize_schema(&mut fresh)?;
+        initialize_schema(&mut fresh, false)?;
         assert_eq!(count(&fresh)?, expected_count);
 
         let mut migrated = Connection::open_in_memory()?;
@@ -1275,7 +1453,7 @@ mod tests {
             rusqlite::params![first.holiday_date, first.name],
         )?;
         migrated.pragma_update(None, "user_version", 1)?;
-        initialize_schema(&mut migrated)?;
+        initialize_schema(&mut migrated, false)?;
         assert_eq!(count(&migrated)?, expected_count);
         assert_eq!(
             migrated.query_row(
@@ -1291,7 +1469,7 @@ mod tests {
         );
 
         migrated.execute_batch("DROP TABLE holidays")?;
-        initialize_schema(&mut migrated)?;
+        initialize_schema(&mut migrated, false)?;
         assert_eq!(count(&migrated)?, expected_count);
         Ok(())
     }
@@ -1382,10 +1560,7 @@ mod tests {
         };
         assert_eq!(imported(&db, "2090-01-02")?, 1);
         assert_eq!(imported(&db, "2091-01-01")?, 0);
-        let backup_folder = fs::read_dir(&backup)?
-            .next()
-            .ok_or("백업이 없습니다")??
-            .path();
+        let backup_folder = fs::read_dir(&backup)?.next().ok_or("백업이 없어")??.path();
         let snapshot = Connection::open(backup_folder.join("cashflow.sqlite"))?;
         assert_eq!(imported(&snapshot, "2090-01-01")?, 1);
         assert_eq!(imported(&snapshot, "2090-01-02")?, 0);
@@ -1627,7 +1802,7 @@ mod tests {
         let config = "[main]\ninstall_method=[misx]\ndata_path=%LOCALDATA%\\cash-flow\\data\nbackup_path=%LOCALDATA%\\cash-flow\\backup\n";
         fs::write(root.join("cash-flow.ini"), config)?;
         let directories = application_directories(&root)?;
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
         assert_eq!(directories.data, local.join("cash-flow").join("data"));
         assert_eq!(directories.backup, local.join("cash-flow").join("backup"));
         fs::write(root.join("cash-flow.ini"), "[main]\n")?;
@@ -1640,7 +1815,7 @@ mod tests {
     #[test]
     fn user_paths_do_not_use_executable_directory_or_migrate_legacy_data(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없습니다.")?;
+        let local = dirs::data_local_dir().ok_or("로컬 데이터 폴더를 찾을 수 없어.")?;
         let directories = application_directories(FsPath::new("/unused-executable"))?;
         assert_eq!(directories.data, local.join("cash-flow").join("data"));
         assert_eq!(directories.backup, local.join("cash-flow").join("backup"));

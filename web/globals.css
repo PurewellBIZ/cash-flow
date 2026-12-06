@@ -1080,6 +1080,41 @@ button.cancel-edit {
     gap: 12px
 }
 
+.category-picker-add {
+    margin-left: 6px;
+    padding: 2px 6px;
+    white-space: nowrap;
+    font-weight: 700
+}
+
+.category-picker-add-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    margin-top: 8px
+}
+
+.category-picker-add-form label {
+    flex: 1 1 120px;
+    min-width: 0
+}
+
+.category-picker-add-form output,
+.category-picker-add-form input {
+    display: block;
+    width: 100%
+}
+
+.category-picker-add-form output {
+    min-height: 28px;
+    padding: 5px 8px;
+    color: #526174;
+    background: #e9edf2;
+    border: 1px solid #bdc9d8;
+    border-radius: 3px
+}
+
 .modal-header h2 {
     margin: 0;
     font-size: calc(18px * var(--font-scale, 1))
@@ -1871,6 +1906,10 @@ button.cancel-edit {
 
 .category-action-cell {
     text-align: center
+}
+
+.category-action-cell button + button {
+    margin-left: 4px
 }
 
 .category-select-placeholder {

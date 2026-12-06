@@ -47,7 +47,9 @@ fn main() {
                 if restart {
                     std::process::Command::new(std::env::current_exe()?)
                         .spawn()
-                        .map_err(|err| format!("복원은 완료됐지만 재시작에 실패했습니다. 직접 실행해 주세요: {err}"))?;
+                        .map_err(|err| {
+                            format!("복원은 완료됐지만 재시작에 실패했어. 직접 실행해야 해: {err}")
+                        })?;
                 }
                 Ok(())
             })
@@ -63,7 +65,7 @@ fn main() {
 
 #[cfg(windows)]
 fn show_startup_error(err: &dyn std::error::Error) {
-    let text = menu_text(&format!("프로그램을 시작할 수 없습니다: {err}"));
+    let text = menu_text(&format!("프로그램을 시작할 수 없어: {err}"));
     let title = menu_text("Cash Flow 오류");
     unsafe {
         MessageBoxW(
@@ -77,7 +79,7 @@ fn show_startup_error(err: &dyn std::error::Error) {
 
 #[cfg(not(windows))]
 fn show_startup_error(err: &dyn std::error::Error) {
-    eprintln!("프로그램을 시작할 수 없습니다: {err}");
+    eprintln!("프로그램을 시작할 수 없어: {err}");
 }
 
 #[tokio::main]
@@ -117,13 +119,13 @@ async fn run(instance: &mut single_instance::Instance) -> Result<bool, Box<dyn s
         let plan = result?;
         if let Some(plan) = plan {
             let db = Arc::try_unwrap(db)
-                .map_err(|_| "데이터베이스가 아직 사용 중입니다.")?
+                .map_err(|_| "데이터베이스가 아직 사용 중이야.")?
                 .into_inner()
-                .map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
+                .map_err(|_| "데이터베이스 잠금에 실패했어.")?;
             db.close()
-                .map_err(|(_, err)| format!("데이터베이스를 닫지 못했습니다: {err}"))?;
+                .map_err(|(_, err)| format!("데이터베이스를 닫지 못했어: {err}"))?;
             restore_windows::restore(&plan)
-                .map_err(|err| format!("복원 실패. 앱을 다시 실행해 주세요: {err}"))?;
+                .map_err(|err| format!("복원 실패. 앱을 다시 실행해야 해: {err}"))?;
             return Ok(true);
         }
         Ok(false)
