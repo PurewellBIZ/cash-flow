@@ -6,7 +6,7 @@ const eventCategories = [['ledger', '가계부'], ['account', '통장'], ['card'
 export function monthGridDates(month) {
     const first = new Date(`${month}-01T00:00:00Z`);
     if (!Number.isFinite(first.getTime()) || first.toISOString().slice(0, 7) !== month) {
-        throw Error('조회 월이 올바르지 않아.');
+        throw Error('조회 월이 올바르지 않습니다.');
     }
     const cursor = new Date(first);
     cursor.setUTCDate(1 - cursor.getUTCDay());
@@ -237,7 +237,7 @@ export async function calendar(version, initialMonth = '') {
         const runLoad = () => loadMonth().catch((error) => showError(error, version, '달력'));
         monthInput.onchange = () => {
             if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput.value)) {
-                showError(Error('조회 월이 올바르지 않아.'), version, '달력');
+                showError(Error('조회 월이 올바르지 않습니다.'), version, '달력');
                 return;
             }
             month = monthInput.value;

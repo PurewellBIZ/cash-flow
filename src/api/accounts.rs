@@ -80,10 +80,10 @@ pub(super) struct AccountTransferInput {
 fn text(value: Option<String>, label: &str, required: bool) -> Result<Option<String>, String> {
     let value = value.unwrap_or_default().trim().to_string();
     if required && value.is_empty() {
-        return Err(format!("{label}을 입력해야 해."));
+        return Err(format!("{label}을 입력해야 합니다."));
     }
     if value.chars().count() > 65535 {
-        return Err(format!("{label}이 너무 길어."));
+        return Err(format!("{label}이 너무 깁니다."));
     }
     Ok((!value.is_empty()).then_some(value))
 }
@@ -95,7 +95,7 @@ fn integer(value: Option<String>, label: &str, default: i64) -> Result<i64, Stri
     }
     value
         .parse::<i64>()
-        .map_err(|_| format!("{label}은 범위 내의 정수로 입력해야 해."))
+        .map_err(|_| format!("{label}은 범위 내의 정수로 입력해야 합니다."))
 }
 
 fn method_id(query: &HashMap<String, String>) -> Result<i64, Response> {
@@ -103,7 +103,7 @@ fn method_id(query: &HashMap<String, String>) -> Result<i64, Response> {
         .get("id")
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|id| *id > 0 && *id <= i32::MAX as i64)
-        .ok_or_else(|| error("유효한 번호가 필요해.", StatusCode::BAD_REQUEST))
+        .ok_or_else(|| error("유효한 번호가 필요합니다.", StatusCode::BAD_REQUEST))
 }
 
 fn kind_config(kind: &str) -> Option<(&'static str, &'static str, &'static str)> {
@@ -145,7 +145,7 @@ fn sort_position(value: Option<String>) -> Result<Option<usize>, String> {
                 .parse::<usize>()
                 .ok()
                 .filter(|position| *position > 0)
-                .ok_or_else(|| "순번은 1 이상의 정수로 입력해야 해.".to_string())
+                .ok_or_else(|| "순번은 1 이상의 정수로 입력해야 합니다.".to_string())
         })
         .transpose()
 }
@@ -161,7 +161,7 @@ fn account_date(
             && !NaiveDate::parse_from_str(date, "%Y-%m-%d")
                 .is_ok_and(|parsed| parsed.format("%Y-%m-%d").to_string() == date)
         {
-            return Err(format!("{label}을 올바른 날짜로 입력해야 해."));
+            return Err(format!("{label}을 올바른 날짜로 입력해야 합니다."));
         }
     }
     Ok(value)
@@ -181,7 +181,7 @@ fn save_account(
         ) {
             Ok(dates) => dates,
             Err(rusqlite::Error::QueryReturnedNoRows) => {
-                return error("통장을 찾을 수 없어.", StatusCode::NOT_FOUND)
+                return error("통장을 찾을 수 없습니다.", StatusCode::NOT_FOUND)
             }
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
@@ -194,7 +194,7 @@ fn save_account(
             None | Some("") => None,
             Some("1") => Some(1),
             Some("0") => Some(0),
-            _ => return Err("사용여부를 확인해야 해.".to_string()),
+            _ => return Err("사용여부를 확인해야 합니다.".to_string()),
         };
         Ok((
             text(input.bank, "금융기관", true)?,
@@ -225,7 +225,7 @@ fn save_account(
     let limit = ids.len() + usize::from(id.is_none());
     if position.is_some_and(|position| position > limit) {
         return error(
-            format!("순번은 1부터 {limit}까지 입력해야 해."),
+            format!("순번은 1부터 {limit}까지 입력해야 합니다."),
             StatusCode::BAD_REQUEST,
         );
     }
@@ -259,12 +259,12 @@ fn optional_limit(value: Option<String>, label: &str) -> Result<Option<i64>, Str
         return Ok(None);
     }
     if !value.chars().all(|character| character.is_ascii_digit()) {
-        return Err(format!("{label}은 0 이상의 정수로 입력해야 해."));
+        return Err(format!("{label}은 0 이상의 정수로 입력해야 합니다."));
     }
     value
         .parse::<i64>()
         .map(Some)
-        .map_err(|_| format!("{label}이 저장 가능한 범위를 벗어났어."))
+        .map_err(|_| format!("{label}이 저장 가능한 범위를 벗어났습니다."))
 }
 
 fn expiry_text(year: Option<i64>, month: Option<i64>) -> String {
@@ -292,7 +292,7 @@ fn save_card(
         ) {
             Ok(value) => value,
             Err(rusqlite::Error::QueryReturnedNoRows) => {
-                return error("결제수단을 찾을 수 없어.", StatusCode::NOT_FOUND)
+                return error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND)
             }
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
@@ -307,22 +307,22 @@ fn save_card(
             .account_id
             .and_then(|value| value.parse::<i64>().ok())
             .filter(|value| *value > 0)
-            .ok_or("연결 통장을 선택해야 해.")?;
+            .ok_or("연결 통장을 선택해야 합니다.")?;
         let password = text(input.card_password, "카드비밀번호", false)?;
         let cvc = text(input.cvc, "CVC", false)?;
         if cvc.as_ref().is_some_and(|value| {
             !(3..=4).contains(&value.len()) || !value.chars().all(|c| c.is_ascii_digit())
         }) {
-            return Err("CVC는 3~4자리 숫자로 입력해야 해.".to_string());
+            return Err("CVC는 3~4자리 숫자로 입력해야 합니다.".to_string());
         }
         let expiry = text(input.expiry, "유효기간", false)?;
         let (expiry_year, expiry_month) = match expiry {
             Some(value) if value == expiry_text(old_expiry.0, old_expiry.1) => old_expiry,
             Some(value) => {
                 let date = NaiveDate::parse_from_str(&format!("{value}-01"), "%Y-%m-%d")
-                    .map_err(|_| "유효기간을 확인해야 해.".to_string())?;
+                    .map_err(|_| "유효기간을 확인해야 합니다.".to_string())?;
                 if date.format("%Y-%m").to_string() != value {
-                    return Err("유효기간을 확인해야 해.".to_string());
+                    return Err("유효기간을 확인해야 합니다.".to_string());
                 }
                 use chrono::Datelike;
                 (Some(i64::from(date.year())), Some(i64::from(date.month())))
@@ -333,13 +333,13 @@ fn save_card(
             .map(|value| {
                 let day = value.trim_end_matches('일').trim();
                 if day.is_empty() || !day.chars().all(|c| c.is_ascii_digit()) {
-                    return Err("결제일은 1~31일로 입력해야 해.".to_string());
+                    return Err("결제일은 1~31일로 입력해야 합니다.".to_string());
                 }
                 day.parse::<u8>()
                     .ok()
                     .filter(|day| (1..=31).contains(day))
                     .map(|day| day.to_string())
-                    .ok_or_else(|| "결제일은 1~31일로 입력해야 해.".to_string())
+                    .ok_or_else(|| "결제일은 1~31일로 입력해야 합니다.".to_string())
             })
             .transpose()?;
         let parts = [
@@ -358,7 +358,7 @@ fn save_card(
                 parts[index]
                     .as_deref()
                     .and_then(|value| value.parse::<i64>().ok())
-                    .ok_or_else(|| "청구기간을 모두 입력해야 해.".to_string())
+                    .ok_or_else(|| "청구기간을 모두 입력해야 합니다.".to_string())
             };
             let (start_month, start_day, end_month, end_day) =
                 (parse(0)?, parse(1)?, parse(2)?, parse(3)?);
@@ -368,7 +368,7 @@ fn save_card(
                 || !(1..=31).contains(&end_day)
                 || (start_month, start_day) > (end_month, end_day)
             {
-                return Err("올바른 청구기간을 입력해야 해.".to_string());
+                return Err("올바른 청구기간을 입력해야 합니다.".to_string());
             }
             Some((start_month, start_day, end_month, end_day))
         };
@@ -418,7 +418,7 @@ fn save_card(
         |row| row.get::<_, bool>(0),
     ) {
         Ok(true) => {}
-        Ok(false) => return error("연결할 통장을 찾을 수 없어.", StatusCode::CONFLICT),
+        Ok(false) => return error("연결할 통장을 찾을 수 없습니다.", StatusCode::CONFLICT),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
     let (start_month, start_day, end_month, end_day) = period
@@ -435,7 +435,7 @@ fn save_card(
     let limit = ids.len() + usize::from(id.is_none());
     if position.is_some_and(|position| position > limit) {
         return error(
-            format!("순번은 1부터 {limit}까지 입력해야 해."),
+            format!("순번은 1부터 {limit}까지 입력해야 합니다."),
             StatusCode::BAD_REQUEST,
         );
     }
@@ -451,7 +451,7 @@ fn save_card(
         )
     };
     match result {
-        Ok(0) => return error("결제수단을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => return error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => {}
         Err(e) => return error(e.to_string(), StatusCode::CONFLICT),
     }
@@ -520,7 +520,7 @@ fn move_method(state: AppState, input: AccountOrderInput, kind: &str) -> Respons
     };
     if input.id <= 0 || !matches!(input.direction.as_str(), "up" | "down") {
         return error(
-            format!("{label}과 이동 방향을 확인해야 해."),
+            format!("{label}과 이동 방향을 확인해야 합니다."),
             StatusCode::BAD_REQUEST,
         );
     }
@@ -538,7 +538,10 @@ fn move_method(state: AppState, input: AccountOrderInput, kind: &str) -> Respons
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     let Some(index) = ids.iter().position(|id| *id == input.id) else {
-        return error(format!("{label}을 찾을 수 없어."), StatusCode::NOT_FOUND);
+        return error(
+            format!("{label}을 찾을 수 없습니다."),
+            StatusCode::NOT_FOUND,
+        );
     };
     let neighbor = if input.direction == "up" {
         index.checked_sub(1)
@@ -546,7 +549,7 @@ fn move_method(state: AppState, input: AccountOrderInput, kind: &str) -> Respons
         index.checked_add(1).filter(|next| *next < ids.len())
     };
     let Some(neighbor) = neighbor else {
-        return error("더 이상 이동할 수 없어.", StatusCode::CONFLICT);
+        return error("더 이상 이동할 수 없습니다.", StatusCode::CONFLICT);
     };
     ids.swap(index, neighbor);
     if let Err(e) = write_method_order(&tx, kind, &ids) {
@@ -563,7 +566,7 @@ pub(super) async fn cards(State(state): State<AppState>) -> Response {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,''),card_number,account_id,memo FROM cards ORDER BY sort_order,id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,''),card_number,account_id,memo,billing_start_month,billing_start_day,billing_end_month,billing_end_day FROM cards ORDER BY sort_order,id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
     let rows = stmt
         .query_map([], |r| {
             let id = r.get::<_, i64>(0)?;
@@ -576,6 +579,10 @@ pub(super) async fn cards(State(state): State<AppState>) -> Response {
                 "card_number": r.get::<_, Option<String>>(4)?,
                 "account_id": r.get::<_, Option<i64>>(5)?,
                 "memo": r.get::<_, Option<String>>(6)?,
+                "billing_start_month": r.get::<_, Option<i64>>(7)?,
+                "billing_start_day": r.get::<_, Option<i64>>(8)?,
+                "billing_end_month": r.get::<_, Option<i64>>(9)?,
+                "billing_end_day": r.get::<_, Option<i64>>(10)?,
                 "payment": payment,
             }))
         })
@@ -593,7 +600,7 @@ pub(super) async fn account_entries(
 ) -> Response {
     let from = match query.from {
         Some(from) if NaiveDate::parse_from_str(&from, "%Y-%m-%d").is_err() => {
-            return error("from=YYYY-MM-DD가 필요해.", StatusCode::BAD_REQUEST);
+            return error("from=YYYY-MM-DD가 필요합니다.", StatusCode::BAD_REQUEST);
         }
         from => from,
     };
@@ -609,7 +616,7 @@ pub(super) async fn account_entries(
         )
         .unwrap_or(0);
     if exists == 0 {
-        return error("통장을 찾을 수 없어.", StatusCode::NOT_FOUND);
+        return error("통장을 찾을 수 없습니다.", StatusCode::NOT_FOUND);
     }
     let mut statement = match db.prepare(
         "WITH balances AS (
@@ -656,10 +663,10 @@ pub(super) async fn account_entries(
 
 fn validate_entry(input: &AccountEntryInput) -> Result<(), String> {
     if input.date.len() != 10 || input.title.trim().is_empty() {
-        return Err("거래일자와 적요가 필요해.".to_string());
+        return Err("거래일자와 적요가 필요합니다.".to_string());
     }
     if input.deposit < 0 || input.withdrawal < 0 {
-        return Err("입금액과 출금액은 0 이상이어야 해.".to_string());
+        return Err("입금액과 출금액은 0 이상이어야 합니다.".to_string());
     }
     Ok(())
 }
@@ -675,7 +682,7 @@ fn validate_entry_category(db: &Connection, code: Option<&str>) -> Result<(), Re
             .unwrap_or(0);
         if exists == 0 {
             return Err(error(
-                "선택한 계정코드를 찾을 수 없어.",
+                "선택한 계정코드를 찾을 수 없습니다.",
                 StatusCode::BAD_REQUEST,
             ));
         }
@@ -695,7 +702,7 @@ pub(super) async fn transfer_accounts(
         || input.amount <= 0
         || input.fee < 0
     {
-        return error("이체 정보를 확인해야 해.", StatusCode::BAD_REQUEST);
+        return error("이체 정보를 확인해야 합니다.", StatusCode::BAD_REQUEST);
     }
     let withdrawal = match input.amount.checked_add(input.fee) {
         Some(value) => value,
@@ -716,7 +723,7 @@ pub(super) async fn transfer_accounts(
     );
     match count {
         Ok(2) => {}
-        Ok(_) => return error("통장을 찾을 수 없어.", StatusCode::BAD_REQUEST),
+        Ok(_) => return error("통장을 찾을 수 없습니다.", StatusCode::BAD_REQUEST),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
     for (account, deposit, withdrawal) in [
@@ -779,7 +786,7 @@ pub(super) async fn update_account_entry(
         "UPDATE account_entries SET date=?,title=?,deposit=?,withdrawal=?,category_code=?,memo=? WHERE id=? AND account_id=?",
         params![input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo, entry, id],
     ) {
-        Ok(0) => error("통장 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }
@@ -797,7 +804,7 @@ pub(super) async fn delete_account_entry(
         "DELETE FROM account_entries WHERE id=? AND account_id=?",
         params![entry, id],
     ) {
-        Ok(0) => error("통장 거래를 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
     }
@@ -858,7 +865,7 @@ pub(super) async fn payment_method_get(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Some((_, _, _)) = kind_config(&kind) else {
-        return error("지원하지 않는 결제수단이야.", StatusCode::NOT_FOUND);
+        return error("지원하지 않는 결제수단입니다.", StatusCode::NOT_FOUND);
     };
     let id = match method_id(&query) {
         Ok(id) => id,
@@ -925,7 +932,7 @@ pub(super) async fn payment_method_get(
     match row {
         Ok(value) => Json(value).into_response(),
         Err(rusqlite::Error::QueryReturnedNoRows) => {
-            error("결제수단을 찾을 수 없어.", StatusCode::NOT_FOUND)
+            error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND)
         }
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -937,7 +944,7 @@ pub(super) async fn payment_method_create(
     Json(input): Json<PaymentMethodInput>,
 ) -> Response {
     let Some((table, entries, entry_key)) = kind_config(&kind) else {
-        return error("지원하지 않는 결제수단이야.", StatusCode::NOT_FOUND);
+        return error("지원하지 않는 결제수단입니다.", StatusCode::NOT_FOUND);
     };
     let mut db = match lock_db(&state) {
         Ok(db) => db,
@@ -949,7 +956,7 @@ pub(super) async fn payment_method_create(
         |row| row.get::<_, i64>(0),
     ) {
         Ok(value) if value <= i32::MAX as i64 => value,
-        Ok(_) => return error("번호를 더 이상 생성할 수 없어.", StatusCode::CONFLICT),
+        Ok(_) => return error("번호를 더 이상 생성할 수 없습니다.", StatusCode::CONFLICT),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     if kind == "accounts" {
@@ -965,7 +972,7 @@ pub(super) async fn payment_method_update(
     Json(input): Json<PaymentMethodInput>,
 ) -> Response {
     let Some((_, _, _)) = kind_config(&kind) else {
-        return error("지원하지 않는 결제수단이야.", StatusCode::NOT_FOUND);
+        return error("지원하지 않는 결제수단입니다.", StatusCode::NOT_FOUND);
     };
     let id = match method_id(&query) {
         Ok(id) => id,
@@ -987,7 +994,7 @@ pub(super) async fn payment_method_delete(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Some((table, entries, entry_key)) = kind_config(&kind) else {
-        return error("지원하지 않는 결제수단이야.", StatusCode::NOT_FOUND);
+        return error("지원하지 않는 결제수단입니다.", StatusCode::NOT_FOUND);
     };
     let id = match method_id(&query) {
         Ok(id) => id,
@@ -1012,7 +1019,7 @@ pub(super) async fn payment_method_delete(
         };
         if linked != 0 {
             return error(
-                "연결된 카드가 있어 통장을 삭제할 수 없어.",
+                "연결된 카드가 있어 통장을 삭제할 수 없습니다.",
                 StatusCode::CONFLICT,
             );
         }
@@ -1022,7 +1029,7 @@ pub(super) async fn payment_method_delete(
         transaction.execute(&format!("DELETE FROM {table} WHERE id=?"), [id])
     })();
     match result {
-        Ok(0) => error("결제수단을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(0) => error("결제수단을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => match transaction.commit() {
             Ok(_) => Json(json!({"ok": true})).into_response(),
             Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),

@@ -119,7 +119,7 @@ export async function search(version) {
             }
         }
         empty.hidden = !result || result.rows.length > 0;
-        empty.textContent = result ? '검색 결과가 없어.' : '검색 조건을 입력하고 검색해야 해.';
+        empty.textContent = result ? '검색 결과가 없습니다.' : '검색 조건을 입력하고 검색해야 합니다.';
         summary.hidden = !result;
         if (result) {
             const netAmount = BigInt(result.net_amount);
@@ -199,11 +199,11 @@ export async function search(version) {
         let url;
         let cleanup = () => {};
         try {
-            if (!window.ipc?.postMessage) throw Error('CSV 저장 기능을 사용할 수 없어.');
+            if (!window.ipc?.postMessage) throw Error('CSV 저장 기능을 사용할 수 없습니다.');
             const response = await fetch('/api/ledger/search.csv?' + searchParams(submitted, 1));
             if (!response.ok) {
                 const data = await response.json();
-                throw Error(data.error || 'CSV를 생성하지 못했어.');
+                throw Error(data.error || 'CSV를 생성하지 못했습니다.');
             }
             const blob = await response.blob();
             if (!form.isConnected) return;
@@ -216,7 +216,7 @@ export async function search(version) {
                     link.click();
                 };
                 const onDone = (event) => {
-                    if (event.detail === 'failed') reject(Error('CSV 저장에 실패했어.'));
+                    if (event.detail === 'failed') reject(Error('CSV 저장에 실패했습니다.'));
                     else resolve();
                 };
                 cleanup = () => {

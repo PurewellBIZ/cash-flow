@@ -101,7 +101,7 @@ test('auto fills each default budget with the rounded three-month average', asyn
     for (const index of [4, 5]) {
         field(index, '.budgets-auto').onclick();
         assert.equal(field(index, '.budgets-amount-input').value, '123');
-        assert.match(nodes.get('.budgets-error').textContent, /예산 금액으로 입력할 수 없어/);
+        assert.match(nodes.get('.budgets-error').textContent, /예산 금액으로 입력할 수 없습니다/);
     }
 
     nodes.get('#budgets-form').onsubmit({ preventDefault() {} });

@@ -55,7 +55,7 @@ struct WindowSettings {
 fn load_window_settings(db: &Db) -> Result<WindowSettings, Box<dyn std::error::Error>> {
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
     let (width, height, mode): (String, String, String) = db.query_row(
         "SELECT
             (SELECT setting_value FROM settings WHERE setting_key='window_width'),
@@ -66,16 +66,16 @@ fn load_window_settings(db: &Db) -> Result<WindowSettings, Box<dyn std::error::E
     )?;
     let width = width
         .parse::<u32>()
-        .map_err(|_| std::io::Error::other("저장된 창 너비 설정이 올바르지 않아."))?
+        .map_err(|_| std::io::Error::other("저장된 창 너비 설정이 올바르지 않습니다."))?
         .max(MIN_WINDOW_WIDTH);
     let height = height
         .parse::<u32>()
-        .map_err(|_| std::io::Error::other("저장된 창 높이 설정이 올바르지 않아."))?
+        .map_err(|_| std::io::Error::other("저장된 창 높이 설정이 올바르지 않습니다."))?
         .max(MIN_WINDOW_HEIGHT);
     let mode = match mode.as_str() {
         "normal" => WindowMode::Normal,
         "fullscreen" => WindowMode::Fullscreen,
-        _ => return Err(std::io::Error::other("저장된 창 모드 설정이 올바르지 않아.").into()),
+        _ => return Err(std::io::Error::other("저장된 창 모드 설정이 올바르지 않습니다.").into()),
     };
     Ok(WindowSettings {
         width,
@@ -94,7 +94,7 @@ fn save_window_size(
     let height = (size.height.round() as u32).max(MIN_WINDOW_HEIGHT);
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
     db.execute(
         "INSERT INTO settings(setting_key,setting_value) VALUES
             ('window_width',?),('window_height',?)
@@ -126,7 +126,7 @@ fn set_window_mode(
     };
     let db = db
         .lock()
-        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했어."))?;
+        .map_err(|_| std::io::Error::other("데이터베이스 잠금에 실패했습니다."))?;
     db.execute(
         "INSERT INTO settings(setting_key,setting_value) VALUES('window_mode',?)
          ON CONFLICT(setting_key) DO UPDATE SET
@@ -144,7 +144,7 @@ fn set_window_mode(
 fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     let db = db
         .lock()
-        .map_err(|_| "데이터베이스 잠금에 실패했어.".to_owned())?;
+        .map_err(|_| "데이터베이스 잠금에 실패했습니다.".to_owned())?;
     let value: Option<String> = db
         .query_row(
             "SELECT setting_value FROM settings WHERE setting_key='confirm_exit'",
@@ -156,7 +156,7 @@ fn should_confirm_exit(db: &Db) -> Result<bool, String> {
     match value.as_deref() {
         None | Some("yes") => Ok(true),
         Some("no") => Ok(false),
-        Some(_) => Err("종료 확인 설정이 올바르지 않아.".to_owned()),
+        Some(_) => Err("종료 확인 설정이 올바르지 않습니다.".to_owned()),
     }
 }
 
@@ -173,7 +173,7 @@ fn open_directory(path: &FsPath) -> Result<(), String> {
         .map_err(|err| err.to_string())?
         .success()
         .then_some(())
-        .ok_or_else(|| "폴더 열기 명령이 실패했어.".to_owned())
+        .ok_or_else(|| "폴더 열기 명령이 실패했습니다.".to_owned())
 }
 
 fn csv_destination(directory: &FsPath) -> PathBuf {
@@ -222,7 +222,7 @@ pub(crate) fn run(
     let url = format!("http://{addr}/");
     let notices_url = format!("http://{addr}/api/third-party-notices");
     let data_directory = dirs::data_local_dir()
-        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없어.")?
+        .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
         .join("cash-flow")
         .join("WebView");
     let mut web_context = WebContext::new(Some(data_directory));
@@ -237,8 +237,7 @@ pub(crate) fn run(
     let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
     let ipc_current_page = Rc::clone(&current_page);
 
-    let webview = WebViewBuilder::new(&window)
-        .with_web_context(&mut web_context)
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(&url)
         .with_clipboard(true)
         .with_ipc_handler(move |request| {
@@ -290,7 +289,7 @@ pub(crate) fn run(
                 eprintln!("CSV 저장 결과 전달 실패: {err}");
             }
         })
-        .build()?;
+        .build(&window)?;
 
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();
@@ -300,7 +299,7 @@ pub(crate) fn run(
         let _ = &menu;
         match event {
             Event::LoopDestroyed => {
-                eprintln!("데스크톱 이벤트 루프가 종료됐어.");
+                eprintln!("데스크톱 이벤트 루프가 종료됐습니다.");
             }
             Event::WindowEvent {
                 window_id,
@@ -327,12 +326,12 @@ pub(crate) fn run(
                 match should_confirm_exit(&db) {
                     Ok(false) => {}
                     Ok(true) => {}
-                    Err(err) => eprintln!("종료 확인 설정을 읽지 못했어: {err}"),
+                    Err(err) => eprintln!("종료 확인 설정을 읽지 못했습니다: {err}"),
                 }
                 *control_flow = match save_last_page(&db, &current_page.borrow()) {
                     Ok(()) => ControlFlow::Exit,
                     Err(err) => {
-                        eprintln!("최근 사용한 페이지를 저장하지 못했어: {err}");
+                        eprintln!("최근 사용한 페이지를 저장하지 못했습니다: {err}");
                         ControlFlow::Wait
                     }
                 };
@@ -369,7 +368,7 @@ pub(crate) fn run(
                 };
                 if let Some(mode) = mode {
                     if let Err(err) = set_window_mode(&db, &window, mode) {
-                        eprintln!("창 모드를 저장하지 못했어: {err}");
+                        eprintln!("창 모드를 저장하지 못했습니다: {err}");
                     } else if command == TOGGLE_WINDOW_MODE {
                         let script = match mode {
                             WindowMode::Normal => "(function(){const select=document.querySelector('#window-mode');if(select)select.value='normal';})()",
@@ -386,12 +385,12 @@ pub(crate) fn run(
                     *control_flow = match save_last_page(&db, &current_page.borrow()) {
                         Ok(()) => ControlFlow::Exit,
                         Err(err) => {
-                            eprintln!("최근 사용한 페이지를 저장하지 못했어: {err}");
+                            eprintln!("최근 사용한 페이지를 저장하지 못했습니다: {err}");
                             ControlFlow::Wait
                         }
                     };
                 } else if !unlocked.load(Ordering::Acquire) {
-                    eprintln!("비밀번호를 먼저 입력해야 해.");
+                    eprintln!("비밀번호를 먼저 입력해야 합니다.");
                 } else if command == OPEN_CALENDAR_UPDATE {
                     if let Err(err) = calendar_update.start(&window, &webview, &db, &paths, calendar_proxy.clone()) {
                         eprintln!("달력 업데이트 실패: {err}");
@@ -399,7 +398,7 @@ pub(crate) fn run(
                 } else if command == OPEN_THIRD_PARTY_NOTICES {
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {
                         Ok(notice) => notice_windows.push(notice),
-                        Err(err) => eprintln!("오픈소스 알림 창을 열지 못했어: {err}"),
+                        Err(err) => eprintln!("오픈소스 알림 창을 열지 못했습니다: {err}"),
                     }
                 } else if command == SAVE_SEARCH_CSV {
                     let directory = dirs::download_dir()
@@ -412,7 +411,7 @@ pub(crate) fn run(
                         .and_then(|connection| connection.path().map(ToOwned::to_owned))
                     {
                         if destination.exists() && same_file(&destination, FsPath::new(&live)).unwrap_or(false) {
-                            Err("사용 중인 데이터베이스에는 저장할 수 없어.".to_owned())
+                            Err("사용 중인 데이터베이스에는 저장할 수 없습니다.".to_owned())
                         } else {
                             Ok(destination)
                         }
@@ -430,7 +429,7 @@ pub(crate) fn run(
                             }
                         }
                         Err(err) => {
-                            eprintln!("CSV 저장을 시작할 수 없어: {err}");
+                            eprintln!("CSV 저장을 시작할 수 없습니다: {err}");
                             let script = "window.dispatchEvent(new CustomEvent('cashflow-csv-done',{detail:'cancelled'}))";
                             let _ = webview.evaluate_script(script);
                         }
@@ -442,12 +441,12 @@ pub(crate) fn run(
                             "window.dispatchEvent(new CustomEvent('cashflow-csv-done',{{detail:'{detail}'}}))"
                         );
                         if let Err(err) = webview.evaluate_script(&script) {
-                            eprintln!("CSV 저장 결과를 표시할 수 없어: {err}");
+                            eprintln!("CSV 저장 결과를 표시할 수 없습니다: {err}");
                         }
                     }
                 } else if command == OPEN_CALCULATOR {
                     if let Err(err) = crate::system_calculator::open() {
-                        eprintln!("계산기를 실행하지 못했어: {err}");
+                        eprintln!("계산기를 실행하지 못했습니다: {err}");
                     }
                 } else if command == OPEN_DATA_DIRECTORY || command == OPEN_BACKUP_DIRECTORY {
                     let path = if command == OPEN_DATA_DIRECTORY {
@@ -456,7 +455,7 @@ pub(crate) fn run(
                         &paths.backup
                     };
                     if let Err(err) = open_directory(path) {
-                        eprintln!("폴더를 열지 못했어: {err}");
+                        eprintln!("폴더를 열지 못했습니다: {err}");
                     }
                 } else if let Some(script) = menu_script(command) {
                     if let Err(err) = webview.evaluate_script(script) {

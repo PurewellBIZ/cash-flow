@@ -69,7 +69,7 @@ impl Card {
 
 fn add(left: i64, right: i64) -> Result<i64, String> {
     left.checked_add(right)
-        .ok_or_else(|| "합계가 저장 가능한 정수 범위를 벗어났어.".to_string())
+        .ok_or_else(|| "합계가 저장 가능한 정수 범위를 벗어났습니다.".to_string())
 }
 
 fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
@@ -83,20 +83,20 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
         .parse::<u32>()
         .ok()
         .filter(|day| (1..=28).contains(day))
-        .ok_or("결산일 설정이 올바르지 않아.")?;
+        .ok_or("결산일 설정이 올바르지 않습니다.")?;
     let this_start = today
         .with_day(settle_day)
-        .ok_or("결산 기간이 올바르지 않아.")?;
+        .ok_or("결산 기간이 올바르지 않습니다.")?;
     let start = if today < this_start {
         this_start.checked_sub_months(Months::new(1))
     } else {
         Some(this_start)
     }
-    .ok_or("결산 기간이 지원 범위를 벗어났어.")?;
+    .ok_or("결산 기간이 지원 범위를 벗어났습니다.")?;
     let end = start
         .checked_add_months(Months::new(1))
         .and_then(|date| date.pred_opt())
-        .ok_or("결산 기간이 지원 범위를 벗어났어.")?;
+        .ok_or("결산 기간이 지원 범위를 벗어났습니다.")?;
     let today_text = today.format("%Y-%m-%d").to_string();
     let start_text = start.format("%Y-%m-%d").to_string();
 
@@ -123,7 +123,7 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
         balance = add(balance, deposit)?;
         balance = balance
             .checked_sub(withdrawal)
-            .ok_or("통장 잔액이 정수 범위를 벗어났어.")?;
+            .ok_or("통장 잔액이 정수 범위를 벗어났습니다.")?;
     }
     let mut income = 0;
     let mut expense = 0;
@@ -142,7 +142,7 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
     }
     let net = income
         .checked_sub(expense)
-        .ok_or("결산 순수지가 정수 범위를 벗어났어.")?;
+        .ok_or("결산 순수지가 정수 범위를 벗어났습니다.")?;
 
     let mut cards = Vec::<Card>::new();
     let mut indices = HashMap::new();
@@ -201,7 +201,7 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
     }
     let remainder = balance
         .checked_sub(unpaid)
-        .ok_or("차감 결과가 정수 범위를 벗어났어.")?;
+        .ok_or("차감 결과가 정수 범위를 벗어났습니다.")?;
     let budget_month = &start_text[..7];
     let budgets = super::budgets::load_effective_budgets(db, budget_month)?;
     let mut expense_codes_stmt = db
@@ -222,7 +222,7 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
         Some(total) => {
             let remaining = total
                 .checked_sub(expense)
-                .ok_or("잔여 예산이 저장 가능한 정수 범위를 벗어났어.")?;
+                .ok_or("잔여 예산이 저장 가능한 정수 범위를 벗어났습니다.")?;
             Some(json!({
                 "month": budget_month,
                 "total": total.to_string(),
@@ -258,7 +258,7 @@ pub(super) async fn dashboard(State(state): State<AppState>) -> Response {
     match calculate(&db, Local::now().date_naive()) {
         Ok(result) => Json(result).into_response(),
         Err(err) => error(
-            format!("요약을 계산할 수 없어: {err}"),
+            format!("요약을 계산할 수 없습니다: {err}"),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
     }

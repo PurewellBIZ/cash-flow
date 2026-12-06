@@ -46,6 +46,7 @@ function openTextEditor(field, trigger, modalTemplates, itemTemplates, items) {
         } else {
             input = document.createElement('textarea');
             input.rows = 3;
+            input.title = '메모에 #해시태그를 쓸 수 있습니다. 예: #여행';
             label.append(input);
         }
         const submit = document.createElement('button');
@@ -65,7 +66,7 @@ function openTextEditor(field, trigger, modalTemplates, itemTemplates, items) {
         form.onsubmit = (event) => {
             event.preventDefault();
             if (field === 'title' && !input.value.trim()) {
-                input.setCustomValidity('품목을 입력해야 해.');
+                input.setCustomValidity('품목을 입력해야 합니다.');
                 input.reportValidity();
                 return;
             }
@@ -89,8 +90,9 @@ export function attachRowSelection(body, {
     rowsById,
     ownerId = null,
     onUpdated,
+    onSelectionChange = () => {},
     isSelectable,
-    contextAction = null,
+    contextActions = [],
     onDuplicate = null,
 }) {
     const rows = [...body.querySelectorAll('tr.ledger-row')];
@@ -160,11 +162,11 @@ export function attachRowSelection(body, {
                 message.setAttribute('role', 'status');
                 copy.onclick = async () => {
                     try {
-                        if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없어.');
+                        if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없습니다.');
                         await navigator.clipboard.writeText(input.value);
-                        message.textContent = '복사했어.';
+                        message.textContent = '복사했습니다.';
                     } catch (error) {
-                        message.textContent = `복사하지 못했어: ${error.message}`;
+                        message.textContent = `복사하지 못했습니다: ${error.message}`;
                     }
                 };
                 result.append(input, copy);
@@ -180,13 +182,14 @@ export function attachRowSelection(body, {
             });
         };
     }
-    const actionItem = contextAction && document.createElement('button');
-    if (actionItem) {
-        actionItem.type = 'button';
-        actionItem.setAttribute('role', 'menuitem');
-        actionItem.textContent = contextAction.label;
-        menu.append(actionItem);
-    }
+    const actionItems = contextActions.map((action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.textContent = action.label;
+        menu.append(button);
+        return { action, button };
+    });
     const duplicateItem = onDuplicate && document.createElement('button');
     if (duplicateItem) {
         duplicateItem.type = 'button';
@@ -203,6 +206,7 @@ export function attachRowSelection(body, {
             row.classList.toggle('selected', isSelected);
             row.setAttribute('aria-selected', String(isSelected));
         });
+        onSelectionChange(selectedIds());
     };
     const closeMenu = () => {
         menu.hidden = true;
@@ -227,8 +231,8 @@ export function attachRowSelection(body, {
         );
         if (!code) return;
         const category = categories.find((item) => item.code === code);
-        if (!category) throw Error('선택한 계정과목을 찾을 수 없어.');
-        if (!confirm(`${ids.length}개를 [${category.code} ${category.name}]으로 한 번에 업데이트 할까?`)) return;
+        if (!category) throw Error('선택한 계정과목을 찾을 수 없습니다.');
+        if (!confirm(`${ids.length}개를 [${category.code} ${category.name}]으로 한 번에 업데이트 할까요?`)) return;
         await api('/api/categories/assign', {
             method: 'PUT',
             body: JSON.stringify({
@@ -258,8 +262,8 @@ export function attachRowSelection(body, {
                 if (value === null) return;
                 const label = field === 'memo' ? '메모를' : '품목을';
                 const warning = field === 'memo' && kind === 'ledger'
-                    ? '\n기존 메모 전체가 바뀌며 기존 #태그가 삭제될 수 있어.' : '';
-                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 할까?${warning}`)) return;
+                    ? '\n기존 메모 전체가 바뀌며 기존 #태그가 삭제될 수 있습니다.' : '';
+                if (!confirm(`${ids.length}개의 ${label} [${value || '빈 메모'}]으로 한 번에 업데이트 할까요?${warning}`)) return;
                 await api('/api/transactions/assign-text', {
                     method: 'PUT',
                     body: JSON.stringify({
@@ -274,11 +278,12 @@ export function attachRowSelection(body, {
             });
         };
     }
-    if (actionItem) {
-        actionItem.onclick = () => {
+    for (const { action, button } of actionItems) {
+        button.onclick = () => {
             const ids = selectedIds();
+            const trigger = menuTarget;
             closeMenu();
-            if (ids.length && contextAction.enabled(ids)) runAction(() => contextAction.run(ids));
+            if (ids.length && action.enabled(ids)) runAction(() => action.run(ids, trigger));
         };
     }
     if (duplicateItem) {
@@ -355,7 +360,9 @@ export function attachRowSelection(body, {
         }
         row.tabIndex = -1;
         menuTarget = row;
-        if (actionItem) actionItem.hidden = !contextAction.enabled(selectedIds());
+        for (const { action, button } of actionItems) {
+            button.hidden = !action.enabled(selectedIds());
+        }
         if (duplicateItem) duplicateItem.hidden = selectedIds().length !== 1;
         menu.hidden = false;
         const bounds = menu.getBoundingClientRect();

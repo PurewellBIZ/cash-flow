@@ -224,10 +224,10 @@ export async function recurring(version) {
             row.querySelector('.recurring-edit').onclick = () => editRule(rule);
             row.querySelector('.recurring-remove').disabled = rule.has_history;
             row.querySelector('.recurring-remove').title = rule.has_history
-                ? '반영 이력이 있는 규칙은 삭제할 수 없어.'
+                ? '반영 이력이 있는 규칙은 삭제할 수 없습니다.'
                 : '';
             row.querySelector('.recurring-remove').onclick = () => runAction(async () => {
-                if (!confirm(`「${rule.title}」 규칙을 삭제할까?`)) return;
+                if (!confirm(`「${rule.title}」 규칙을 삭제할까요?`)) return;
                 await api(`/api/recurring/${rule.id}`, { method: 'DELETE' });
                 if (managedId === rule.id) resetForm();
                 await refresh();
@@ -241,11 +241,11 @@ export async function recurring(version) {
             const id = Number(row.dataset.id);
             const amount = row.querySelector('.recurring-amount').value.replace(/,/g, '').trim();
             if (!/^\d+$/.test(amount) || BigInt(amount) > maxAmount) {
-                throw Error('금액은 0 이상의 정수로 입력해야 해.');
+                throw Error('금액은 0 이상의 정수로 입력해야 합니다.');
             }
             const date = row.querySelector('.recurring-date').value;
             if (!date || date.slice(0, 7) !== month) {
-                throw Error('예정일은 선택한 달 안에서 입력해야 해.');
+                throw Error('예정일은 선택한 달 안에서 입력해야 합니다.');
             }
             return {
                 rule_id: id,
@@ -376,7 +376,7 @@ export async function recurring(version) {
         const rule = currentData.rules.find((item) => item.id === managedId);
         if (!rule) return;
         runAction(async () => {
-            if (!confirm(`「${rule.title}」 규칙을 삭제할까?`)) return;
+            if (!confirm(`「${rule.title}」 규칙을 삭제할까요?`)) return;
             await api(`/api/recurring/${rule.id}`, { method: 'DELETE' });
             resetForm();
             await refresh();
@@ -412,10 +412,10 @@ export async function recurring(version) {
             showFormError('');
             const code = requireCategory(form);
             const title = itemInput.input.value.trim();
-            if (!title) throw Error('품목을 입력해야 해.');
+            if (!title) throw Error('품목을 입력해야 합니다.');
             const amount = form.querySelector('.amount-input-field').value.replace(/,/g, '').trim();
             if (!/^\d+$/.test(amount) || BigInt(amount) > maxAmount) {
-                throw Error('금액은 0 이상의 정수로 입력해야 해.');
+                throw Error('금액은 0 이상의 정수로 입력해야 합니다.');
             }
             const body = {
                 frequency: frequencyInput.value,

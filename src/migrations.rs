@@ -3,7 +3,7 @@ use rusqlite::Transaction;
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Error>> {
     let mut version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=2).contains(&version) {
-        return Err(format!("지원하지 않는 데이터베이스 버전이야: {version}").into());
+        return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into());
     }
     if version == 0 {
         version = 1;
@@ -11,7 +11,7 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Er
     while version < 2 {
         match version {
             1 => migrate_to_2(tx)?,
-            _ => return Err(format!("지원하지 않는 데이터베이스 버전이야: {version}").into()),
+            _ => return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into()),
         }
         version += 1;
     }

@@ -58,18 +58,21 @@ fn template_write_error(err: rusqlite::Error, label: &str) -> Response {
         .is_some_and(|code| code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
     {
         return error(
-            format!("이미 등록된 {label} 템플릿이야."),
+            format!("이미 등록된 {label} 템플릿입니다."),
             StatusCode::CONFLICT,
         );
     }
     eprintln!("{label} 템플릿 저장 실패: {err}");
-    error("템플릿 저장에 실패했어.", StatusCode::INTERNAL_SERVER_ERROR)
+    error(
+        "템플릿 저장에 실패했습니다.",
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
 }
 
 fn lock_db(state: &AppState) -> Result<std::sync::MutexGuard<'_, Connection>, Response> {
     state.db.lock().map_err(|_| {
         error(
-            "데이터베이스 잠금에 실패했어.",
+            "데이터베이스 잠금에 실패했습니다.",
             StatusCode::INTERNAL_SERVER_ERROR,
         )
     })
@@ -84,7 +87,7 @@ fn ensure_prewrite_backup(state: &AppState, paths: &StoragePaths) -> Result<(), 
                 paths.backup.display()
             );
             return Err(error(
-                format!("업무 데이터 변경 전 백업에 실패했어: {err}"),
+                format!("업무 데이터 변경 전 백업에 실패했습니다: {err}"),
                 StatusCode::INTERNAL_SERVER_ERROR,
             ));
         }
@@ -117,7 +120,7 @@ async fn backup_before_business_write(
 
         #[cfg(not(test))]
         return error(
-            "저장 경로를 확인할 수 없어 업무 데이터를 변경할 수 없어.",
+            "저장 경로를 확인할 수 없습니다 업무 데이터를 변경할 수 없습니다.",
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     };
@@ -138,7 +141,7 @@ pub(crate) fn unlocked_on_start(db: &Connection) -> rusqlite::Result<Arc<AtomicB
 
 async fn require_unlock(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if !state.unlocked.load(Ordering::Acquire) {
-        return error("비밀번호를 먼저 입력해야 해.", StatusCode::UNAUTHORIZED);
+        return error("비밀번호를 먼저 입력해야 합니다.", StatusCode::UNAUTHORIZED);
     }
     next.run(request).await
 }
@@ -151,7 +154,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             get(ledger::ledger).post(ledger::create_ledger),
         )
         .route(
-            "/api/ledger/:id",
+            "/api/ledger/{id}",
             put(ledger::update_ledger).delete(ledger::delete_ledger),
         )
         .route("/api/ledger/search", get(search::search))
@@ -164,7 +167,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             get(recurring::list).post(recurring::create),
         )
         .route(
-            "/api/recurring/:id",
+            "/api/recurring/{id}",
             put(recurring::update).delete(recurring::delete),
         )
         .route("/api/recurring/apply", post(recurring::apply))
@@ -247,32 +250,36 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
                 .delete(accounts::account_management_delete),
         )
         .route(
-            "/api/accounts/:id",
+            "/api/accounts/{id}",
             get(accounts::account_entries).post(accounts::create_account_entry),
         )
         .route(
-            "/api/accounts/:id/entries/:entry",
+            "/api/accounts/{id}/entries/{entry}",
             put(accounts::update_account_entry).delete(accounts::delete_account_entry),
         )
         .route("/api/cards", get(accounts::cards))
         .route("/api/cards/order", put(accounts::move_card))
         .route(
-            "/api/cards/:id/payment",
+            "/api/cards/{id}/charges/pay-date",
+            put(cards::recalculate_pay_dates),
+        )
+        .route(
+            "/api/cards/{id}/payment",
             get(cards::preview_payment).post(cards::pay),
         )
         .route(
-            "/api/cards/:id/payment/preview",
+            "/api/cards/{id}/payment/preview",
             post(cards::preview_selected_payment),
         )
         .route(
-            "/api/cards/:id/charges",
+            "/api/cards/{id}/charges",
             get(cards::charges)
                 .post(cards::create)
                 .put(cards::update)
                 .delete(cards::delete),
         )
         .route(
-            "/api/:kind/manage",
+            "/api/{kind}/manage",
             get(accounts::payment_method_get)
                 .post(accounts::payment_method_create)
                 .put(accounts::payment_method_update)
@@ -290,7 +297,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             require_unlock,
         ))
         .route("/", get(assets::index))
-        .route("/assets/*name", get(assets::assets))
+        .route("/assets/{*name}", get(assets::assets))
         .route(
             "/api/unlock",
             get(settings::lock_status).post(settings::unlock),
@@ -336,6 +343,37 @@ mod tests {
         let (status, body) = request_with_status(address, method, path, body);
         assert_eq!(status, 200, "{body}");
         body
+    }
+
+    #[tokio::test]
+    async fn nested_assets_are_available_while_locked() {
+        let db = Connection::open_in_memory().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(Arc::new(Mutex::new(db)), Arc::new(AtomicBool::new(false))),
+            )
+            .await
+            .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            write!(
+                stream,
+                "GET /assets/pages/dashboard.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200 "));
+            assert!(response.contains("export async function dashboard"));
+        })
+        .await
+        .unwrap();
+        server.abort();
     }
 
     #[tokio::test]
@@ -688,7 +726,7 @@ mod tests {
                 let (status, response) =
                     request_with_status(address, "POST", "/api/unlock", password);
                 assert_eq!(status, 401);
-                assert_eq!(response["error"], "비밀번호가 일치하지 않아.");
+                assert_eq!(response["error"], "비밀번호가 일치하지 않습니다.");
             }
             assert_eq!(request(address, "GET", "/api/unlock", "")["locked"], true);
             assert_eq!(
@@ -1206,7 +1244,7 @@ mod tests {
             assert!(body["error"]
                 .as_str()
                 .unwrap()
-                .contains("검색 결과 합계를 계산할 수 없어"));
+                .contains("검색 결과 합계를 계산할 수 없습니다"));
         })
         .await
         .unwrap();
@@ -1877,13 +1915,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn card_pay_date_bulk_route_updates_selected_rows() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO cards(id,name,pay_day,billing_start_month,billing_start_day,billing_end_month,billing_end_day)
+             VALUES(1,'Card','13',-1,1,-1,31);
+             INSERT INTO card_charges(id,card_id,used_date,pay_date,title,paid)
+             VALUES(1,1,'2026-12-03','2026-12-12','Selected',0),
+                   (2,1,'2026-12-03','2026-12-12','Unselected',0);",
+        )
+        .unwrap();
+        let unlocked = unlocked_on_start(&db).unwrap();
+        let db = Arc::new(Mutex::new(db));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_db = Arc::clone(&db);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(server_db, unlocked))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            let result = request(
+                address,
+                "PUT",
+                "/api/cards/1/charges/pay-date",
+                r#"{"ids":["1"]}"#,
+            );
+            assert_eq!(result["count"], 1);
+            assert_eq!(result["updated"][0]["id"], "1");
+            assert_eq!(result["updated"][0]["pay_date"], "2027-01-13");
+            let listing = request(
+                address,
+                "GET",
+                "/api/cards/1/charges?paid=0&pay_through=2027-01",
+                "",
+            );
+            let rows = listing["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(
+                rows.iter().find(|row| row["id"] == "1").unwrap()["pay_date"],
+                "2027-01-13"
+            );
+            assert_eq!(
+                rows.iter().find(|row| row["id"] == "2").unwrap()["pay_date"],
+                "2026-12-12"
+            );
+        })
+        .await
+        .unwrap();
+        let pay_date: String = db
+            .lock()
+            .unwrap()
+            .query_row("SELECT pay_date FROM card_charges WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(pay_date, "2027-01-13");
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn cards_list_includes_management_fields() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
         db.execute_batch(
-            "INSERT INTO cards(id,company,name,pay_day,card_number,account_id,memo)
-             VALUES (1,'Company','Card','20','1234',7,'Memo'),
-                    (2,'Other','Unlinked',NULL,NULL,NULL,NULL);
+            "INSERT INTO cards(id,company,name,pay_day,card_number,account_id,memo,billing_start_month,billing_start_day,billing_end_month,billing_end_day)
+             VALUES (1,'Company','Card','20','1234',7,'Memo',-1,1,-1,31),
+                    (2,'Other','Unlinked',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
              INSERT INTO card_charges(card_id,amount,fee,paid,pay_date) VALUES
                  (1,9007199254740993,10,0,'2026-03-20'),
                  (1,20,3,0,'2026-03-20'),
@@ -1908,6 +2008,10 @@ mod tests {
         assert_eq!(rows[0]["card_number"], "1234");
         assert_eq!(rows[0]["account_id"], 7);
         assert_eq!(rows[0]["memo"], "Memo");
+        assert_eq!(rows[0]["billing_start_month"], -1);
+        assert_eq!(rows[0]["billing_start_day"], 1);
+        assert_eq!(rows[0]["billing_end_month"], -1);
+        assert_eq!(rows[0]["billing_end_day"], 31);
         assert_eq!(rows[0]["payment"]["pay_date"], "2026-03-20");
         assert_eq!(rows[0]["payment"]["amount"], "9007199254741026");
         assert!(rows[1]["payment"].is_null());
@@ -2519,7 +2623,7 @@ mod tests {
             ] {
                 let first = request(address, "POST", endpoint, r#"{"title":"기존"}"#);
                 let second = request(address, "POST", endpoint, r#"{"title":"다른 항목"}"#);
-                let message = format!("이미 등록된 {label} 템플릿이야.");
+                let message = format!("이미 등록된 {label} 템플릿입니다.");
                 let (status, body) =
                     request_with_status(address, "POST", endpoint, r#"{"title":" 기존 "}"#);
                 assert_eq!(status, 409);
@@ -2556,7 +2660,7 @@ mod tests {
             let (status, body) =
                 request_with_status(address, "POST", "/api/items", r#"{"title":"새 항목"}"#);
             assert_eq!(status, 500);
-            assert_eq!(body["error"], "템플릿 저장에 실패했어.");
+            assert_eq!(body["error"], "템플릿 저장에 실패했습니다.");
         })
         .await
         .unwrap();

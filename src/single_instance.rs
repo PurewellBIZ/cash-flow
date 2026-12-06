@@ -3,10 +3,10 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, BOOL, PCWSTR},
     Win32::{
         Foundation::{
-            CloseHandle, BOOL, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0,
+            CloseHandle, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0,
             WAIT_TIMEOUT,
         },
         System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
@@ -49,7 +49,7 @@ unsafe extern "system" fn find_window(hwnd: HWND, param: LPARAM) -> BOOL {
 }
 
 pub(crate) fn mark_window(hwnd: HWND) -> Result<(), Box<dyn Error>> {
-    unsafe { SetPropW(hwnd, WINDOW_MARKER, HANDLE(hwnd.0))? };
+    unsafe { SetPropW(hwnd, WINDOW_MARKER, Some(HANDLE(hwnd.0)))? };
     Ok(())
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
         if !hwnd.is_invalid() {
             unsafe {
                 if IsIconic(hwnd).as_bool() && !ShowWindowAsync(hwnd, SW_RESTORE).as_bool() {
-                    return Err("실행 중인 창을 복원하지 못했어.".into());
+                    return Err("실행 중인 창을 복원하지 못했습니다.".into());
                 }
                 let popup = GetLastActivePopup(hwnd);
                 let target = if IsWindowVisible(popup).as_bool() {
@@ -134,7 +134,8 @@ pub(crate) fn acquire() -> Result<Option<Instance>, Box<dyn Error>> {
         }
         if Instant::now() >= deadline {
             return Err(
-                "실행 중인 창을 찾지 못했어. 기존 프로그램의 시작 상태를 확인해야 해.".into(),
+                "실행 중인 창을 찾지 못했습니다. 기존 프로그램의 시작 상태를 확인해야 합니다."
+                    .into(),
             );
         }
         std::thread::sleep(Duration::from_millis(50));

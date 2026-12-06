@@ -187,5 +187,5 @@ test('backup table shows metadata and deletes only after confirmation', async ()
     assert.equal(calls.filter(([url]) => url === '/api/backups/database').length, 2);
     context.window.ipc = null;
     pathButtons['#open-data-path'].onclick();
-    await assert.rejects(action, /폴더를 열 수 없어/);
+    await assert.rejects(action, /폴더를 열 수 없습니다/);
 });

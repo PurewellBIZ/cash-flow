@@ -122,17 +122,17 @@ struct RunView {
 impl RuleView {
     fn warning(&self) -> Option<String> {
         if self.category_name.is_none() {
-            return Some("계정과목이 삭제됐어.".into());
+            return Some("계정과목이 삭제됐습니다.".into());
         }
         match self.target_type.as_str() {
-            "account" if self.account_name.is_none() => Some("통장이 삭제됐어.".into()),
-            "account" if self.account_active == Some(0) => Some("사용하지 않는 통장이야.".into()),
-            "card" if self.card_name.is_none() => Some("카드가 삭제됐어.".into()),
+            "account" if self.account_name.is_none() => Some("통장이 삭제됐습니다.".into()),
+            "account" if self.account_active == Some(0) => Some("사용하지 않는 통장입니다.".into()),
+            "card" if self.card_name.is_none() => Some("카드가 삭제됐습니다.".into()),
             "card" if self.category_code.starts_with('0') => {
-                Some("카드 거래에는 지출 계정과목을 선택해야 해.".into())
+                Some("카드 거래에는 지출 계정과목을 선택해야 합니다.".into())
             }
             "card" if parse_pay_day(self.card_pay_day.as_deref().unwrap_or("")).is_none() => {
-                Some("카드 결제일을 1~31일로 설정해야 해.".into())
+                Some("카드 결제일을 1~31일로 설정해야 합니다.".into())
             }
             _ => None,
         }
@@ -227,9 +227,9 @@ fn bad_request(message: impl Into<String>) -> (StatusCode, String) {
 
 fn parse_month(value: &str) -> Result<NaiveDate, String> {
     let date = NaiveDate::parse_from_str(&format!("{value}-01"), "%Y-%m-%d")
-        .map_err(|_| "월을 YYYY-MM 형식으로 입력해야 해.".to_string())?;
+        .map_err(|_| "월을 YYYY-MM 형식으로 입력해야 합니다.".to_string())?;
     if date.year() < 1 || date.year() > 9999 || date.format("%Y-%m").to_string() != value {
-        return Err("월을 YYYY-MM 형식으로 입력해야 해.".into());
+        return Err("월을 YYYY-MM 형식으로 입력해야 합니다.".into());
     }
     Ok(date)
 }
@@ -349,10 +349,10 @@ fn adjusted_date(mut date: NaiveDate, adjustment: &str) -> Result<NaiveDate, Str
         date = match adjustment {
             "previous" => date.pred_opt(),
             "next" => date.succ_opt(),
-            _ => return Err("영업일 조정 방식이 올바르지 않아.".into()),
+            _ => return Err("영업일 조정 방식이 올바르지 않습니다.".into()),
         }
         .filter(|date| (1..=9999).contains(&date.year()))
-        .ok_or("영업일 조정 날짜가 지원 범위를 벗어났어.")?;
+        .ok_or("영업일 조정 날짜가 지원 범위를 벗어났습니다.")?;
     }
     Ok(date)
 }
@@ -380,7 +380,7 @@ fn visible_occurrences(
     }
     for value in rule.runs.keys() {
         let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .map_err(|_| format!("고정 거래 이력의 날짜가 올바르지 않아: {value}"))?;
+            .map_err(|_| format!("고정 거래 이력의 날짜가 올바르지 않습니다: {value}"))?;
         dates.insert(date);
     }
     let mut result = Vec::new();
@@ -392,7 +392,7 @@ fn visible_occurrences(
             .and_then(|run| run.applied_date.as_deref())
         {
             Some(value) => NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .map_err(|_| format!("고정 거래 반영 날짜가 올바르지 않아: {value}"))?,
+                .map_err(|_| format!("고정 거래 반영 날짜가 올바르지 않습니다: {value}"))?,
             None => adjusted_date(date, &rule.business_day_adjustment)?,
         };
         if displayed.year() == start.year() && displayed.month() == start.month() {
@@ -598,12 +598,12 @@ fn validate_input(
         input.business_day_adjustment.as_str(),
         "none" | "previous" | "next"
     ) {
-        return Err("영업일 조정 방식을 선택해야 해.".into());
+        return Err("영업일 조정 방식을 선택해야 합니다.".into());
     }
     if interval(&input.frequency).is_none()
         && !matches!(input.frequency.as_str(), "weekly" | "biweekly")
     {
-        return Err("반복 주기를 선택해야 해.".into());
+        return Err("반복 주기를 선택해야 합니다.".into());
     }
     let anchor = parse_month(&input.anchor_month)?;
     if matches!(input.frequency.as_str(), "weekly" | "biweekly") {
@@ -614,19 +614,19 @@ fn validate_input(
             || input.execution_day.is_some()
             || input.execution_week.is_some()
         {
-            return Err("주간 반복의 요일을 확인해야 해.".into());
+            return Err("주간 반복의 요일을 확인해야 합니다.".into());
         }
         if input.frequency == "biweekly" {
             let value = input.anchor_date.as_deref().unwrap_or("");
             let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
                 .ok()
                 .filter(|date| date.format("%Y-%m-%d").to_string() == value)
-                .ok_or_else(|| "격주 기준일을 YYYY-MM-DD 형식으로 입력해야 해.".to_string())?;
+                .ok_or_else(|| "격주 기준일을 YYYY-MM-DD 형식으로 입력해야 합니다.".to_string())?;
             if date.weekday().number_from_monday() != u32::from(input.execution_weekday.unwrap()) {
-                return Err("격주 기준일과 요일이 일치해야 해.".into());
+                return Err("격주 기준일과 요일이 일치해야 합니다.".into());
             }
         } else if input.anchor_date.is_some() {
-            return Err("매주 반복에는 격주 기준일을 입력할 수 없어.".into());
+            return Err("매주 반복에는 격주 기준일을 입력할 수 없습니다.".into());
         }
     } else if input.execution_type == "day" {
         if input
@@ -636,7 +636,7 @@ fn validate_input(
             || input.execution_weekday.is_some()
             || input.anchor_date.is_some()
         {
-            return Err("실행일은 1~31일로 입력해야 해.".into());
+            return Err("실행일은 1~31일로 입력해야 합니다.".into());
         }
     } else if input.execution_type == "weekday" {
         if input.execution_day.is_some()
@@ -648,22 +648,22 @@ fn validate_input(
                 .is_none_or(|day| !(1..=7).contains(&day))
             || input.anchor_date.is_some()
         {
-            return Err("주차와 요일을 확인해야 해.".into());
+            return Err("주차와 요일을 확인해야 합니다.".into());
         }
     } else {
-        return Err("실행 기준을 선택해야 해.".into());
+        return Err("실행 기준을 선택해야 합니다.".into());
     }
     if input.title.trim().is_empty() || input.title.chars().count() > 100 {
-        return Err("품목은 1~100자로 입력해야 해.".into());
+        return Err("품목은 1~100자로 입력해야 합니다.".into());
     }
     if input.amount < 0 {
-        return Err("금액은 0 이상의 정수로 입력해야 해.".into());
+        return Err("금액은 0 이상의 정수로 입력해야 합니다.".into());
     }
     let end_month = input.end_month.as_deref().unwrap_or("").trim();
     if !end_month.is_empty() {
         let end = parse_month(end_month)?;
         if end < anchor {
-            return Err("종료월은 시작월 이후로 입력해야 해.".into());
+            return Err("종료월은 시작월 이후로 입력해야 합니다.".into());
         }
         input.end_month = Some(end_month.to_owned());
     } else {
@@ -672,7 +672,7 @@ fn validate_input(
     input.title = input.title.trim().to_owned();
     input.category_code = input.category_code.trim().to_owned();
     if input.category_code.is_empty() {
-        return Err("계정과목을 선택해야 해.".into());
+        return Err("계정과목을 선택해야 합니다.".into());
     }
     input.memo = input
         .memo
@@ -683,7 +683,7 @@ fn validate_input(
         .as_ref()
         .is_some_and(|memo| memo.chars().count() > 5000)
     {
-        return Err("메모는 5000자 이하로 입력해야 해.".into());
+        return Err("메모는 5000자 이하로 입력해야 합니다.".into());
     }
     input.anchor_date = input
         .anchor_date
@@ -693,8 +693,8 @@ fn validate_input(
         "ledger" if input.target_id.is_none() && !input.sync_ledger => {}
         "account" if input.target_id.is_some_and(|id| id > 0) => {}
         "card" if input.target_id.is_some_and(|id| id > 0) && !input.sync_ledger => {}
-        "ledger" | "account" | "card" => return Err("반복 거래 대상을 확인해야 해.".into()),
-        _ => return Err("반복 거래 대상을 선택해야 해.".into()),
+        "ledger" | "account" | "card" => return Err("반복 거래 대상을 확인해야 합니다.".into()),
+        _ => return Err("반복 거래 대상을 선택해야 합니다.".into()),
     }
     let category_exists: bool = db
         .query_row(
@@ -715,10 +715,10 @@ fn validate_input(
         false
     };
     if !category_exists && !retained_broken_rule {
-        return Err("선택한 계정과목을 찾을 수 없어.".into());
+        return Err("선택한 계정과목을 찾을 수 없습니다.".into());
     }
     if input.target_type == "card" && input.category_code.starts_with('0') {
-        return Err("카드 거래에는 지출 계정과목을 선택해야 해.".into());
+        return Err("카드 거래에는 지출 계정과목을 선택해야 합니다.".into());
     }
     if let Some(target_id) = input.target_id {
         let table = if input.target_type == "account" {
@@ -735,9 +735,9 @@ fn validate_input(
             .map_err(|err| err.to_string())?;
         if !exists && !retained_broken_rule {
             return Err(if input.target_type == "account" {
-                "선택한 통장을 찾을 수 없어.".into()
+                "선택한 통장을 찾을 수 없습니다.".into()
             } else {
-                "선택한 카드를 찾을 수 없어.".into()
+                "선택한 카드를 찾을 수 없습니다.".into()
             });
         }
     }
@@ -803,7 +803,7 @@ pub(super) fn summary(db: &Connection, month: &str) -> Result<Value, String> {
             };
             *total = total
                 .checked_add(rule.amount)
-                .ok_or_else(|| "고정 거래 합계가 정수 범위를 벗어났어.".to_string())?;
+                .ok_or_else(|| "고정 거래 합계가 정수 범위를 벗어났습니다.".to_string())?;
         }
     }
     Ok(json!({
@@ -862,7 +862,10 @@ pub(super) async fn update(
     Json(input): Json<RuleInput>,
 ) -> Response {
     if id <= 0 {
-        return error("고정 거래 번호가 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error(
+            "고정 거래 번호가 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -899,14 +902,17 @@ pub(super) async fn update(
         ],
     ) {
         Ok(1) => Json(json!({ "ok": true })).into_response(),
-        Ok(_) => error("고정 거래 규칙을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(_) => error("고정 거래 규칙을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Err(err) => error(err.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
 pub(super) async fn delete(State(state): State<AppState>, Path(id): Path<i64>) -> Response {
     if id <= 0 {
-        return error("고정 거래 번호가 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error(
+            "고정 거래 번호가 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -922,13 +928,13 @@ pub(super) async fn delete(State(state): State<AppState>, Path(id): Path<i64>) -
     };
     if has_history {
         return error(
-            "반영 이력이 있는 규칙은 삭제할 수 없어. 활성 여부를 꺼야 해.",
+            "반영 이력이 있는 규칙은 삭제할 수 없습니다. 활성 여부를 꺼야 합니다.",
             StatusCode::CONFLICT,
         );
     }
     match db.execute("DELETE FROM recurring_rules WHERE id=?1", [id]) {
         Ok(1) => Json(json!({ "ok": true })).into_response(),
-        Ok(_) => error("고정 거래 규칙을 찾을 수 없어.", StatusCode::NOT_FOUND),
+        Ok(_) => error("고정 거래 규칙을 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Err(err) => error(err.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -940,7 +946,7 @@ fn checked_occurrences(items: &[OccurrenceInput]) -> Result<(), String> {
             item.rule_id <= 0 || !unique.insert((item.rule_id, item.occurrence_date.as_str()))
         })
     {
-        return Err("하나 이상의 고유한 고정 거래 회차를 선택해야 해.".into());
+        return Err("하나 이상의 고유한 고정 거래 회차를 선택해야 합니다.".into());
     }
     Ok(())
 }
@@ -954,7 +960,7 @@ fn pending_occurrence<'a>(
     let rule = rules
         .iter()
         .find(|rule| rule.id == id)
-        .ok_or_else(|| bad_request("고정 거래 규칙을 찾을 수 없어."))?;
+        .ok_or_else(|| bad_request("고정 거래 규칙을 찾을 수 없습니다."))?;
     let occurrences = visible_occurrences(rule, month)
         .map_err(|message| (StatusCode::INTERNAL_SERVER_ERROR, message))?;
     let valid_occurrence = occurrence_date.len() == 10
@@ -973,7 +979,7 @@ fn pending_occurrence<'a>(
     {
         return Err((
             StatusCode::CONFLICT,
-            format!("{} 항목의 해당 회차를 반영할 수 없어.", rule.title),
+            format!("{} 항목의 해당 회차를 반영할 수 없습니다.", rule.title),
         ));
     }
     Ok(rule)
@@ -1012,7 +1018,7 @@ fn apply_selected(
                 .is_some_and(|memo| memo.chars().count() > 5000)
         {
             return Err(bad_request(format!(
-                "{} 항목의 날짜·금액·메모를 확인해야 해.",
+                "{} 항목의 날짜·금액·메모를 확인해야 합니다.",
                 rule.title
             )));
         }
@@ -1082,11 +1088,11 @@ fn apply_selected(
             }
             "card" => {
                 let pay_day = parse_pay_day(rule.card_pay_day.as_deref().unwrap_or(""))
-                    .ok_or_else(|| bad_request("카드 결제일을 1~31일로 설정해야 해."))?;
+                    .ok_or_else(|| bad_request("카드 결제일을 1~31일로 설정해야 합니다."))?;
                 let used_date = NaiveDate::parse_from_str(&item.date, "%Y-%m-%d")
-                    .map_err(|_| bad_request("예정일을 확인해야 해."))?;
+                    .map_err(|_| bad_request("예정일을 확인해야 합니다."))?;
                 let pay_date = next_pay_date(used_date, pay_day)
-                    .ok_or_else(|| bad_request("카드 결제일을 계산할 수 없어."))?;
+                    .ok_or_else(|| bad_request("카드 결제일을 계산할 수 없습니다."))?;
                 tx.execute(
                     "INSERT INTO card_charges(card_id,used_date,title,amount,fee,installments,paid,
                          pay_date,memo,category_code,sync_ledger,ledger_managed)
@@ -1104,7 +1110,7 @@ fn apply_selected(
                 .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
                 card_charge_id = Some(tx.last_insert_rowid());
             }
-            _ => return Err(bad_request("반복 거래 대상을 확인해야 해.")),
+            _ => return Err(bad_request("반복 거래 대상을 확인해야 합니다.")),
         }
         tx.execute(
             "INSERT INTO recurring_runs(rule_id,occurrence_date,status,recorded_at,applied_at,

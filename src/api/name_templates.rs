@@ -56,7 +56,7 @@ pub(super) async fn create(
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 100 {
         return error(
-            format!("{} 템플릿은 1~100자여야 해.", kind.label),
+            format!("{} 템플릿은 1~100자여야 합니다.", kind.label),
             StatusCode::BAD_REQUEST,
         );
     }
@@ -84,12 +84,12 @@ pub(super) async fn update(
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|id| *id > 0);
     let Some(id) = id else {
-        return error("유효한 번호가 필요해.", StatusCode::BAD_REQUEST);
+        return error("유효한 번호가 필요합니다.", StatusCode::BAD_REQUEST);
     };
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 100 {
         return error(
-            format!("{} 템플릿은 1~100자여야 해.", kind.label),
+            format!("{} 템플릿은 1~100자여야 합니다.", kind.label),
             StatusCode::BAD_REQUEST,
         );
     }
@@ -102,7 +102,7 @@ pub(super) async fn update(
         params![title, id],
     ) {
         Ok(0) => error(
-            format!("{} 템플릿을 찾을 수 없어.", kind.label),
+            format!("{} 템플릿을 찾을 수 없습니다.", kind.label),
             StatusCode::NOT_FOUND,
         ),
         Ok(_) => Json(json!({"ok": true})).into_response(),
@@ -120,7 +120,7 @@ pub(super) async fn delete(
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|id| *id > 0);
     let Some(id) = id else {
-        return error("유효한 번호가 필요해.", StatusCode::BAD_REQUEST);
+        return error("유효한 번호가 필요합니다.", StatusCode::BAD_REQUEST);
     };
     let db = match lock_db(&state) {
         Ok(db) => db,
@@ -128,7 +128,7 @@ pub(super) async fn delete(
     };
     match db.execute(&format!("DELETE FROM {} WHERE id=?", kind.table), [id]) {
         Ok(0) => error(
-            format!("{} 템플릿을 찾을 수 없어.", kind.label),
+            format!("{} 템플릿을 찾을 수 없습니다.", kind.label),
             StatusCode::NOT_FOUND,
         ),
         Ok(_) => Json(json!({"ok": true})).into_response(),

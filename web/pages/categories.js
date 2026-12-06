@@ -33,11 +33,11 @@ export async function categories(version) {
             deleteGroup.hidden = !group || group.code === '0';
             deleteGroup.disabled = Boolean(group?.categories.length);
             deleteGroup.title = deleteGroup.disabled
-                ? '소분류가 남아 있는 대분류는 삭제할 수 없어.'
+                ? '소분류가 남아 있는 대분류는 삭제할 수 없습니다.'
                 : '';
             deleteGroup.onclick = () => {
                 if (!group || group.code === '0' || group.categories.length) return;
-                if (!confirm(`대분류 [${group.code} ${group.name}]를 삭제할까?`)) return;
+                if (!confirm(`대분류 [${group.code} ${group.name}]를 삭제할까요?`)) return;
                 runAction(async () => {
                     await api('/api/categories/manage', {
                         method: 'DELETE',
@@ -107,11 +107,11 @@ export async function categories(version) {
                 const deleteCategory = row.querySelector('.cat-delete');
                 deleteCategory.disabled = category.usage_count > 0;
                 deleteCategory.title = deleteCategory.disabled
-                    ? '사용 내역이 있는 소분류는 삭제할 수 없어.'
+                    ? '사용 내역이 있는 소분류는 삭제할 수 없습니다.'
                     : '';
                 deleteCategory.onclick = () => {
                     if (category.usage_count > 0) return;
-                    if (!confirm(`소분류 [${category.code} ${category.name}]를 삭제할까?`)) return;
+                    if (!confirm(`소분류 [${category.code} ${category.name}]를 삭제할까요?`)) return;
                     runAction(async () => {
                         await api('/api/categories/manage', {
                             method: 'DELETE',

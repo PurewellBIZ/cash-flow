@@ -146,8 +146,8 @@ export async function budgets(version, initialMonth = '') {
             ? `3개월 평균(${currentData.avg3_period.start} ~ ${currentData.avg3_period.last})`
             : '3개월 평균';
         referenceNote.textContent = isMonth
-            ? `${month} 월별 예외 예산을 설정해. 비워 둔 항목은 기본 예산이 적용되며, 0원을 입력하면 해당 월 예산을 0원으로 덮어써. · 참고 기준: ${prevText}, ${avg3Text}`
-            : `매월 공통으로 적용되는 기본 지출 예산을 설정해. 비워 둔 항목은 미설정(-)으로 유지돼. · 참고 기준: ${prevText}, ${avg3Text}`;
+            ? `${month} 월별 예외 예산을 설정합니다. 비워 둔 항목은 기본 예산이 적용되며, 0원을 입력하면 해당 월 예산을 0원으로 덮어써. · 참고 기준: ${prevText}, ${avg3Text}`
+            : `매월 공통으로 적용되는 기본 지출 예산을 설정합니다. 비워 둔 항목은 미설정(-)으로 유지됩니다. · 참고 기준: ${prevText}, ${avg3Text}`;
         prevButton.disabled = !monthInput.validity.valid || month <= monthInput.min;
         nextButton.disabled = !monthInput.validity.valid || month >= monthInput.max;
     };
@@ -213,7 +213,7 @@ export async function budgets(version, initialMonth = '') {
                     const average = BigInt(row.avg3_expense);
                     const rounded = average / 1000n * 1000n + (average % 1000n > 0n ? 1000n : 0n);
                     if (rounded < 0n || rounded > maxAmount) {
-                        showError(`「${row.name}」의 3개월 평균은 예산 금액으로 입력할 수 없어.`);
+                        showError(`「${row.name}」의 3개월 평균은 예산 금액으로 입력할 수 없습니다.`);
                         return;
                     }
                     amountField.value = rounded.toString();
@@ -310,7 +310,7 @@ export async function budgets(version, initialMonth = '') {
         renderTable();
     };
 
-    const confirmDiscard = () => !dirty || confirm('저장하지 않은 예산 변경사항이 있어. 계속할까?');
+    const confirmDiscard = () => !dirty || confirm('저장하지 않은 예산 변경사항이 있습니다. 계속할까요?');
 
     modeSelect.onchange = () => {
         if (!confirmDiscard()) {
@@ -420,11 +420,11 @@ export async function budgets(version, initialMonth = '') {
                 const draft = drafts.get(row.code) || { amount: '', memo: '' };
                 const parsed = parseAmountInput(draft.amount);
                 if (!parsed.valid) {
-                    throw Error(`「${row.name}」의 예산 금액은 0 이상의 정수로 입력해야 해.`);
+                    throw Error(`「${row.name}」의 예산 금액은 0 이상의 정수로 입력해야 합니다.`);
                 }
                 const memo = String(draft.memo ?? '').trim();
                 if (memo.length > 500) {
-                    throw Error(`「${row.name}」의 비고는 500자 이하로 입력해야 해.`);
+                    throw Error(`「${row.name}」의 비고는 500자 이하로 입력해야 합니다.`);
                 }
                 items.push({
                     category_code: row.code,

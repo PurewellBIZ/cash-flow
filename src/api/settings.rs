@@ -45,7 +45,7 @@ pub(super) async fn unlock(
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
     if input.password != password {
-        return error("비밀번호가 일치하지 않아.", StatusCode::UNAUTHORIZED);
+        return error("비밀번호가 일치하지 않습니다.", StatusCode::UNAUTHORIZED);
     }
     state.unlocked.store(true, Ordering::Release);
     Json(json!({ "ok": true })).into_response()
@@ -119,7 +119,7 @@ pub(super) async fn manual_backup(
             match path.to_str() {
                 Some(path) => Json(json!({"path": path})).into_response(),
                 None => error(
-                    "백업은 생성됐지만 파일 경로를 표시할 수 없어.",
+                    "백업은 생성됐지만 파일 경로를 표시할 수 없습니다.",
                     StatusCode::INTERNAL_SERVER_ERROR,
                 ),
             }
@@ -141,7 +141,7 @@ pub(super) async fn update_setting(
         .all(|c| c.is_ascii_lowercase() || c == '_')
         || input.key.is_empty()
     {
-        return error("설정 키 형식이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error("설정 키 형식이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "settle_day"
         && input
@@ -151,7 +151,7 @@ pub(super) async fn update_setting(
             .filter(|v| (1..=28).contains(v))
             .is_none()
     {
-        return error("결산일은 1~28 사이여야 해.", StatusCode::BAD_REQUEST);
+        return error("결산일은 1~28 사이여야 합니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "start_page"
         && !matches!(
@@ -159,7 +159,7 @@ pub(super) async fn update_setting(
             "dashboard" | "ledger" | "accounts" | "cards" | "calendar" | "recent"
         )
     {
-        return error("첫화면 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error("첫화면 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "last_page"
         && !matches!(
@@ -168,18 +168,18 @@ pub(super) async fn update_setting(
         )
     {
         return error(
-            "최근 사용한 페이지 설정이 올바르지 않아.",
+            "최근 사용한 페이지 설정이 올바르지 않습니다.",
             StatusCode::BAD_REQUEST,
         );
     }
     if input.key == "backup_retention_days" && parse_backup_retention_days(&input.value).is_none() {
         return error(
-            "백업 보관 일수는 1~4294967295 사이의 정수여야 해.",
+            "백업 보관 일수는 1~4294967295 사이의 정수여야 합니다.",
             StatusCode::BAD_REQUEST,
         );
     }
     if input.key == "calculator_mode" && !matches!(input.value.as_str(), "system" | "component") {
-        return error("계산기 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error("계산기 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "font_family"
         && !matches!(
@@ -187,16 +187,22 @@ pub(super) async fn update_setting(
             "Malgun Gothic" | "Gulim" | "Dotum" | "Batang" | "Gungsuh" | "system-ui"
         )
     {
-        return error("글꼴 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error("글꼴 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "font_size" && !matches!(input.value.as_str(), "12" | "14" | "16" | "18") {
-        return error("글꼴 크기 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error(
+            "글꼴 크기 설정이 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if input.key == "confirm_exit" && !matches!(input.value.as_str(), "yes" | "no") {
-        return error("종료 확인 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error(
+            "종료 확인 설정이 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if input.key == "window_mode" && !matches!(input.value.as_str(), "normal" | "fullscreen") {
-        return error("창 모드 설정이 올바르지 않아.", StatusCode::BAD_REQUEST);
+        return error("창 모드 설정이 올바르지 않습니다.", StatusCode::BAD_REQUEST);
     }
     if input.key == "window_width"
         && input
@@ -206,7 +212,10 @@ pub(super) async fn update_setting(
             .filter(|value| *value >= crate::MIN_WINDOW_WIDTH)
             .is_none()
     {
-        return error("창 너비는 1280px 이상이어야 해.", StatusCode::BAD_REQUEST);
+        return error(
+            "창 너비는 1280px 이상이어야 합니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     if input.key == "window_height"
         && input
@@ -216,7 +225,10 @@ pub(super) async fn update_setting(
             .filter(|value| *value >= crate::MIN_WINDOW_HEIGHT)
             .is_none()
     {
-        return error("창 높이는 800px 이상이어야 해.", StatusCode::BAD_REQUEST);
+        return error(
+            "창 높이는 800px 이상이어야 합니다.",
+            StatusCode::BAD_REQUEST,
+        );
     }
     let db = match lock_db(&state) {
         Ok(db) => db,

@@ -20,7 +20,7 @@ export async function settings(version) {
         }
         if (storedFont !== 'system-ui') {
             const note = page.querySelector('#font-platform-note');
-            note.textContent = 'Windows 글꼴 설정은 유지하며 이 플랫폼에서는 시스템 글꼴을 사용해.';
+            note.textContent = 'Windows 글꼴 설정은 유지하며 이 플랫폼에서는 시스템 글꼴을 사용합니다.';
             note.hidden = false;
         }
     }
@@ -35,7 +35,7 @@ export async function settings(version) {
     const clearPassword = page.querySelector('#clear-password');
     const updatePasswordStatus = (hasPassword) => {
         passwordStatus.textContent = hasPassword
-            ? '현재 비밀번호가 설정되어 있어.' : '비밀번호가 설정되지 않았어.';
+            ? '현재 비밀번호가 설정되어 있습니다.' : '비밀번호가 설정되지 않았습니다.';
         clearPassword.hidden = !hasPassword;
     };
     updatePasswordStatus(Boolean(data.app_password));
@@ -79,7 +79,7 @@ export async function settings(version) {
     saveOnChange(fontSize, 'font_size', { afterSave: setFontSize });
     saveOnChange(confirmExit, 'confirm_exit');
     saveOnChange(windowMode, 'window_mode', {
-        beforeSave: () => { if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없어.'); },
+        beforeSave: () => { if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.'); },
         afterSave: (value) => window.ipc.postMessage(`window-mode:${value}`),
     });
     page.querySelector('#calendar-update-button').onclick = () => window.startCalendarUpdate();

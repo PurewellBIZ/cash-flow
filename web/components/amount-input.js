@@ -49,12 +49,12 @@ export function attachAmountInput(page, templates, {
     };
     const increment = (amount) => {
         if (current === '-') {
-            setError('정수 금액을 입력해야 해.');
+            setError('정수 금액을 입력해야 합니다.');
             return;
         }
         const next = BigInt(current || 0) + BigInt(amount);
         if (next > MAX || (allowNegative && next < -MAX)) {
-            setError('금액이 저장 가능한 범위를 벗어났어.');
+            setError('금액이 저장 가능한 범위를 벗어났습니다.');
             return;
         }
         setError('');
@@ -79,11 +79,11 @@ export function attachAmountInput(page, templates, {
         }
         const next = parse(text, allowNegative);
         if (next === null) {
-            setError(allowNegative ? '정수 금액을 입력해야 해.' : '0 이상의 정수 금액을 입력해야 해.');
+            setError(allowNegative ? '정수 금액을 입력해야 합니다.' : '0 이상의 정수 금액을 입력해야 합니다.');
             return;
         }
         if (BigInt(next) > MAX || (allowNegative && BigInt(next) < -MAX)) {
-            setError('금액이 저장 가능한 범위를 벗어났어.');
+            setError('금액이 저장 가능한 범위를 벗어났습니다.');
             return;
         }
         cursor = text.slice(0, event.target.selectionStart).replace(/,/g, '').length;
