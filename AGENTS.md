@@ -268,7 +268,10 @@ other shipped assets and separately installed runtimes independently.
 The application menu is native, not HTML. The `파일`, `자산관리`, `결산`,
 and `설정` menus and their dispatch are defined in `src\menu.rs`. Keep
 navigation in the native menu and on the event-loop thread; do not introduce
-a web navigation bar unless explicitly requested.
+a web navigation bar unless explicitly requested. Use the existing page
+shortcut bar on first-level pages except `요약`, second-level pages, and
+settings pages; call `shell(..., true)` to show it and leave it off on those
+exceptions.
 
 At startup, `app_password` controls a process-local unlock gate. The WebView
 must not show application screens until unlocked, protected API routes reject

@@ -70,6 +70,7 @@ test('dashboard renders exact amounts and distinguishes payment buckets', async 
     assert.deepEqual(navigation, ['recurring']);
     assert.equal(rendered[0], '요약');
     assert.equal(rendered[2], 4);
+    assert.notEqual(rendered[3], true);
 });
 
 test('formatWeekdayNotice computes nth weekday and marks the last occurrence in the month', async () => {

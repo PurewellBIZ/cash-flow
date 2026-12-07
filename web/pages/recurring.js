@@ -457,5 +457,5 @@ export async function recurring(version) {
     resetForm();
     renderApplications();
     managementFilter();
-    shell('고정 거래', page, version);
+    shell('고정 거래', page, version, true);
 }

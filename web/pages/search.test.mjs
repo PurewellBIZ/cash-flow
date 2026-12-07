@@ -34,6 +34,7 @@ test('CSV export uses the last successful search and handles cancel and errors',
     let fetchUrl;
     let searchUrl;
     let fail = false;
+    let shortcutsEnabled = false;
     const window = {
         ipc: { postMessage(value) { posted = value; } },
         addEventListener(name, callback) { listeners.set(name, callback); },
@@ -66,7 +67,8 @@ test('CSV export uses the last successful search and handles cancel and errors',
                     tags: [{ tag: '여행', count: 1, income: '9007199254740993', expense: '1', net: '9007199254740992' }],
                 };
             },
-            cloneTemplate: () => page, loadTemplates: async () => ({}), money: String, shell() {}, shortDate: String,
+            cloneTemplate: () => page, loadTemplates: async () => ({}), money: String,
+            shell(_title, _body, _version, shortcuts) { shortcutsEnabled = shortcuts; }, shortDate: String,
         },
         '../components/amount-input.js': { attachAmountInput() {} },
         '../components/category-picker.js': { attachCategoryPicker() {} },
@@ -77,6 +79,7 @@ test('CSV export uses the last successful search and handles cancel and errors',
     await module.evaluate();
     nodes.set('#export-search', { ...node(), disabled: true });
     await module.namespace.search(1);
+    assert.equal(shortcutsEnabled, true);
     assert.equal(nodes.get('#amount-input .amount-input-field').title,
         '금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 검색합니다.');
     const button = nodes.get('#export-search');

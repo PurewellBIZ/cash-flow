@@ -457,7 +457,7 @@ export async function budgets(version, initialMonth = '') {
     populateGroupFilter();
     updateModeControls();
     renderTable();
-    if (shell('예산 설정', page, version)) {
+    if (shell('예산 설정', page, version, true)) {
         setNavigationGuard(() => !busy && confirmDiscard());
     }
 }

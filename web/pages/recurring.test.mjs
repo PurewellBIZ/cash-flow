@@ -56,6 +56,7 @@ test('recurring rules remain usable after the template is rendered', async () =>
     const writes = [];
     let action;
     let failSave = true;
+    let shortcutsEnabled = false;
     const context = createContext({
         document: { createElement: () => new Element() },
         confirm: () => true,
@@ -105,7 +106,10 @@ test('recurring rules remain usable after the template is rendered', async () =>
                     action = fn().catch((error) => { errors.push(error.message); });
                     return action;
                 },
-                shell: () => { rendered = true; },
+                shell: (_title, _body, _version, shortcuts) => {
+                    shortcutsEnabled = shortcuts;
+                    rendered = true;
+                },
             };
         } else if (specifier.endsWith('amount-input.js')) {
             exports = { attachAmountInput: () => ({
@@ -130,6 +134,7 @@ test('recurring rules remain usable after the template is rendered', async () =>
     });
     await module.evaluate();
     await module.namespace.recurring(1);
+    assert.equal(shortcutsEnabled, true);
 
     item.value = '월급';
     inputs.get('category_code').value = '01';

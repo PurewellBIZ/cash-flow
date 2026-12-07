@@ -235,7 +235,7 @@ export async function monthlyReport(version, initialMonth = '') {
         nextMonth.onclick = () => { monthInput.stepUp(); refreshMonth(); };
         updateMonthControls();
         await load();
-        shell('월결산', page, version);
+        shell('월결산', page, version, true);
     } catch (error) {
         showError(error, version, '월결산');
     }
@@ -363,7 +363,7 @@ export async function annualReport(version) {
         next.onclick = () => showYear(year + 1);
         input.value = year;
         await load();
-        shell('연결산', page, version);
+        shell('연결산', page, version, true);
     } catch (value) {
         showError(value, version, '연결산');
     }

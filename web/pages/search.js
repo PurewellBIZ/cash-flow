@@ -244,5 +244,5 @@ export async function search(version) {
             render();
         }
     };
-    shell('검색', page, version);
+    shell('검색', page, version, true);
 }

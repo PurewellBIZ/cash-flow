@@ -52,6 +52,7 @@ test('auto fills each default budget with the rounded three-month average', asyn
     };
     let action;
     let saved;
+    let shortcutsEnabled = false;
     const context = createContext({
         document: { createElement: () => new Element() },
         Option: class { constructor(text, value) { this.text = text; this.value = value; } },
@@ -80,7 +81,10 @@ test('auto fills each default budget with the rounded three-month average', asyn
             money: (value) => BigInt(value).toLocaleString('ko-KR'),
             runAction: (fn) => { action = fn(); return action; },
             setNavigationGuard() {},
-            shell: () => true,
+            shell: (_title, _page, _version, shortcuts) => {
+                shortcutsEnabled = shortcuts;
+                return true;
+            },
         } : { shiftMonth: () => '2025-12' };
         return new SyntheticModule(Object.keys(exports), function () {
             for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
@@ -88,6 +92,7 @@ test('auto fills each default budget with the rounded three-month average', asyn
     });
     await module.evaluate();
     await module.namespace.budgets(1);
+    assert.equal(shortcutsEnabled, true);
 
     const tbody = nodes.get('.budgets-table tbody');
     const field = (index, selector) => tbody.children[index].querySelector(selector);
