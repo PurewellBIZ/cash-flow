@@ -9,7 +9,10 @@ use chrono::{Datelike, Days, Local, Months, NaiveDate, Weekday};
 use rusqlite::{params, Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RuleInput {
@@ -102,6 +105,7 @@ struct RuleView {
     card_name: Option<String>,
     card_pay_day: Option<String>,
     runs: HashMap<String, RunView>,
+    holidays: Arc<HashSet<NaiveDate>>,
     latest_applied_month: Option<String>,
     run_count: i64,
 }
@@ -140,7 +144,7 @@ impl RuleView {
 
     fn json(&self, month: &str) -> Result<Value, String> {
         let warning = self.warning();
-        let occurrences = visible_occurrences(self, month)?
+        let occurrences = visible_occurrences(self, month, &self.holidays)?
             .into_iter()
             .map(|(date, scheduled_date)| {
                 let occurrence_date = date.format("%Y-%m-%d").to_string();
@@ -341,11 +345,19 @@ fn occurrence_dates(rule: &RuleView, month: &str) -> Vec<NaiveDate> {
     date.into_iter().collect()
 }
 
-fn adjusted_date(mut date: NaiveDate, adjustment: &str) -> Result<NaiveDate, String> {
+fn is_non_business_day(date: NaiveDate, holidays: &HashSet<NaiveDate>) -> bool {
+    matches!(date.weekday(), Weekday::Sat | Weekday::Sun) || holidays.contains(&date)
+}
+
+fn adjusted_date(
+    mut date: NaiveDate,
+    adjustment: &str,
+    holidays: &HashSet<NaiveDate>,
+) -> Result<NaiveDate, String> {
     if adjustment == "none" {
         return Ok(date);
     }
-    while matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
+    while is_non_business_day(date, holidays) {
         date = match adjustment {
             "previous" => date.pred_opt(),
             "next" => date.succ_opt(),
@@ -357,26 +369,61 @@ fn adjusted_date(mut date: NaiveDate, adjustment: &str) -> Result<NaiveDate, Str
     Ok(date)
 }
 
+fn source_bounds(
+    start: NaiveDate,
+    end: NaiveDate,
+    adjustment: &str,
+    holidays: &HashSet<NaiveDate>,
+) -> Result<(NaiveDate, NaiveDate), String> {
+    let mut source_start = start;
+    let mut source_end = end;
+    match adjustment {
+        "previous" => {
+            let mut date = end.succ_opt();
+            while let Some(next) = date.filter(|date| {
+                (1..=9999).contains(&date.year()) && is_non_business_day(*date, holidays)
+            }) {
+                source_end = next;
+                date = source_end.succ_opt();
+            }
+        }
+        "next" => {
+            let mut date = start.pred_opt();
+            while let Some(previous) = date.filter(|date| {
+                (1..=9999).contains(&date.year()) && is_non_business_day(*date, holidays)
+            }) {
+                source_start = previous;
+                date = source_start.pred_opt();
+            }
+        }
+        "none" => {}
+        _ => return Err("영업일 조정 방식이 올바르지 않습니다.".into()),
+    }
+    Ok((source_start, source_end))
+}
+
 fn visible_occurrences(
     rule: &RuleView,
     month: &str,
+    holidays: &HashSet<NaiveDate>,
 ) -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
     let start = parse_month(month)?;
-    let months = [
-        start.checked_sub_months(Months::new(1)),
-        Some(start),
-        start.checked_add_months(Months::new(1)),
-    ];
+    let month_end =
+        recurring_date(month, 31).ok_or("고정 거래 조회 날짜가 지원 범위를 벗어났습니다.")?;
+    let (source_start, source_end) =
+        source_bounds(start, month_end, &rule.business_day_adjustment, holidays)?;
     let mut dates = BTreeSet::new();
-    for candidate in months
-        .into_iter()
-        .flatten()
-        .filter(|date| (1..=9999).contains(&date.year()))
-    {
+    let mut candidate = source_start.with_day(1).unwrap_or(start);
+    let last_candidate = source_end.with_day(1).unwrap_or(month_end);
+    while candidate <= last_candidate {
         dates.extend(occurrence_dates(
             rule,
             &candidate.format("%Y-%m").to_string(),
         ));
+        let Some(next) = candidate.checked_add_months(Months::new(1)) else {
+            break;
+        };
+        candidate = next;
     }
     for value in rule.runs.keys() {
         let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
@@ -393,7 +440,7 @@ fn visible_occurrences(
         {
             Some(value) => NaiveDate::parse_from_str(value, "%Y-%m-%d")
                 .map_err(|_| format!("고정 거래 반영 날짜가 올바르지 않습니다: {value}"))?,
-            None => adjusted_date(date, &rule.business_day_adjustment)?,
+            None => adjusted_date(date, &rule.business_day_adjustment, holidays)?,
         };
         if displayed.year() == start.year() && displayed.month() == start.month() {
             result.push((date, displayed));
@@ -428,6 +475,22 @@ fn next_pay_date(used_date: NaiveDate, pay_day: u32) -> Option<NaiveDate> {
 }
 
 fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
+    let mut holiday_statement = db
+        .prepare("SELECT DISTINCT holiday_date FROM holidays WHERE is_holiday=1")
+        .map_err(|err| format!("달력 휴일을 읽지 못했습니다: {err}"))?;
+    let holiday_rows = holiday_statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|err| format!("달력 휴일을 읽지 못했습니다: {err}"))?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|err| format!("달력 휴일을 읽지 못했습니다: {err}"))?;
+    let holidays = holiday_rows
+        .into_iter()
+        .map(|value| {
+            NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+                .map_err(|err| format!("달력 휴일 날짜가 올바르지 않습니다: {value} ({err})"))
+        })
+        .collect::<Result<HashSet<_>, _>>()?;
+    let holidays = Arc::new(holidays);
     let mut statement = db
         .prepare(
             "SELECT r.id,r.frequency,r.anchor_month,r.execution_type,r.execution_day,
@@ -475,6 +538,7 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
                 card_name: row.get(23)?,
                 card_pay_day: row.get(24)?,
                 runs: HashMap::new(),
+                holidays: Arc::clone(&holidays),
                 latest_applied_month: row.get(25)?,
                 run_count: row.get(26)?,
             })
@@ -487,24 +551,20 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
         .prepare(
             "SELECT rule_id,occurrence_date,status,recorded_at,applied_at,applied_date,
                     applied_amount,applied_memo,ledger_id,account_entry_id,card_charge_id
-             FROM recurring_runs WHERE substr(occurrence_date,1,7) BETWEEN ?1 AND ?2",
+             FROM recurring_runs
+             WHERE substr(occurrence_date,1,7) BETWEEN ?1 AND ?2
+                OR substr(COALESCE(applied_date,occurrence_date),1,7)=?3",
         )
         .map_err(|err| err.to_string())?;
     let start = parse_month(month)?;
-    let before = start
-        .checked_sub_months(Months::new(1))
-        .filter(|date| date.year() >= 1)
-        .unwrap_or(start)
-        .format("%Y-%m")
-        .to_string();
-    let after = start
-        .checked_add_months(Months::new(1))
-        .filter(|date| date.year() <= 9999)
-        .unwrap_or(start)
-        .format("%Y-%m")
-        .to_string();
+    let month_end =
+        recurring_date(month, 31).ok_or("고정 거래 조회 날짜가 지원 범위를 벗어났습니다.")?;
+    let (previous_start, previous_end) = source_bounds(start, month_end, "previous", &holidays)?;
+    let (next_start, next_end) = source_bounds(start, month_end, "next", &holidays)?;
+    let before = previous_start.min(next_start).format("%Y-%m").to_string();
+    let after = previous_end.max(next_end).format("%Y-%m").to_string();
     let runs = run_statement
-        .query_map(params![before, after], |row| {
+        .query_map(params![before, after, month], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
@@ -791,7 +851,7 @@ pub(super) fn summary(db: &Connection, month: &str) -> Result<Value, String> {
         if rule.warning().is_some() || !rule.active {
             continue;
         }
-        for (date, _) in visible_occurrences(&rule, month)? {
+        for (date, _) in visible_occurrences(&rule, month, &rule.holidays)? {
             if rule.runs.contains_key(&date.format("%Y-%m-%d").to_string()) {
                 continue;
             }
@@ -961,7 +1021,7 @@ fn pending_occurrence<'a>(
         .iter()
         .find(|rule| rule.id == id)
         .ok_or_else(|| bad_request("고정 거래 규칙을 찾을 수 없습니다."))?;
-    let occurrences = visible_occurrences(rule, month)
+    let occurrences = visible_occurrences(rule, month, &rule.holidays)
         .map_err(|message| (StatusCode::INTERNAL_SERVER_ERROR, message))?;
     let valid_occurrence = occurrence_date.len() == 10
         && NaiveDate::parse_from_str(occurrence_date, "%Y-%m-%d")
@@ -1331,30 +1391,94 @@ mod tests {
     #[test]
     fn weekend_adjustment_handles_both_directions_and_weekdays() {
         let date = |value| NaiveDate::parse_from_str(value, "%Y-%m-%d").unwrap();
+        let holidays = HashSet::new();
         assert_eq!(
-            adjusted_date(date("2026-10-25"), "previous").unwrap(),
+            adjusted_date(date("2026-10-25"), "previous", &holidays).unwrap(),
             date("2026-10-23")
         );
         assert_eq!(
-            adjusted_date(date("2026-10-25"), "next").unwrap(),
+            adjusted_date(date("2026-10-25"), "next", &holidays).unwrap(),
             date("2026-10-26")
         );
         assert_eq!(
-            adjusted_date(date("2026-10-24"), "none").unwrap(),
+            adjusted_date(date("2026-10-24"), "none", &holidays).unwrap(),
             date("2026-10-24")
         );
         assert_eq!(
-            adjusted_date(date("2026-10-23"), "next").unwrap(),
+            adjusted_date(date("2026-10-23"), "next", &holidays).unwrap(),
             date("2026-10-23")
         );
         assert_eq!(
-            adjusted_date(date("2022-01-01"), "previous").unwrap(),
+            adjusted_date(date("2022-01-01"), "previous", &holidays).unwrap(),
             date("2021-12-31")
         );
         assert_eq!(
-            adjusted_date(date("2022-12-31"), "next").unwrap(),
+            adjusted_date(date("2022-12-31"), "next", &holidays).unwrap(),
             date("2023-01-02")
         );
+    }
+
+    #[test]
+    fn calendar_holidays_adjust_dates_and_long_runs_remain_visible() {
+        let db = database();
+        db.execute_batch(
+            "DELETE FROM recurring_rules;
+             INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
+                 target_type,title,amount,category_code,business_day_adjustment)
+             VALUES('monthly','2026-10','day',5,'ledger','이전',100,'11','previous'),
+                   ('monthly','2026-10','day',5,'ledger','다음',100,'11','next'),
+                   ('monthly','2026-10','day',7,'ledger','기념일',100,'11','next');
+             INSERT INTO holidays(holiday_date,name,is_holiday)
+             VALUES('2026-10-05','공휴일',1),('2026-10-07','기념일',0);",
+        )
+        .unwrap();
+        let rules = load_rules(&db, "2026-10").unwrap();
+        let scheduled = |index: usize| {
+            rules[index].json("2026-10").unwrap()["occurrences"][0]["scheduled_date"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(scheduled(0), "2026-10-02");
+        assert_eq!(scheduled(1), "2026-10-06");
+        assert_eq!(scheduled(2), "2026-10-07");
+
+        db.execute("DELETE FROM recurring_rules", []).unwrap();
+        db.execute(
+            "INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
+                 target_type,title,amount,category_code,business_day_adjustment)
+             VALUES('monthly','2026-07','day',31,'ledger','연속 휴일',100,'11','next')",
+            [],
+        )
+        .unwrap();
+        let long_rule_id = db.last_insert_rowid();
+        let mut date = NaiveDate::parse_from_str("2026-07-31", "%Y-%m-%d").unwrap();
+        let last = NaiveDate::parse_from_str("2026-10-01", "%Y-%m-%d").unwrap();
+        while date <= last {
+            db.execute(
+                "INSERT INTO holidays(holiday_date,name,is_holiday) VALUES(?1,'연속 휴일',1)",
+                [date.format("%Y-%m-%d").to_string()],
+            )
+            .unwrap();
+            date = date.succ_opt().unwrap();
+        }
+        db.execute(
+            "INSERT INTO recurring_runs(rule_id,occurrence_date,status,applied_date)
+             VALUES(?1,'2026-07-31','applied','2026-10-02')",
+            [long_rule_id],
+        )
+        .unwrap();
+        let rule = load_rules(&db, "2026-10").unwrap().remove(0);
+        let occurrence_data = rule.json("2026-10").unwrap();
+        let moved = occurrence_data["occurrences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|occurrence| occurrence["occurrence_date"] == "2026-07-31")
+            .unwrap();
+        assert_eq!(moved["scheduled_date"], "2026-10-02");
+        assert_eq!(moved["status"], "applied");
+        assert_eq!(moved["applied_date"], "2026-10-02");
     }
 
     #[test]

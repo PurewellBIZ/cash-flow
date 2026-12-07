@@ -96,13 +96,13 @@
                             격주 기준일<input name="anchor_date" type="date">
                         </label>
                         <label>휴일 조정
-                            <select name="business_day_adjustment">
+                            <select name="business_day_adjustment"
+                                title="토요일·일요일과 달력에 휴일로 등록된 날짜를 영업일에서 제외합니다.">
                                 <option value="none">조정 안 함</option>
                                 <option value="previous">이전 영업일</option>
                                 <option value="next">다음 영업일</option>
                             </select>
                         </label>
-                        <small>현재 토요일과 일요일만 휴일로 처리합니다.</small>
                         <label>대상
                             <select name="target_type" required>
                                 <option value="ledger">가계부</option><option value="account">통장</option>
@@ -113,8 +113,9 @@
                             <select name="target_id"></select>
                         </label>
                         <label class="recurring-sync-ledger"><input name="sync_ledger" type="checkbox"> 가계부에도 함께 기록</label>
-                        <label>시작월<input name="anchor_month" type="month" min="1000-01" max="9999-12" required></label>
-                        <small>시작월은 월 단위 반복 주기의 기준이며, 격주는 기준일에서 14일 간격으로 계산합니다.</small>
+                        <label>시작월<input name="anchor_month" type="month" min="1000-01" max="9999-12"
+                            title="월 단위 반복은 시작월을 기준으로 계산하며, 격주는 기준일에서 14일 간격으로 계산합니다."
+                            required></label>
                         <label>종료월(선택)<input name="end_month" type="month" min="1000-01" max="9999-12"></label>
                         <label>계정과목
                             <input type="hidden" name="category_code">

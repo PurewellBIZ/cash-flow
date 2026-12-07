@@ -31,13 +31,13 @@
             </section>
             <form class="box search-form">
                 <label>품목으로 찾기<input name="title"></label>
-                <label>계정과목 코드로 찾기<input name="codes" placeholder="00, 01, 0*"></label>
+                <label>계정과목 코드로 찾기<input name="codes" placeholder="00, 01, 0*"
+                    title="쉼표로 구분하며, *는 해당 대분류 전체를 뜻합니다."></label>
                 <input type="hidden" name="category_code">
                 <button type="button" class="category-picker-trigger" id="category-picker-trigger">계정코드 추가</button>
-                <small>쉼표로 구분하며, *는 해당 대분류 전체를 뜻합니다.</small>
                 <label>메모로 찾기<input name="memo"></label>
-                <label>태그로 찾기<input name="tag" placeholder="#여행"></label>
-                <small>메모 시작 또는 공백 뒤의 #태그를 정확히 찾아. 태그는 문자·숫자·밑줄로 구성되며 대소문자를 구분합니다.</small>
+                <label>태그로 찾기<input name="tag" placeholder="#여행"
+                    title="메모 시작 또는 공백 뒤의 #태그를 정확히 검색합니다. 태그는 문자·숫자·밑줄로 구성되며 대소문자를 구분합니다."></label>
                 <fieldset><legend>날짜범위로 찾기</legend>
                     <label><input type="checkbox" name="dateEnabled"> 검색조건에 포함하기</label>
                     <label>시작일자<input type="date" name="from" disabled></label>
@@ -51,7 +51,6 @@
                     <label>찾기조건<select name="comparison">
                         <option value="equal">같은 금액</option><option value="greater">보다 큰 금액</option><option value="less">보다 작은 금액</option>
                     </select></label>
-                    <small>금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 찾아.</small>
                 </fieldset>
                 <fieldset><legend>정렬순서</legend>
                     <label>항목<select name="sort">

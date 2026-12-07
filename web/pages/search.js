@@ -66,6 +66,8 @@ export async function search(version) {
         required: false,
         onChange: () => {},
     });
+    page.querySelector('#amount-input .amount-input-field').title =
+        '금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 검색합니다.';
     setForm(form, initialForm);
     const codes = form.elements.namedItem('codes');
     const categoryTrigger = form.querySelector('#category-picker-trigger');

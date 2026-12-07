@@ -149,13 +149,12 @@ manually, and trust the new public certificate. The MSIX does not include
 - `web\pages\recurring.js` and `recurring.html`: recurring rule management
   and month-by-month transaction application.
 - Recurring rules can leave a scheduled date unchanged or move it to the previous
-  or next business day. Currently only Saturday and Sunday are non-business days;
-  add a maintained South Korean public holiday calendar in the future. Keep the
-  original occurrence date as the unique run key and preserve recorded history.
-  Show and summarize occurrences in the adjusted transaction month, including
-  dates moved across month boundaries. When adding public holidays, revisit the
-  adjacent-month lookup so longer holiday periods cannot hide occurrences.
-  This policy does not alter card payment dates.
+  or next business day. Treat Saturday, Sunday, and dates marked as holidays in
+  the calendar as non-business days. Keep the original occurrence date as the
+  unique run key and preserve recorded history. Show and summarize occurrences
+  in the adjusted transaction month, including dates moved across month
+  boundaries and extended holiday periods. This policy does not alter card
+  payment dates.
 - `web\lib.js`: shared client API, state, rendering, formatting, and escaping
   helpers.
 - `web\pages\ledger.js`: ledger listing, editing, and deletion.
@@ -627,6 +626,8 @@ platform-specific mapping above.
 ## UI and User-Facing Text
 
 - Reuse existing UI components where possible.
+- Put explanatory text for form inputs in tooltips instead of persistent inline
+  descriptions; keep validation and error messages visible.
 - Preserve the Korean user-facing text and the existing compact desktop
   layout unless the task explicitly asks for a UX change.
 - Use formal Korean declarative sentences for user-facing messages (for

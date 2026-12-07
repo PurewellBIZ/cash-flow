@@ -77,6 +77,8 @@ test('CSV export uses the last successful search and handles cancel and errors',
     await module.evaluate();
     nodes.set('#export-search', { ...node(), disabled: true });
     await module.namespace.search(1);
+    assert.equal(nodes.get('#amount-input .amount-input-field').title,
+        '금액을 입력한 경우에만 적용하며, 실제 수입 또는 지출이 있는 내역을 검색합니다.');
     const button = nodes.get('#export-search');
     assert.equal(button.disabled, true);
     fields.title.value = '실행한 검색';
