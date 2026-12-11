@@ -12,6 +12,8 @@
                         <option value="">전체</option>
                     </select>
                 </label>
+                <button type="button" id="card-installment-toggle" aria-controls="card-charges-table"
+                    aria-expanded="false">할부 상세 보기</button>
                 <div class="card-month-tools">
                     <label>결제년월
                         <button type="button" id="pay-year-previous" data-month-offset="-12">&lt;1년앞</button>
@@ -25,7 +27,7 @@
             </div>
             <p id="pay-month-note" class="search-error" hidden>카드 결제일이 없으므로 현재 월을 표시합니다. 카드 관리에서 결제일을 설정해야 합니다.</p>
             <div class="grid">
-                <table class="card-charges-table transaction-table fixed-action-table">
+                <table id="card-charges-table" class="card-charges-table transaction-table fixed-action-table">
                     <thead>
                         <tr>
                             <th hidden>번호</th>
@@ -35,12 +37,12 @@
                             <th class="money-column">수수료</th>
                             <th>결제여부</th>
                             <th class="date-column">결제일</th>
-                            <th>할부개월</th>
-                            <th>회차</th>
-                            <th class="money-column">결제후남은금액</th>
+                            <th class="installment-detail">할부개월</th>
+                            <th class="installment-detail">회차</th>
+                            <th class="money-column installment-detail">결제후남은금액</th>
                             <th>계정과목</th>
                             <th>메모</th>
-                            <th class="action-column"></th>
+                            <th class="action-column">관리</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -65,7 +67,8 @@
                 </label>
                 <div id="amount-input"></div>
                 <div id="fee-input"></div>
-                <label>할부개월<input name="installments" type="number" min="0" max="120" step="1" value="0" title="일시불은 0, 할부는 2~120개월이며 총 금액과 수수료가 분할됩니다."></label>
+                <label>할부개월<input name="installments" type="number" min="0" max="120" step="1" value="0"
+                        title="일시불은 0, 할부는 2~120개월이며 총 금액과 수수료가 분할됩니다."></label>
                 <label><span id="pay-date-label">첫 결제일</span><input name="pay_date" type="date" required></label>
                 <label>메모<textarea name="memo" rows="3" title="메모에 #해시태그를 쓸 수 있습니다. 예: #여행"></textarea></label>
                 <p id="card-error" class="search-error" role="alert" hidden></p>
@@ -86,13 +89,21 @@
     <h2 id="card-schedule-title">카드 청구 예정표</h2>
     <div class="card-schedule-content">
         <div class="tools">
-            <label>기간 <select id="card-schedule-months"><option value="3">3개월</option><option value="6" selected>6개월</option><option value="12">12개월</option></select></label>
+            <label>기간 <select id="card-schedule-months">
+                    <option value="3">3개월</option>
+                    <option value="6" selected>6개월</option>
+                    <option value="12">12개월</option>
+                </select></label>
             <label><input id="card-schedule-installments" type="checkbox"> 할부만 보기</label>
         </div>
         <small>원금과 수수료를 포함한 미결제 금액입니다. 결제일 오류는 별도로 표시합니다.</small>
         <p id="card-schedule-error" class="search-error" role="alert" hidden></p>
         <div class="grid card-schedule-grid">
-            <table><thead></thead><tbody></tbody><tfoot></tfoot></table>
+            <table>
+                <thead></thead>
+                <tbody></tbody>
+                <tfoot></tfoot>
+            </table>
         </div>
     </div>
 </template>
@@ -157,14 +168,14 @@
     <tr class="ledger-row">
         <td class="id" hidden></td>
         <td class="used-date date-column"></td>
-        <td class="title"></td>
+        <td><span class="title"></span> <span class="card-installment-badge" hidden></span></td>
         <td class="amount n"></td>
         <td class="fee n"></td>
         <td class="paid"></td>
         <td class="pay-date date-column"></td>
-        <td class="installments"></td>
-        <td class="installment-number"></td>
-        <td class="remaining-amount n"></td>
+        <td class="installments installment-detail"></td>
+        <td class="installment-number installment-detail"></td>
+        <td class="remaining-amount n installment-detail"></td>
         <td class="category"></td>
         <td class="memo"></td>
         <td class="action-column"><button type="button" class="del">삭제</button></td>

@@ -22,8 +22,14 @@ async function setup(screen, row) {
     });
     const element = () => ({
         value: '', hidden: false, disabled: false, dataset: {}, isConnected: true,
-        classList: { toggle() {} },
-        append() {}, replaceChildren() {}, checkValidity: () => true,
+        children: [], attributes: {},
+        classList: {
+            values: new Set(),
+            toggle(name, enabled) { if (enabled) this.values.add(name); else this.values.delete(name); },
+            contains(name) { return this.values.has(name); },
+        },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        append(...children) { this.children.push(...children); }, replaceChildren() {}, checkValidity: () => true,
     });
     const makePage = () => {
         const fields = Object.fromEntries(
@@ -138,6 +144,13 @@ async function setup(screen, row) {
             await action;
             return calls.at(-1);
         },
+        async refresh() {
+            page.querySelector('#paid-filter').onchange();
+            await action;
+        },
+        async open(version) {
+            await module.namespace[screen](version);
+        },
     };
 }
 
@@ -201,6 +214,44 @@ test('card duplicates a paid installment as one new unpaid charge with a recalcu
     assert.equal('id' in call.body, false);
 });
 
+test('card installment details start hidden and survive list refreshes', async () => {
+    const app = await setup('cards', {
+        id: '1', title: '<품목>', amount: '100', fee: '0',
+        installments: 6, installment_number: 2,
+    });
+    const row = app.page.querySelector('tbody').children[0];
+    assert.equal(row.querySelector('.title').textContent, '<품목>');
+    assert.equal(row.querySelector('.card-installment-badge').textContent, '할부 2/6');
+    assert.equal(row.querySelector('.card-installment-badge').hidden, false);
+    let toggle = app.page.querySelector('#card-installment-toggle');
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    assert.equal(app.page.querySelector('#card-charges-table').classList.contains('show-installments'), false);
+    toggle.onclick();
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    assert.equal(toggle.textContent, '할부 상세 접기');
+    assert.equal(app.page.querySelector('#card-charges-table').classList.contains('show-installments'), true);
+    await app.refresh();
+    toggle = app.page.querySelector('#card-installment-toggle');
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    assert.equal(app.page.querySelector('#card-charges-table').classList.contains('show-installments'), true);
+    toggle.onclick();
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    assert.equal(toggle.textContent, '할부 상세 보기');
+    assert.equal(app.page.querySelector('#card-charges-table').classList.contains('show-installments'), false);
+    assert.equal(app.calls.length, 0);
+    toggle.onclick();
+    await app.open(2);
+    assert.equal(app.page.querySelector('#card-installment-toggle').attributes['aria-expanded'], 'false');
+    assert.equal(app.page.querySelector('#card-charges-table').classList.contains('show-installments'), false);
+
+    const legacy = await setup('cards', { id: '2', amount: '100', fee: '0', installments: 6, installment_number: null });
+    assert.equal(legacy.page.querySelector('tbody').children[0]
+        .querySelector('.card-installment-badge').textContent, '할부 -/6');
+    const single = await setup('cards', { id: '3', amount: '100', fee: '0', installments: 0 });
+    assert.equal(single.page.querySelector('tbody').children[0]
+        .querySelector('.card-installment-badge').hidden, true);
+});
+
 test('card correction updates only selected rows and displays their new dates', async () => {
     const records = [
         { id: '1', used_date: '2026-12-03', pay_date: '2026-12-12', amount: '100', fee: '0', paid: false, installments: 0 },
@@ -221,6 +272,7 @@ test('card correction updates only selected rows and displays their new dates', 
             },
             contains(name) { return this.values.has(name); },
         },
+        setAttribute() {},
         append(...children) { this.children.push(...children); },
         remove() {},
         focus() {},

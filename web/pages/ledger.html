@@ -7,7 +7,18 @@
             <div class="grid">
                 <table class="ledger-table transaction-table fixed-action-table">
                     <thead>
-                        <tr><th hidden>번호</th><th class="date-column">날짜</th><th>품 목</th><th class="money-column">수입</th><th class="money-column">지출</th><th class="money-column">잔액</th><th>계정과목</th><th class="date-column">실제 거래일</th><th>메 모</th><th class="action-column"></th></tr>
+                        <tr>
+                            <th hidden>번호</th>
+                            <th class="date-column">날짜</th>
+                            <th>품 목</th>
+                            <th class="money-column">수입</th>
+                            <th class="money-column">지출</th>
+                            <th class="money-column">잔액</th>
+                            <th>계정과목</th>
+                            <th class="date-column">실제 거래일</th>
+                            <th>메 모</th>
+                            <th class="action-column"></th>
+                        </tr>
                     </thead>
                     <tbody></tbody>
                 </table>
@@ -42,9 +53,18 @@
 </template>
 <template id="row">
     <tr class="ledger-row">
-        <td class="id" hidden></td><td class="date date-column"></td><td class="title"></td>
-        <td class="income n"></td><td class="expense n red"></td><td class="balance n"></td>
-        <td class="category"></td><td class="transaction-date date-column"></td><td class="memo"></td><td class="action-column"><button type="button" class="del">삭제</button></td>
+        <td class="id" hidden></td>
+        <td class="date date-column"></td>
+        <td class="title"></td>
+        <td class="income n"></td>
+        <td class="expense n red"></td>
+        <td class="balance n"></td>
+        <td class="category"></td>
+        <td class="transaction-date date-column"></td>
+        <td class="memo"></td>
+        <td class="action-column"><button type="button" class="del">삭제</button></td>
     </tr>
 </template>
-<template id="option"><option></option></template>
+<template id="option">
+    <option></option>
+</template>

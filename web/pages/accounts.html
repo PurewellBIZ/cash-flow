@@ -7,7 +7,20 @@
             </div>
             <div class="grid">
                 <table class="account-entries-table transaction-table fixed-action-table">
-                    <thead><tr><th hidden>번호</th><th class="date-column">거래일자</th><th>품목</th><th class="money-column">입금액</th><th class="money-column">출금액</th><th class="money-column">잔액</th><th>계정과목</th><th class="date-column">실제 거래일</th><th>메모</th><th class="action-column"></th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th hidden>번호</th>
+                            <th class="date-column">거래일자</th>
+                            <th>품목</th>
+                            <th class="money-column">입금액</th>
+                            <th class="money-column">출금액</th>
+                            <th class="money-column">잔액</th>
+                            <th>계정과목</th>
+                            <th class="date-column">실제 거래일</th>
+                            <th>메모</th>
+                            <th class="action-column">관리</th>
+                        </tr>
+                    </thead>
                     <tbody></tbody>
                 </table>
                 <p class="search-empty" id="account-empty" hidden>통장 거래 내역이 없습니다.</p>
@@ -27,7 +40,8 @@
                     <button type="button" class="category-picker-trigger" id="category-picker-trigger">소분류 선택</button>
                 </label>
                 <div id="amount-input"></div>
-                <small id="account-entry-warning" hidden>기존 입출금이 계정과목과 일치하지 않습니다. 금액이나 계정과목을 바꾸지 않으면 기존 금액이 유지됩니다.</small>
+                <small id="account-entry-warning" hidden>기존 입출금이 계정과목과 일치하지 않습니다. 금액이나 계정과목을 바꾸지 않으면 기존 금액이
+                    유지됩니다.</small>
                 <label>메모<textarea name="memo" rows="2" title="메모에 #해시태그를 쓸 수 있습니다. 예: #여행"></textarea></label>
                 <button type="button" class="cancel-edit" id="account-entry-cancel" hidden>새 거래 입력</button>
                 <button class="go"></button>
@@ -45,7 +59,9 @@
 </template>
 <template id="transfer">
     <div>
-        <div class="transfer-heading"><h2 id="account-transfer-title">통장 이체</h2></div>
+        <div class="transfer-heading">
+            <h2 id="account-transfer-title">통장 이체</h2>
+        </div>
         <form class="transfer-form">
             <label>거래일자<input name="date" type="date" required></label>
             <label>품목<div id="item-autocomplete"></div></label>
@@ -59,8 +75,15 @@
 </template>
 <template id="row">
     <tr class="ledger-row">
-        <td class="id" hidden></td><td class="date date-column"></td><td class="title"></td>
-        <td class="deposit n"></td><td class="withdrawal n red"></td><td class="balance n"></td><td class="category"></td>
-        <td class="transaction-date date-column"></td><td class="memo"></td><td class="action-column"><button type="button" class="del">삭제</button></td>
+        <td class="id" hidden></td>
+        <td class="date date-column"></td>
+        <td class="title"></td>
+        <td class="deposit n"></td>
+        <td class="withdrawal n red"></td>
+        <td class="balance n"></td>
+        <td class="category"></td>
+        <td class="transaction-date date-column"></td>
+        <td class="memo"></td>
+        <td class="action-column"><button type="button" class="del">삭제</button></td>
     </tr>
 </template>

@@ -133,8 +133,14 @@ let paidFilter = '0';
 let payMonth = today().slice(0, 7);
 let currentPage = 1;
 let cardsRequest = 0;
+let installmentDetailsVisible = false;
+let installmentDetailsVersion = null;
 
 export async function cards(version, requestedId = '', resetMonth = true, focusRequest = null, draft = null) {
+    if (version !== installmentDetailsVersion) {
+        installmentDetailsVersion = version;
+        installmentDetailsVisible = false;
+    }
     const request = ++cardsRequest;
     try {
         const [templates, modalTemplates, amountTemplates, itemTemplates, categoryTemplates, cardsData, categories, items] = await Promise.all([
@@ -170,6 +176,18 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         const select = page.querySelector('#card-select');
         const form = page.querySelector('#card-charge-form');
         const body = page.querySelector('tbody');
+        const installmentToggle = page.querySelector('#card-installment-toggle');
+        const chargesTable = page.querySelector('#card-charges-table');
+        const updateInstallmentDetails = () => {
+            chargesTable.classList.toggle('show-installments', installmentDetailsVisible);
+            installmentToggle.setAttribute('aria-expanded', String(installmentDetailsVisible));
+            installmentToggle.textContent = installmentDetailsVisible ? '할부 상세 접기' : '할부 상세 보기';
+        };
+        installmentToggle.onclick = () => {
+            installmentDetailsVisible = !installmentDetailsVisible;
+            updateInstallmentDetails();
+        };
+        updateInstallmentDetails();
         for (const card of cardsData) select.append(new Option(`${card.company} - ${card.name}`, card.id));
         select.value = cardId;
         select.onchange = () => runAction(() => cards(version, select.value));
@@ -330,6 +348,9 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             element.querySelector('.used-date').textContent = shortDate(row.used_date);
             element.querySelector('.used-date').title = row.used_date || '';
             element.querySelector('.title').textContent = row.title || '';
+            const badge = element.querySelector('.card-installment-badge');
+            badge.hidden = !(row.installments > 0);
+            if (!badge.hidden) badge.textContent = `할부 ${row.installment_number ?? '-'}/${row.installments}`;
             element.querySelector('.amount').textContent = money(row.amount);
             element.querySelector('.fee').textContent = money(row.fee);
             element.querySelector('.pay-date').textContent = shortDate(row.pay_date);

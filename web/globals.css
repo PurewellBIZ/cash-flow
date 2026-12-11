@@ -2,6 +2,10 @@
     box-sizing: border-box
 }
 
+html {
+    scrollbar-gutter: stable
+}
+
 [hidden] {
     display: none !important
 }
@@ -37,7 +41,8 @@ button, input, select, textarea {
 }
 
 .page-shortcuts button {
-    font-size: calc(14px * var(--font-scale, 1));
+    padding: 2.8px 4.2px;
+    font-size: calc(9.8px * var(--font-scale, 1));
     font-weight: normal
 }
 
@@ -323,7 +328,8 @@ button, input, select, textarea {
 .recurring-applications {
     display: flex;
     flex-direction: column;
-    flex: 0 0 auto;
+    flex: 1;
+    min-height: 0;
     gap: 6px;
     padding: 8px;
     border: 1px solid #c8d0da;
@@ -341,7 +347,8 @@ button, input, select, textarea {
 }
 
 .recurring-application-grid {
-    max-height: 27vh;
+    flex: 1;
+    max-height: 68vh;
     overflow: auto;
     border: 1px solid #c8d0da
 }
@@ -390,7 +397,7 @@ button, input, select, textarea {
 }
 
 .recurring-management .recurring-rules-grid {
-    height: 24vh;
+    height: 68vh;
     min-height: 140px
 }
 
@@ -439,6 +446,11 @@ button, input, select, textarea {
 
     .recurring-page {
         flex: 1
+    }
+
+    .recurring-application-grid {
+        min-height: 0;
+        max-height: none
     }
 
     .recurring-management .transaction-wrap {
@@ -876,6 +888,15 @@ td {
 
 tbody tr:hover td {
     background: #e8f5e9
+}
+
+.disabled {
+    background: #f0f0f0
+}
+
+tbody tr.disabled td {
+    /* Keep disabled rows gray even on hover and in sticky columns. */
+    background: #f0f0f0 !important
 }
 
 tbody tr.ledger-row {
@@ -1333,6 +1354,16 @@ button.cancel-edit {
 
 .card-tools {
     flex-wrap: wrap
+}
+
+.card-charges-table:not(.show-installments) .installment-detail {
+    display: none
+}
+
+.card-installment-badge {
+    margin-left: 6px;
+    color: #526174;
+    font-size: .85em
 }
 
 .card-month-tools {

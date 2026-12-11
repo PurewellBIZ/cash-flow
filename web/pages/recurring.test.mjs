@@ -19,7 +19,15 @@ test('recurring rules remain usable after the template is rendered', async () =>
     }
     const makeFields = (selectors) => {
         const fields = new Map(selectors.map((selector) => [selector, new Element()]));
-        return { fields, dataset: {}, querySelector: (selector) => fields.get(selector) ?? null };
+        const classes = new Set();
+        return {
+            fields, dataset: {},
+            classList: {
+                toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
+                contains: (name) => classes.has(name),
+            },
+            querySelector: (selector) => fields.get(selector) ?? null,
+        };
     };
     const names = ['target_type', 'target_id', 'category_code', 'execution_day', 'frequency',
         'execution_type', 'execution_week', 'execution_weekday', 'business_day_adjustment', 'anchor_date', 'anchor_month',
@@ -42,6 +50,7 @@ test('recurring rules remain usable after the template is rendered', async () =>
     };
     const root = makeFields(['.recurring-month', '.recurring-application-table tbody',
         '.recurring-rules-table tbody', '.recurring-error', '.recurring-form-error',
+        '.recurring-applications', '.recurring-management', '.recurring-manage', '.recurring-return',
         '.recurring-target-id-label', '.recurring-sync-ledger', '.recurring-target-filter',
         '.recurring-active-filter', '.recurring-rules-empty', '.recurring-selected-count',
         '.recurring-income', '.recurring-expense', '.recurring-apply', '.recurring-skip',
@@ -57,8 +66,11 @@ test('recurring rules remain usable after the template is rendered', async () =>
     let action;
     let failSave = true;
     let shortcutsEnabled = false;
+    let heading;
+    const navigation = [];
     const context = createContext({
         document: { createElement: () => new Element() },
+        window: { go: (...args) => navigation.push(args) },
         confirm: () => true,
         Date: class extends Date {
             constructor(...args) { super(...(args.length ? args : [2026, 9, 30])); }
@@ -106,7 +118,8 @@ test('recurring rules remain usable after the template is rendered', async () =>
                     action = fn().catch((error) => { errors.push(error.message); });
                     return action;
                 },
-                shell: (_title, _body, _version, shortcuts) => {
+                shell: (title, _body, _version, shortcuts) => {
+                    heading = title;
                     shortcutsEnabled = shortcuts;
                     rendered = true;
                 },
@@ -135,6 +148,11 @@ test('recurring rules remain usable after the template is rendered', async () =>
     await module.evaluate();
     await module.namespace.recurring(1);
     assert.equal(shortcutsEnabled, true);
+    assert.equal(heading, '고정 거래');
+    assert.equal(root.fields.get('.recurring-applications').hidden, false);
+    assert.equal(root.fields.get('.recurring-management').hidden, true);
+    root.fields.get('.recurring-manage').onclick();
+    assert.deepEqual(navigation.pop(), ['recurring-manage', '', '2026-10']);
 
     item.value = '월급';
     inputs.get('category_code').value = '01';
@@ -161,6 +179,7 @@ test('recurring rules remain usable after the template is rendered', async () =>
     assert.equal(root.fields.get('.recurring-application-empty').hidden, true);
     assert.equal(root.fields.get('.recurring-income').textContent, '예상 수입 1,000원');
     let application = root.fields.get('.recurring-application-table tbody').children[0];
+    assert.equal(application.classList.contains('disabled'), false);
     assert.equal(application.querySelector('.recurring-select').checked, true);
     assert.equal(application.querySelector('.recurring-date').value, '2026-10-30');
     assert.equal(application.querySelector('.recurring-date').title, '기준일: 2026-11-01');
@@ -187,8 +206,67 @@ test('recurring rules remain usable after the template is rendered', async () =>
     assert.equal(writes[2].body.items[0].date, '2026-10-29');
     assert.equal(root.fields.get('.recurring-application-table tbody').children[0]
         .querySelector('.recurring-status').textContent, '반영됨');
+    assert.equal(root.fields.get('.recurring-application-table tbody').children[0]
+        .classList.contains('disabled'), true);
 
     root.fields.get('.recurring-query').onclick();
     await action;
     assert.deepEqual(errors, ['저장 실패']);
+
+    const makeRule = (id, active, target_name, title, scheduledDate) => ({
+        id, active, target_name, title,
+        frequency: 'monthly', execution_type: 'day', execution_day: 1,
+        category_code: '01', category_name: '급여', amount: '1000',
+        latest_applied_month: null, has_history: false,
+        occurrences: [{
+            occurrence_date: scheduledDate, scheduled_date: scheduledDate, status: 'pending',
+        }],
+    });
+    data.rules = [
+        makeRule(1, false, '가계부', '가', '2026-10-03'),
+        makeRule(2, true, '통장', '가', '2026-10-01'),
+        makeRule(3, true, '가계부', '다', '2026-10-01'),
+        makeRule(4, true, '가계부', '가', '2026-10-01'),
+    ];
+    data.rules[0].occurrences[0].status = 'inactive';
+    data.rules[1].occurrences[0].status = 'skipped';
+    root.fields.get('.recurring-query').onclick();
+    await action;
+    const applicationTargets = root.fields.get('.recurring-application-table tbody').children
+        .map((row) => `${row.querySelector('.recurring-target').textContent}:${row.querySelector('.recurring-title').textContent}`);
+    assert.deepEqual(applicationTargets, ['가계부:가', '가계부:다', '통장:가', '가계부:가']);
+    assert.deepEqual(root.fields.get('.recurring-application-table tbody').children
+        .map((row) => row.classList.contains('disabled')), [false, false, false, false]);
+    const ruleRows = root.fields.get('.recurring-rules-table tbody').children;
+    assert.deepEqual(ruleRows.map((row) => row.classList.contains('disabled')), [false, false, false, true]);
+    ruleRows[3].querySelector('.recurring-edit').onclick();
+    assert.equal(inputs.get('active').checked, false);
+    assert.equal(item.value, '가');
+    assert.deepEqual(ruleRows.map((row) => [
+        row.querySelector('.recurring-rule-active').textContent,
+        row.querySelector('.recurring-rule-target').textContent,
+        row.querySelector('.recurring-rule-title').textContent,
+    ]), [
+        ['사용중', '가계부', '가'],
+        ['사용중', '가계부', '다'],
+        ['사용중', '통장', '가'],
+        ['중지', '가계부', '가'],
+    ]);
+
+    root.fields.get('.recurring-month').value = '2026-09';
+    root.fields.get('.recurring-month').onchange();
+    await action;
+    root.fields.get('.recurring-manage').onclick();
+    assert.deepEqual(navigation.pop(), ['recurring-manage', '', '2026-09']);
+
+    rendered = false;
+    await module.namespace.recurring(2, '2026-09', true);
+    assert.equal(heading, '고정 거래 관리');
+    assert.equal(shortcutsEnabled, false);
+    assert.equal(root.fields.get('.recurring-applications').hidden, true);
+    assert.equal(root.fields.get('.recurring-management').hidden, false);
+    assert.equal(root.fields.get('.recurring-month').value, '2026-09');
+    assert.equal(inputs.get('anchor_month').value, '2026-09');
+    root.fields.get('.recurring-return').onclick();
+    assert.deepEqual(navigation.pop(), ['recurring', '', '2026-09']);
 });

@@ -25,6 +25,7 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
     const element = () => ({
         value: '', hidden: false, disabled: false, isConnected: true,
         dataset: {}, classList: { toggle() {} },
+        setAttribute() {},
         append() {}, replaceChildren() {}, checkValidity() { return true; },
     });
     const makePage = () => {

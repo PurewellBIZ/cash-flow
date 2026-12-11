@@ -93,7 +93,9 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
         }
         if (page === 'dashboard') return await show(page, () => dashboard(version));
         if (page === 'calendar') return await show(page, () => calendar(version, selectedMonth));
-        if (page === 'recurring') return await show(null, () => recurring(version));
+        if (page === 'recurring' || page === 'recurring-manage') {
+            return await show(null, () => recurring(version, selectedMonth, page === 'recurring-manage'));
+        }
         if (page === 'ledger') return await show(page, () => ledger(version, null, focus));
         if (page === 'search') return await show(null, () => search(version));
         if (page === 'accounts') return await show(page, () => accounts(version, selectedId, focus));

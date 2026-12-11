@@ -18,9 +18,9 @@ const weekdayNames = ['', '월', '화', '수', '목', '금', '토', '일'];
 const ordinalNames = ['', '첫 번째', '두 번째', '세 번째', '네 번째', '마지막'];
 const maxAmount = 9223372036854775807n;
 
-export async function recurring(version) {
+export async function recurring(version, selectedMonth = '', manage = false) {
     const now = new Date();
-    let month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let month = selectedMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const [pageTemplates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, data] =
         await Promise.all([
             loadTemplates('recurring'),
@@ -32,6 +32,8 @@ export async function recurring(version) {
         ]);
     const page = cloneTemplate(pageTemplates);
     const root = page.querySelector('.recurring-page');
+    root.querySelector('.recurring-applications').hidden = manage;
+    root.querySelector('.recurring-management').hidden = !manage;
     const monthInput = root.querySelector('.recurring-month');
     const applicationRows = root.querySelector('.recurring-application-table tbody');
     const ruleRows = root.querySelector('.recurring-rules-table tbody');
@@ -204,10 +206,14 @@ export async function recurring(version) {
         ruleRows.replaceChildren();
         const rules = currentData.rules.filter((rule) =>
             (!target || rule.target_type === target) &&
-            (active === '' || String(rule.active) === active));
+            (active === '' || String(rule.active) === active))
+            .sort((a, b) => Number(b.active) - Number(a.active) ||
+                a.target_name.localeCompare(b.target_name, 'ko') ||
+                a.title.localeCompare(b.title, 'ko'));
         root.querySelector('.recurring-rules-empty').hidden = rules.length > 0;
         for (const rule of rules) {
             const row = cloneTemplate(pageTemplates, 'rule-row').firstElementChild;
+            row.classList.toggle('disabled', !rule.active);
             row.querySelector('.recurring-rule-active').textContent = rule.active ? '사용중' : '중지';
             row.querySelector('.recurring-rule-frequency').textContent = frequencies[rule.frequency];
             row.querySelector('.recurring-rule-day').textContent = rule.execution_type === 'day'
@@ -276,11 +282,15 @@ export async function recurring(version) {
     const renderApplications = () => {
         applicationRows.replaceChildren();
         const occurrences = currentData.rules.flatMap((rule) =>
-            rule.occurrences.map((occurrence) => ({ rule, occurrence })));
+            rule.occurrences.map((occurrence) => ({ rule, occurrence })))
+            .sort((a, b) => a.occurrence.scheduled_date.localeCompare(b.occurrence.scheduled_date) ||
+                a.rule.target_name.localeCompare(b.rule.target_name, 'ko') ||
+                a.rule.title.localeCompare(b.rule.title, 'ko'));
         root.querySelector('.recurring-application-empty').hidden = occurrences.length > 0;
         const today = localToday();
         for (const { rule, occurrence } of occurrences) {
             const row = cloneTemplate(pageTemplates, 'application-row').firstElementChild;
+            row.classList.toggle('disabled', occurrence.status === 'applied');
             row.dataset.id = String(rule.id);
             row.dataset.occurrenceDate = occurrence.occurrence_date;
             row.dataset.income = String(isIncome(rule.category_code));
@@ -356,6 +366,8 @@ export async function recurring(version) {
     };
 
     monthInput.value = month;
+    root.querySelector('.recurring-manage').onclick = () => window.go('recurring-manage', '', month);
+    root.querySelector('.recurring-return').onclick = () => window.go('recurring', '', month);
     root.querySelector('.recurring-prev').onclick = () => shift(-1);
     root.querySelector('.recurring-next').onclick = () => shift(1);
     root.querySelector('.recurring-query').onclick = () => {
@@ -457,5 +469,5 @@ export async function recurring(version) {
     resetForm();
     renderApplications();
     managementFilter();
-    shell('고정 거래', page, version, true);
+    shell(manage ? '고정 거래 관리' : '고정 거래', page, version, !manage);
 }

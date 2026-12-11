@@ -154,7 +154,7 @@ test('recurring navigation does not replace the last restorable page', async () 
                 ? { locked: false } : { start_page: 'dashboard' }
                 : name === 'beginNavigation' ? () => ++version
                     : name === 'isCurrent' ? () => true
-                        : name === 'recurring' ? () => { calls.push('recurring'); }
+                        : name === 'recurring' ? (...args) => { calls.push(args); }
                             : () => {};
             this.setExport(name, value);
         }
@@ -164,7 +164,8 @@ test('recurring navigation does not replace the last restorable page', async () 
     calls.length = 0;
     messages.length = 0;
     await context.window.go('recurring');
-    assert.deepEqual(calls, ['recurring']);
+    await context.window.go('recurring-manage', '', '2026-09');
+    assert.deepEqual(calls, [[2, '', false], [3, '2026-09', true]]);
     assert.deepEqual(messages, []);
 });
 

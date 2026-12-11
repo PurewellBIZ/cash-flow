@@ -8,31 +8,65 @@
                 </tr>
                 <tr>
                     <td><label for="start-page">첫화면</label></td>
-                    <td><select id="start-page"><option value="dashboard">요약 (기본값)</option><option value="ledger">가계부</option><option value="accounts">통장</option><option value="cards">카드</option><option value="calendar">달력</option><option value="recent">최근 사용한 페이지 (종료할 때 저장)</option></select></td>
+                    <td><select id="start-page">
+                            <option value="dashboard">요약 (기본값)</option>
+                            <option value="ledger">가계부</option>
+                            <option value="accounts">통장</option>
+                            <option value="cards">카드</option>
+                            <option value="calendar">달력</option>
+                            <option value="recent">최근 사용한 페이지 (종료할 때 저장)</option>
+                        </select></td>
                 </tr>
                 <tr>
                     <td><label for="app-password">접속 비밀번호</label></td>
-                    <td><div class="settings-value settings-password"><input id="app-password" type="password" autocomplete="new-password" aria-describedby="password-status"><button id="clear-password" type="button" hidden>비밀번호 해제</button></div><p id="password-status"></p></td>
+                    <td>
+                        <div class="settings-value settings-password"><input id="app-password" type="password"
+                                autocomplete="new-password" aria-describedby="password-status"><button
+                                id="clear-password" type="button" hidden>비밀번호 해제</button></div>
+                        <p id="password-status"></p>
+                    </td>
                 </tr>
                 <tr>
                     <td><label for="calculator-mode">계산기</label></td>
-                    <td><select id="calculator-mode"><option value="system">시스템 계산기</option><option value="component">내장 계산기</option></select></td>
+                    <td><select id="calculator-mode">
+                            <option value="system">시스템 계산기</option>
+                            <option value="component">내장 계산기</option>
+                        </select></td>
                 </tr>
                 <tr>
                     <td><label for="font-family">글꼴</label></td>
-                    <td><select id="font-family"><option value="Malgun Gothic">맑은 고딕</option><option value="Gulim">굴림</option><option value="Dotum">돋움</option><option value="Batang">바탕</option><option value="Gungsuh">궁서</option><option value="system-ui">시스템 기본 글꼴</option></select><small id="font-platform-note" hidden></small></td>
+                    <td><select id="font-family">
+                            <option value="Malgun Gothic">맑은 고딕</option>
+                            <option value="Gulim">굴림</option>
+                            <option value="Dotum">돋움</option>
+                            <option value="Batang">바탕</option>
+                            <option value="Gungsuh">궁서</option>
+                            <option value="system-ui">시스템 기본 글꼴</option>
+                        </select><small id="font-platform-note" hidden></small></td>
                 </tr>
                 <tr>
                     <td><label for="font-size">글꼴 크기</label></td>
-                    <td><select id="font-size"><option value="12">작게 (12px)</option><option value="14">보통 (14px)</option><option value="16">크게 (16px)</option><option value="18">아주 크게 (18px)</option></select></td>
+                    <td><select id="font-size">
+                            <option value="12">작게 (12px)</option>
+                            <option value="14">보통 (14px)</option>
+                            <option value="16">크게 (16px)</option>
+                            <option value="18">아주 크게 (18px)</option>
+                        </select></td>
                 </tr>
                 <tr>
                     <td><label for="confirm-exit">종료할 때 물어보기</label></td>
-                    <td><select id="confirm-exit"><option value="yes">예</option><option value="no">아니요</option></select></td>
+                    <td><select id="confirm-exit">
+                            <option value="yes">예</option>
+                            <option value="no">아니요</option>
+                        </select></td>
                 </tr>
                 <tr>
                     <td><label for="window-mode">창 모드</label></td>
-                    <td><select id="window-mode" aria-describedby="window-mode-note"><option value="normal">일반 크기</option><option value="fullscreen">전체 화면</option></select><small id="window-mode-note">일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는 1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
+                    <td><select id="window-mode" aria-describedby="window-mode-note">
+                            <option value="normal">일반 크기</option>
+                            <option value="fullscreen">전체 화면</option>
+                        </select><small id="window-mode-note">일반 창의 기본 크기는 1280×800px이며, 마지막 크기를 저장합니다. 최소 크기는
+                            1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
                 </tr>
                 <tr>
                     <td>달력 업데이트</td>

@@ -73,5 +73,5 @@ export async function dashboard(version) {
         body.append(row);
     }
     page.querySelector('#dashboard-empty').hidden = data.cards.length !== 0;
-    shell('요약', page, version);
+    shell('요약', page, version, true);
 }

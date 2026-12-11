@@ -147,7 +147,9 @@ manually, and trust the new public certificate. The MSIX does not include
 - `web\pages\calendar.js` and `calendar.html`: monthly Sunday-first calendar
   with holiday coloring and selected-day transaction details.
 - `web\pages\recurring.js` and `recurring.html`: recurring rule management
-  and month-by-month transaction application.
+  and month-by-month transaction application on separate screens. Navigate
+  between them with the management and return buttons, preserving the selected
+  month; show page shortcuts only on the application screen.
 - Recurring rules can leave a scheduled date unchanged or move it to the previous
   or next business day. Treat Saturday, Sunday, and dates marked as holidays in
   the calendar as non-business days. Keep the original occurrence date as the
@@ -269,9 +271,8 @@ The application menu is native, not HTML. The `파일`, `자산관리`, `결산`
 and `설정` menus and their dispatch are defined in `src\menu.rs`. Keep
 navigation in the native menu and on the event-loop thread; do not introduce
 a web navigation bar unless explicitly requested. Use the existing page
-shortcut bar on first-level pages except `요약`, second-level pages, and
-settings pages; call `shell(..., true)` to show it and leave it off on those
-exceptions.
+shortcut bar on first-level pages, including `요약`; leave it off on second-level
+and settings pages. Call `shell(..., true)` to show it.
 
 At startup, `app_password` controls a process-local unlock gate. The WebView
 must not show application screens until unlocked, protected API routes reject
@@ -466,6 +467,9 @@ cross-platform rules below.
   card has no payment day. Paid and all results paginate at 93 rows; unpaid
   results do not paginate. The payment summary uses the earliest dated
   unpaid charges and includes fees, independently of the list filter.
+- The card list hides the installment detail columns by default; the detail
+  toggle survives list refreshes within the page. Installment titles show the
+  current and total installments, or `-` for an unknown legacy installment number.
 - New card charges are unpaid; editing preserves their payment state.
   Remaining installment amounts exclude fees; legacy installments without
   installment numbers show `-` for the number and remaining amount.
