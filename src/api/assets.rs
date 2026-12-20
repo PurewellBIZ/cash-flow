@@ -158,6 +158,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../../web/pages/search.js"),
         ),
+        "pages/export.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/pages/export.js"),
+        ),
         "components/category-picker.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../../web/components/category-picker.js"),
@@ -266,6 +270,10 @@ pub(super) async fn assets(Path(name): Path<String>) -> Response {
             "text/html; charset=utf-8",
             include_str!("../../web/pages/items.html"),
         ),
+        "pages/export.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../web/pages/export.html"),
+        ),
         "components/category-picker.html" => (
             "text/html; charset=utf-8",
             include_str!("../../web/components/category-picker.html"),
@@ -342,6 +350,11 @@ mod tests {
                 "pages/budgets.js",
                 include_str!("../../web/pages/budgets.js"),
             ),
+            (
+                "pages/export.html",
+                include_str!("../../web/pages/export.html"),
+            ),
+            ("pages/export.js", include_str!("../../web/pages/export.js")),
             (
                 "components/markdown-view.js",
                 include_str!("../../web/components/markdown-view.js"),

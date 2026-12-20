@@ -7,6 +7,7 @@ mod card_schedule;
 mod cards;
 mod categories;
 mod dashboard;
+mod export;
 mod items;
 mod ledger;
 mod name_templates;
@@ -161,6 +162,7 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
         .route("/api/ledger/search.csv", get(search::export))
         .route("/api/cards/schedule", get(card_schedule::schedule))
         .route("/api/dashboard", get(dashboard::dashboard))
+        .route("/api/export/tables", get(export::tables))
         .route("/api/calendar", get(calendar::calendar))
         .route(
             "/api/recurring",
@@ -374,6 +376,43 @@ mod tests {
             stream.read_to_string(&mut response).unwrap();
             assert!(response.starts_with("HTTP/1.1 200 "));
             assert!(response.contains("export async function dashboard"));
+        })
+        .await
+        .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn database_export_lists_user_tables_only_when_unlocked() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../../schema.sql")).unwrap();
+        let unlocked = Arc::new(AtomicBool::new(false));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Arc::new(Mutex::new(db)), unlocked.clone()))
+                .await
+                .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(
+                request_with_status(address, "GET", "/api/export/tables", "").0,
+                401
+            );
+            assert_eq!(
+                request(address, "POST", "/api/unlock", r#"{"password":""}"#)["ok"],
+                true
+            );
+            let tables = request(address, "GET", "/api/export/tables", "")["tables"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert!(tables.iter().any(|table| table["name"] == "ledger"));
+            assert!(tables.iter().any(|table| table["name"] == "accounts"));
+            assert!(tables.iter().all(|table| {
+                !table["name"].as_str().unwrap().starts_with("sqlite_")
+                    && table["purpose"].as_str().is_some()
+            }));
         })
         .await
         .unwrap();

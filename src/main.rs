@@ -2,6 +2,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod api;
+mod database_export;
 mod desktop;
 mod menu;
 #[cfg(windows)]

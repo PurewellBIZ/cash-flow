@@ -1,6 +1,8 @@
 use super::{
     build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
-    NoticeWindow, CALENDAR_UPDATE_FINISHED, OPEN_CALENDAR_UPDATE, OPEN_THIRD_PARTY_NOTICES,
+    DatabaseExport, NoticeWindow, CALENDAR_UPDATE_FINISHED, DATABASE_EXPORT,
+    DATABASE_EXPORT_FINISHED, DATABASE_EXPORT_PROGRESS, OPEN_CALENDAR_UPDATE,
+    OPEN_THIRD_PARTY_NOTICES,
 };
 use crate::{
     api::backups::{stage_restore, RestorePlan, RestoreRequest},
@@ -246,6 +248,7 @@ pub(crate) fn run(
     let mut web_context = WebContext::new(Some(data_directory));
     let proxy = event_loop.create_proxy();
     let calendar_proxy = event_loop.create_proxy();
+    let export_proxy = event_loop.create_proxy();
     let window_mode_proxy = event_loop.create_proxy();
     let ipc_authority = addr.to_string();
     let download_origin = format!("blob:http://{addr}/");
@@ -256,6 +259,10 @@ pub(crate) fn run(
     let download_proxy = event_loop.create_proxy();
     let restore_requests = Rc::new(RefCell::new(VecDeque::<RestoreRequest>::new()));
     let ipc_restore_requests = Rc::clone(&restore_requests);
+    let export_requests = Rc::new(RefCell::new(VecDeque::<
+        crate::database_export::ExportRequest,
+    >::new()));
+    let ipc_export_requests = Rc::clone(&export_requests);
     let restore_plan = Rc::new(RefCell::new(None));
     let event_restore_plan = Rc::clone(&restore_plan);
     let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
@@ -278,6 +285,28 @@ pub(crate) fn run(
                     Err(err) => {
                         let text = menu_text(&format!("복원 요청이 올바르지 않습니다: {err}"));
                         let title = menu_text("복원 오류");
+                        unsafe {
+                            MessageBoxW(
+                                Some(hwnd),
+                                PCWSTR(text.as_ptr()),
+                                PCWSTR(title.as_ptr()),
+                                MB_OK | MB_ICONERROR,
+                            );
+                        }
+                        None
+                    }
+                }
+            } else if authorized && request.body().starts_with("database-export:") {
+                match serde_json::from_str::<crate::database_export::ExportRequest>(
+                    &request.body()["database-export:".len()..],
+                ) {
+                    Ok(selection) => {
+                        ipc_export_requests.borrow_mut().push_back(selection);
+                        Some(DATABASE_EXPORT)
+                    }
+                    Err(err) => {
+                        let text = menu_text(&format!("내보내기 요청이 올바르지 않습니다: {err}"));
+                        let title = menu_text("내보내기 오류");
                         unsafe {
                             MessageBoxW(
                                 Some(hwnd),
@@ -324,6 +353,9 @@ pub(crate) fn run(
                         ("복원 요청에 실패했습니다", "복원 오류")
                     } else if command == OPEN_THIRD_PARTY_NOTICES {
                         ("오픈소스 알림 창 요청에 실패했습니다", "오픈소스 알림 오류")
+                    } else if command == DATABASE_EXPORT {
+                        ipc_export_requests.borrow_mut().pop_back();
+                        ("내보내기 요청에 실패했습니다", "내보내기 오류")
                     } else {
                         ("폴더 열기 요청에 실패했습니다", "폴더 열기 오류")
                     };
@@ -413,6 +445,7 @@ pub(crate) fn run(
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();
     let mut calendar_update = CalendarUpdate::default();
+    let mut database_export = DatabaseExport::default();
     let exit_code = event_loop.run_return(move |event, event_loop_target, control_flow| {
         let _ = &web_context;
         let _ = &menu;
@@ -435,7 +468,7 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
-                if calendar_update.is_running() {
+                if calendar_update.is_running() || database_export.is_running() {
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
@@ -474,7 +507,23 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
-                if command == MENU_EXIT && calendar_update.is_running() {
+                if command == DATABASE_EXPORT_FINISHED {
+                    if let Err(err) = database_export.finish(&webview) {
+                        let text = menu_text(&format!("내보내기 결과 표시 실패: {err}"));
+                        let title = menu_text("내보내기 오류");
+                        unsafe { MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == DATABASE_EXPORT_PROGRESS {
+                    if let Err(err) = database_export.progress(&webview) {
+                        eprintln!("내보내기 진행률 표시 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == MENU_EXIT && (calendar_update.is_running() || database_export.is_running()) {
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
@@ -573,6 +622,17 @@ pub(crate) fn run(
                         let text = menu_text(&format!("달력 업데이트 실패: {err}"));
                         let title = menu_text("달력 업데이트 오류");
                         unsafe { MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                    }
+                } else if command == DATABASE_EXPORT {
+                    match export_requests.borrow_mut().pop_front() {
+                        Some(request) => {
+                            if let Err(err) = database_export.start(&window, &webview, &db, request, export_proxy.clone()) {
+                                let text = menu_text(&format!("내보내기 실패: {err}"));
+                                let title = menu_text("내보내기 오류");
+                                unsafe { MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR); }
+                            }
+                        }
+                        None => eprintln!("내보내기 요청을 찾을 수 없습니다."),
                     }
                 } else if command == OPEN_THIRD_PARTY_NOTICES {
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {

@@ -1461,7 +1461,7 @@ mod tests {
                         "First".into(),
                         106,
                         Some("11".into()),
-                        Some("Memo".into())
+                        Some("Memo · 카드: Card".into())
                     )
                 );
                 assert_eq!(ledger_rows[1].2, 22);

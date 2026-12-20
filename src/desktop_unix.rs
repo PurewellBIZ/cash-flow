@@ -1,6 +1,8 @@
 use super::{
     build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
-    NoticeWindow, CALENDAR_UPDATE_FINISHED, OPEN_CALENDAR_UPDATE, OPEN_THIRD_PARTY_NOTICES,
+    DatabaseExport, NoticeWindow, CALENDAR_UPDATE_FINISHED, DATABASE_EXPORT,
+    DATABASE_EXPORT_FINISHED, DATABASE_EXPORT_PROGRESS, OPEN_CALENDAR_UPDATE,
+    OPEN_THIRD_PARTY_NOTICES,
 };
 use crate::{
     menu::{install_application_menu, menu_script, MENU_EXIT},
@@ -11,6 +13,7 @@ use crate::{
 use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     net::SocketAddr,
     path::{Path as FsPath, PathBuf},
     process::Command,
@@ -212,6 +215,7 @@ pub(crate) fn run(
 
     let proxy = event_loop.create_proxy();
     let calendar_proxy = event_loop.create_proxy();
+    let export_proxy = event_loop.create_proxy();
     instance.start_activation(move || {
         proxy
             .send_event(ACTIVATE_WINDOW)
@@ -234,6 +238,10 @@ pub(crate) fn run(
     let csv_results = Rc::new(RefCell::new(Vec::<bool>::new()));
     let download_results = Rc::clone(&csv_results);
     let download_proxy = event_loop.create_proxy();
+    let export_requests = Rc::new(RefCell::new(VecDeque::<
+        crate::database_export::ExportRequest,
+    >::new()));
+    let ipc_export_requests = Rc::clone(&export_requests);
     let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
     let ipc_current_page = Rc::clone(&current_page);
 
@@ -250,6 +258,19 @@ pub(crate) fn run(
                     *ipc_current_page.borrow_mut() = page.to_owned();
                 }
                 None
+            } else if authorized && request.body().starts_with("database-export:") {
+                match serde_json::from_str::<crate::database_export::ExportRequest>(
+                    &request.body()["database-export:".len()..],
+                ) {
+                    Ok(selection) => {
+                        ipc_export_requests.borrow_mut().push_back(selection);
+                        Some(DATABASE_EXPORT)
+                    }
+                    Err(err) => {
+                        eprintln!("내보내기 요청이 올바르지 않습니다: {err}");
+                        None
+                    }
+                }
             } else if authorized {
                 match request.body().as_str() {
                     "open-calculator" => Some(OPEN_CALCULATOR),
@@ -294,6 +315,7 @@ pub(crate) fn run(
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();
     let mut calendar_update = CalendarUpdate::default();
+    let mut database_export = DatabaseExport::default();
     event_loop.run(move |event, event_loop_target, control_flow| {
         let _ = &web_context;
         let _ = &menu;
@@ -316,7 +338,7 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
-                if calendar_update.is_running() {
+                if calendar_update.is_running() || database_export.is_running() {
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
@@ -344,7 +366,21 @@ pub(crate) fn run(
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
-                if command == MENU_EXIT && calendar_update.is_running() {
+                if command == DATABASE_EXPORT_FINISHED {
+                    if let Err(err) = database_export.finish(&webview) {
+                        eprintln!("내보내기 결과 표시 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == DATABASE_EXPORT_PROGRESS {
+                    if let Err(err) = database_export.progress(&webview) {
+                        eprintln!("내보내기 진행률 표시 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
+                if command == MENU_EXIT && (calendar_update.is_running() || database_export.is_running()) {
                     *control_flow = ControlFlow::Wait;
                     return;
                 }
@@ -394,6 +430,15 @@ pub(crate) fn run(
                 } else if command == OPEN_CALENDAR_UPDATE {
                     if let Err(err) = calendar_update.start(&window, &webview, &db, &paths, calendar_proxy.clone()) {
                         eprintln!("달력 업데이트 실패: {err}");
+                    }
+                } else if command == DATABASE_EXPORT {
+                    match export_requests.borrow_mut().pop_front() {
+                        Some(request) => {
+                            if let Err(err) = database_export.start(&window, &webview, &db, request, export_proxy.clone()) {
+                                eprintln!("내보내기 실패: {err}");
+                            }
+                        }
+                        None => eprintln!("내보내기 요청을 찾을 수 없습니다."),
                     }
                 } else if command == OPEN_THIRD_PARTY_NOTICES {
                     match build_notice_window(event_loop_target, &mut web_context, &notices_url) {

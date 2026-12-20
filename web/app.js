@@ -13,6 +13,7 @@ import { backups } from './pages/backups.js';
 import { categories } from './pages/categories.js';
 import { items } from './pages/items.js';
 import { search as searchPage } from './pages/search.js';
+import { databaseExportFinished, databaseExportPage, databaseExportProgress, databaseExportStarted, isDatabaseExportActive } from './pages/export.js';
 import { openCalculator } from './components/calculator.js';
 import { createModal } from './components/modal.js';
 import { initMarkdownView } from './components/markdown-view.js';
@@ -73,8 +74,12 @@ window.calendarUpdateFinished = (result) => {
     close.focus();
 };
 
+window.databaseExportStarted = databaseExportStarted;
+window.databaseExportProgress = databaseExportProgress;
+window.databaseExportFinished = databaseExportFinished;
+
 export async function go(page, selectedId = '', selectedMonth = '', paymentPreview = null, paymentIds = null) {
-    if (!unlocked || calendarUpdateActive) return;
+    if (!unlocked || calendarUpdateActive || isDatabaseExportActive()) return;
     const version = beginNavigation();
     if (version === null) return;
     const show = async (lastPage, render) => {
@@ -107,6 +112,7 @@ export async function go(page, selectedId = '', selectedMonth = '', paymentPrevi
         if (page === 'year') return await show(null, () => annualReport(version));
         if (page === 'budgets') return await show(null, () => budgets(version, selectedMonth));
         if (page === 'settings') return await show(null, () => settings(version));
+        if (page === 'export') return await show(null, () => databaseExportPage(version));
         if (page === 'backups') return await show(null, () => backups(version));
         if (page === 'categories') return await show(null, () => categories(version));
         return await show(null, () => items(version));

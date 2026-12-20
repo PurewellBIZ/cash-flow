@@ -23,6 +23,7 @@ const MENU_BACKUPS: usize = 1018;
 const MENU_RECURRING: usize = 1019;
 const MENU_BUDGETS: usize = 1020;
 const MENU_CALENDAR: usize = 1021;
+const MENU_EXPORT: usize = 1022;
 
 #[cfg(windows)]
 pub(crate) fn menu_text(value: &str) -> Vec<u16> {
@@ -88,7 +89,12 @@ fn application_menu() -> Result<Menu, muda::Error> {
         menu.append(&app)?;
     }
     let file = Submenu::new("파일", true);
-    file.append_items(&[&item(MENU_SAVE, "저장 (F12)"), &item(MENU_EXIT, "종료")])?;
+    file.append_items(&[
+        &item(MENU_SAVE, "저장 (F12)"),
+        &PredefinedMenuItem::separator(),
+        &item(MENU_EXPORT, "내보내기"),
+        &item(MENU_EXIT, "종료"),
+    ])?;
     let assets = Submenu::new("자산관리", true);
     assets.append_items(&[
         &item(MENU_DASHBOARD, "요약"),
@@ -124,6 +130,7 @@ fn application_menu() -> Result<Menu, muda::Error> {
 pub(crate) fn menu_script(command: usize) -> Option<&'static str> {
     match command {
         MENU_SAVE => Some("window.saveActiveInput?.()"),
+        MENU_EXPORT => Some("go('export')"),
         MENU_DASHBOARD => Some("go('dashboard')"),
         MENU_CALENDAR => Some("go('calendar')"),
         MENU_LEDGER => Some("go('ledger')"),
@@ -164,6 +171,14 @@ mod tests {
         assert_eq!(groups.len(), 4);
         let assets = groups[1].items();
         assert_eq!(assets.len(), 9);
+        let file = groups[0].items();
+        assert_eq!(file.len(), 4);
+        assert!(file[1].as_predefined_menuitem().is_some());
+        assert_eq!(
+            file[2].as_menuitem().unwrap().id().0,
+            MENU_EXPORT.to_string()
+        );
+        assert_eq!(menu_script(MENU_EXPORT), Some("go('export')"));
         assert_eq!(menu_script(MENU_DASHBOARD), Some("go('dashboard')"));
         assert!(assets[1].as_predefined_menuitem().is_some());
         assert!(assets[6].as_predefined_menuitem().is_some());
@@ -202,7 +217,6 @@ mod tests {
         let settings = groups[3].items();
         assert_eq!(settings.len(), 6);
         assert!(settings[4].as_predefined_menuitem().is_some());
-        assert_eq!(menu_script(1022), None);
         for group in groups {
             for entry in group.items() {
                 if let Some(item) = entry.as_menuitem() {
@@ -260,7 +274,8 @@ mod tests {
             );
             for (group, index, command) in [
                 (0, 0, MENU_SAVE),
-                (0, 1, MENU_EXIT),
+                (0, 2, MENU_EXPORT),
+                (0, 3, MENU_EXIT),
                 (1, 0, MENU_DASHBOARD),
                 (1, 2, MENU_CALENDAR),
                 (1, 3, MENU_LEDGER),

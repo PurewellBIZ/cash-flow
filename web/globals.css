@@ -788,6 +788,14 @@ nav a:hover {
     margin: 0 auto
 }
 
+.database-export {
+    grid-template-columns: minmax(0, 1fr)
+}
+
+.database-export-progress {
+    width: min(100%, 600px)
+}
+
 @media(max-width:900px) {
     .wrap {
         grid-template-columns: minmax(0, 1fr)

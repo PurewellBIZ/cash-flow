@@ -136,6 +136,8 @@ manually, and trust the new public certificate. The MSIX does not include
 - `src\desktop_unix.rs`: macOS/Linux window, webview, and event loop.
 - `src\menu.rs`: native application menu and command handling.
 - `src\api\`: Axum router, embedded assets, and feature-specific handlers.
+- `src\database_export.rs`: selected SQLite table export to separate CSV/TSV files
+  and a timestamped README manifest.
 - `src\api\calendar.rs`: month calendar data for holidays and dated transactions.
 - `src\api\recurring.rs`: recurring rule management, month eligibility, and
   transactional application or skipping.
@@ -163,6 +165,7 @@ manually, and trust the new public certificate. The MSIX does not include
 - `web\pages\accounts.js`: bank selection, account-entry editing, and deletion.
 - `web\pages\cards.js`: card selection, charge scheduling, editing, and deletion.
 - `web\pages\search.js`: ledger search filters, results, and pagination.
+- `web\pages\export.js` and `export.html`: selected-table CSV/TSV export screen.
 - Ledger, account, card, and search tables use `transaction-table`: hide IDs,
   display dates as `YY-MM-DD` while retaining the full date in the title,
   size action columns to their buttons, and let monetary columns grow past
@@ -273,6 +276,8 @@ navigation in the native menu and on the event-loop thread; do not introduce
 a web navigation bar unless explicitly requested. Use the existing page
 shortcut bar on first-level pages, including `요약`; leave it off on second-level
 and settings pages. Call `shell(..., true)` to show it.
+`파일 > 내보내기` lists user tables with all selected by default, exports
+selected tables as separate CSV or TSV files, and uses a native folder picker.
 
 At startup, `app_password` controls a process-local unlock gate. The WebView
 must not show application screens until unlocked, protected API routes reject
@@ -420,6 +425,7 @@ The current executable exposes API routes for:
 - Ledger listing, insert, update, and delete
 - Category listing and management, plus item, bank, and card-company template CRUD
 - Account and card summaries
+- SQLite user table listing for selected CSV/TSV export (`/api/export/tables`)
 - Monthly income/expense report and chart (`/api/report`, `/api/report/chart`)
 - Month calendar data (`/api/calendar`)
 - Account and card management (`/api/accounts/manage`, `/api/cards/manage`)

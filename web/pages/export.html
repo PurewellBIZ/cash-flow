@@ -1,0 +1,27 @@
+<template id="page">
+    <section class="wrap database-export">
+        <p>선택한 테이블을 CSV 또는 TSV 파일로 각각 저장합니다.</p>
+        <div class="grid database-export-grid">
+            <table class="database-export-table">
+                <thead>
+                    <tr>
+                        <th><label><input id="export-select-all" type="checkbox" checked> 선택</label></th>
+                        <th>테이블 이름</th>
+                        <th>용도</th>
+                    </tr>
+                </thead>
+                <tbody id="export-tables"></tbody>
+            </table>
+        </div>
+        <label>파일 형식
+            <select id="export-format">
+                <option value="csv">CSV</option>
+                <option value="tsv">TSV</option>
+            </select>
+        </label>
+        <p id="export-status" role="status" aria-live="polite" hidden></p>
+        <progress id="export-progress" class="database-export-progress" max="1" value="0" aria-label="내보내기 진행률" hidden></progress>
+        <p id="export-progress-label" aria-live="polite" hidden></p>
+        <button type="button" class="go" id="export-start">내보내기</button>
+    </section>
+</template>
