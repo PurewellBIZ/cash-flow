@@ -726,13 +726,27 @@ pub(super) async fn transfer_accounts(
         Ok(_) => return error("통장을 찾을 수 없습니다.", StatusCode::BAD_REQUEST),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
-    for (account, deposit, withdrawal) in [
-        (input.from_account, 0, withdrawal),
-        (input.to_account, input.amount, 0),
+    let account_labels = tx.query_row(
+        "SELECT COALESCE(source.bank,'') || ' - ' || COALESCE(source.name,''),
+                COALESCE(destination.bank,'') || ' - ' || COALESCE(destination.name,'')
+         FROM accounts source JOIN accounts destination
+         WHERE source.id=?1 AND destination.id=?2",
+        params![input.from_account, input.to_account],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    );
+    let (from_label, to_label) = match account_labels {
+        Ok(labels) => labels,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let from_memo = format!("입금통장: {to_label}");
+    let to_memo = format!("출금통장: {from_label}");
+    for (account, deposit, withdrawal, memo) in [
+        (input.from_account, 0, withdrawal, &from_memo),
+        (input.to_account, input.amount, 0, &to_memo),
     ] {
         if let Err(e) = tx.execute(
-            "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal) VALUES(?,?,?,?,?)",
-            params![account, input.date, input.title.trim(), deposit, withdrawal],
+            "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,memo) VALUES(?,?,?,?,?,?)",
+            params![account, input.date, input.title.trim(), deposit, withdrawal, memo],
         ) {
             return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }

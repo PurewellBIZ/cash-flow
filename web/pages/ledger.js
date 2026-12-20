@@ -165,6 +165,8 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
         page.querySelector('#summary-income').textContent = `수입: ${money(data.income)}`;
         page.querySelector('#summary-expense').textContent = `지출: ${money(data.expense)}`;
         page.querySelector('#summary-balance').textContent = `현재잔액: ${money(data.balance)}`;
+        page.querySelector('#summary-reconciliation').textContent =
+            `현재잔액 - 예금잔액: ${money(data.balance_difference)}`;
 
         form.onsubmit = (event) => {
             event.preventDefault();

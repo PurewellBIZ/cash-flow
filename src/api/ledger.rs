@@ -116,19 +116,38 @@ pub(super) async fn ledger(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap_or_default();
-    let balance: i64 = db
-        .query_row(
-            "SELECT COALESCE(SUM(income-expense),0) FROM ledger",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or_default();
+    let balance: i64 = match db.query_row(
+        "SELECT COALESCE(SUM(income-expense),0) FROM ledger",
+        [],
+        |r| r.get(0),
+    ) {
+        Ok(balance) => balance,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let deposit_balance: i64 = match db.query_row(
+        "SELECT COALESCE((SELECT SUM(init_balance) FROM accounts WHERE is_active=1),0)
+         + COALESCE((SELECT SUM(e.deposit-e.withdrawal)
+                     FROM account_entries e JOIN accounts a ON a.id=e.account_id
+                     WHERE a.is_active=1),0)",
+        [],
+        |r| r.get(0),
+    ) {
+        Ok(balance) => balance,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let Some(balance_difference) = balance.checked_sub(deposit_balance) else {
+        return error(
+            "현재잔액과 예금잔액의 차이가 범위를 벗어났습니다.",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        );
+    };
     Json(json!({
         "rows": rows,
         "period": { "start": period_start, "end": period_end, "last": period_last },
         "income": income,
         "expense": expense,
         "balance": balance,
+        "balance_difference": balance_difference.to_string(),
         "from": query.from
     }))
     .into_response()

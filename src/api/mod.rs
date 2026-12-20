@@ -187,6 +187,10 @@ pub(crate) fn router(db: Db, unlocked: Arc<AtomicBool>) -> Router {
             put(categories::assign_text),
         )
         .route(
+            "/api/transactions/add-card-memo",
+            put(categories::add_card_memo),
+        )
+        .route(
             "/api/items",
             get(items::items)
                 .post(items::create_item)
@@ -1094,7 +1098,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
         db.execute_batch(
-            "INSERT INTO accounts(id) VALUES(7);
+            "INSERT INTO accounts(id,init_balance,is_active) VALUES(7,1,1),(8,100,0);
              INSERT INTO ledger(date,title,income,expense) VALUES('2026-01-01','ledger',9007199254740993,2);
              INSERT INTO account_entries(account_id,date,title,deposit,withdrawal) VALUES(7,'2026-01-01','account',9007199254740993,2);",
         )
@@ -1110,6 +1114,7 @@ mod tests {
             let ledger = request(address, "GET", "/api/ledger?from=2026-01-01", "");
             assert_eq!(ledger["rows"][0]["income"], "9007199254740993");
             assert_eq!(ledger["rows"][0]["expense"], "2");
+            assert_eq!(ledger["balance_difference"], "-1");
             let account = request(address, "GET", "/api/accounts/7?from=2026-01-01", "");
             assert_eq!(account["rows"][0]["deposit"], "9007199254740993");
             assert_eq!(account["rows"][0]["withdrawal"], "2");
@@ -1480,10 +1485,11 @@ mod tests {
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
         db.execute_batch(
             "INSERT INTO accounts(id) VALUES(7),(9);
-             INSERT INTO cards(id) VALUES(8);
-             INSERT INTO ledger(id,date,title,memo) VALUES(1,'2026-01-01','old','old'),(2,'2026-01-01','old','old');
-             INSERT INTO account_entries(id,account_id,date,title,memo) VALUES
-                 (3,7,'2026-01-01','old','old'),(4,9,'2026-01-01','other','other');
+             INSERT INTO cards(id,name) VALUES(8,'Card A');
+             INSERT INTO ledger(id,date,title,memo,transaction_date) VALUES
+                 (1,'2026-01-01','old','old','2026-01-02'),(2,'2026-01-01','old','old',NULL);
+             INSERT INTO account_entries(id,account_id,date,title,memo,transaction_date) VALUES
+                 (3,7,'2026-01-01','old','old','2026-01-02'),(4,9,'2026-01-01','other','other',NULL);
              INSERT INTO card_charges(id,card_id,used_date,title,amount,memo) VALUES
                  (9007199254740993,8,'2026-01-01','old',10,'old');",
         ).unwrap();
@@ -1521,6 +1527,76 @@ mod tests {
             }
             let long_title = serde_json::json!({"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"field":"title","value":"가".repeat(101)}).to_string();
             assert_eq!(request_with_status(address, "PUT", path, &long_title).0, 400);
+            let card_memo_path = "/api/transactions/add-card-memo";
+            for body in [
+                r#"{"kind":"ledger","ids":["1"],"card_id":8}"#,
+                r#"{"kind":"account_entry","owner_id":7,"ids":["3"],"card_id":8}"#,
+            ] {
+                assert_eq!(
+                    request_with_status(address, "PUT", card_memo_path, body).0,
+                    200
+                );
+            }
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"ledger","ids":["1"],"card_id":8}"#,
+                )
+                .0,
+                200
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"account_entry","owner_id":7,"ids":["3","99"],"card_id":8}"#,
+                )
+                .0,
+                404
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"ledger","ids":["1","2"],"card_id":8}"#,
+                )
+                .0,
+                404
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"account_entry","owner_id":9,"ids":["4"],"card_id":8}"#,
+                )
+                .0,
+                404
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"card_charge","owner_id":8,"ids":["9007199254740993"],"card_id":8}"#,
+                )
+                .0,
+                400
+            );
+            assert_eq!(
+                request_with_status(
+                    address,
+                    "PUT",
+                    card_memo_path,
+                    r#"{"kind":"ledger","ids":["1"],"card_id":99}"#,
+                )
+                .0,
+                404
+            );
         }).await.unwrap();
         server.abort();
         let db = db.lock().unwrap();
@@ -1537,13 +1613,13 @@ mod tests {
             db.query_row("SELECT memo FROM ledger WHERE id=1", [], |row| row
                 .get::<_, String>(0))
                 .unwrap(),
-            " ledger "
+            "ledger · 카드: Card A"
         );
         assert_eq!(
             db.query_row("SELECT memo FROM account_entries WHERE id=3", [], |row| row
                 .get::<_, String>(0))
                 .unwrap(),
-            ""
+            "카드: Card A"
         );
         assert_eq!(
             db.query_row("SELECT title FROM account_entries WHERE id=3", [], |row| {
@@ -1583,8 +1659,10 @@ mod tests {
     async fn account_transfer_validates_and_saves_atomically() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../../schema.sql")).unwrap();
-        db.execute_batch("INSERT INTO accounts(id) VALUES(7),(9);")
-            .unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts(id,bank,name) VALUES(7,'A은행','생활비'),(9,'B은행','저축');",
+        )
+        .unwrap();
         let unlocked = unlocked_on_start(&db).unwrap();
         let db = Arc::new(Mutex::new(db));
         let server_db = db.clone();
@@ -1611,10 +1689,13 @@ mod tests {
             }
             assert_eq!(request(address, "POST", "/api/accounts/transfer", valid)["ok"], true);
             let db = test_db.lock().unwrap();
-            let entries = db.prepare("SELECT account_id,date,title,deposit,withdrawal FROM account_entries ORDER BY account_id")
-                .unwrap().query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?)))
+            let entries = db.prepare("SELECT account_id,date,title,deposit,withdrawal,memo FROM account_entries ORDER BY account_id")
+                .unwrap().query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, Option<String>>(5)?)))
                 .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-            assert_eq!(entries, vec![(7, "2026-11-25".into(), "이체".into(), 0, 103), (9, "2026-11-25".into(), "이체".into(), 100, 0)]);
+            assert_eq!(entries, vec![
+                (7, "2026-11-25".into(), "이체".into(), 0, 103, Some("입금통장: B은행 - 저축".to_string())),
+                (9, "2026-11-25".into(), "이체".into(), 100, 0, Some("출금통장: A은행 - 생활비".to_string())),
+            ]);
             db.execute_batch("CREATE TRIGGER reject_transfer BEFORE INSERT ON account_entries WHEN NEW.account_id=9 BEGIN SELECT RAISE(ABORT, 'rejected'); END;").unwrap();
             drop(db);
             assert_eq!(request_with_status(address, "POST", "/api/accounts/transfer", valid).0, 500);
@@ -1806,8 +1887,8 @@ mod tests {
             "INSERT INTO categories(code,name) VALUES('11','테스트');
              INSERT INTO accounts(id,bank,account_number,owner) VALUES(7,'Bank','123','Owner');
              INSERT INTO cards(id,name,account_id) VALUES(1,'Card',7);
-             INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid,category_code)
-             VALUES(9007199254740993,1,'2026-02-01','2026-03-10','First',101,5,0,'11');",
+            INSERT INTO card_charges(id,card_id,used_date,pay_date,title,amount,fee,paid,category_code,memo)
+            VALUES(9007199254740993,1,'2026-02-01','2026-03-10','First',101,5,0,'11','식사');",
         )
         .unwrap();
         let unlocked = unlocked_on_start(&db).unwrap();
@@ -1858,6 +1939,16 @@ mod tests {
                 db_guard.query_row("SELECT expense FROM ledger", [], |row| row.get::<_, i64>(0))
                     .unwrap(),
                 106
+            );
+            assert_eq!(
+                db_guard.query_row("SELECT memo FROM ledger", [], |row| row.get::<_, String>(0))
+                    .unwrap(),
+                "식사 · 카드: Card"
+            );
+            assert_eq!(
+                db_guard.query_row("SELECT memo FROM account_entries", [], |row| row.get::<_, String>(0))
+                    .unwrap(),
+                "식사 · 카드: Card"
             );
             assert_eq!(
                 db_guard.query_row("SELECT withdrawal FROM account_entries", [], |row| row

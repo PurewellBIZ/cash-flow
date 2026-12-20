@@ -88,10 +88,102 @@ test('card context menu runs bulk actions for the selected rows', async () => {
     const menu = wrap.children[0];
     const action = menu.children.find((item) => item.textContent === '결제일 일괄보정');
     assert.equal(action.hidden, false);
+    assert.equal(menu.children.some((item) => item.textContent === '메모에 결제 카드 이름 추가'), false);
     await action.onclick();
     assert.deepEqual(Array.from(actionCall.ids), ['10', '11']);
     assert.equal(actionCall.trigger, rows[0]);
     assert.equal(menu.hidden, true);
+});
+
+test('ledger context menu appends the selected card name to selected memo rows', async () => {
+    class Element {
+        constructor() {
+            this.children = [];
+            this.dataset = {};
+            this.style = {};
+            this.classList = { contains: () => false, toggle() {} };
+            this.value = '';
+        }
+        append(...children) { this.children.push(...children); }
+        setAttribute() {}
+        addEventListener(type, handler) { this[type] = handler; }
+        closest(selector) { return selector === 'tr.ledger-row' ? this : null; }
+        getBoundingClientRect() { return { width: 100, height: 100 }; }
+        focus() {}
+        remove() {}
+        reportValidity() {}
+    }
+    const row = new Element();
+    row.dataset.id = '21';
+    const rowWithoutTransactionDate = new Element();
+    rowWithoutTransactionDate.dataset.id = '22';
+    const wrap = new Element();
+    const body = new Element();
+    body.querySelectorAll = () => [row, rowWithoutTransactionDate];
+    body.closest = () => wrap;
+    body.contains = (target) => target === row || target === rowWithoutTransactionDate;
+    const app = new Element();
+    let modalOptions;
+    let actionPromise;
+    let updated = false;
+    const calls = [];
+    const document = {
+        createElement: () => new Element(),
+        querySelector: () => app,
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    const { attachRowSelection } = await loadSelection(
+        { document, Element, window: { innerWidth: 1000, innerHeight: 1000 } },
+        {
+            '../lib.js': {
+                api: async (url, options) => {
+                    if (!options) return [{ id: 8, company: 'Company', name: 'Card A' }];
+                    calls.push({ url, body: JSON.parse(options.body) });
+                },
+                primaryModifier: () => false,
+                runAction: (action) => { actionPromise = action(); return actionPromise; },
+            },
+            './modal.js': {
+                createModal: (_, options) => {
+                    modalOptions = options;
+                    return { element: new Element(), open() {}, close() { options.onClose(); } };
+                },
+            },
+        },
+    );
+    attachRowSelection(body, {
+        kind: 'ledger',
+        rowsById: new Map([
+            ['21', { transaction_date: '2026-01-01' }],
+            ['22', { transaction_date: null }],
+        ]),
+        onUpdated: () => { updated = true; },
+    });
+    body.contextmenu({ target: row, preventDefault() {}, clientX: 0, clientY: 0 });
+    const menu = wrap.children[0];
+    const action = menu.children.find((item) => item.textContent === '메모에 결제 카드 이름 추가');
+    assert.ok(action);
+    assert.equal(action.hidden, false);
+    action.onclick();
+    await new Promise(setImmediate);
+    const select = modalOptions.content.children[0].children[0];
+    select.value = '8';
+    modalOptions.content.onsubmit({ preventDefault() {} });
+    await actionPromise;
+    assert.deepEqual(calls, [{
+        url: '/api/transactions/add-card-memo',
+        body: { kind: 'ledger', owner_id: null, ids: ['21'], card_id: 8 },
+    }]);
+    assert.equal(updated, true);
+
+    body.contextmenu({
+        target: rowWithoutTransactionDate,
+        preventDefault() {},
+        clientX: 0,
+        clientY: 0,
+    });
+    assert.equal(action.hidden, true);
 });
 
 test('bulk ledger memo replacement warns that tags may be lost', async () => {

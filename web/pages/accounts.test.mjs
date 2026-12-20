@@ -217,6 +217,25 @@ test('editing a mismatched withdrawal displays it and applies the category when 
     assert.equal(call.body.withdrawal, '0');
 });
 
+test('uncategorized transfer entries can be edited without changing their direction', async () => {
+    for (const [deposit, withdrawal] of [['0', '200'], ['200', '0']]) {
+        const row = { id: 9, date: '2026-01-01', title: '이체', deposit, withdrawal };
+        const app = await setup([row]);
+        app.select(row);
+        const unchanged = await app.save();
+        assert.equal(unchanged.body.deposit, deposit);
+        assert.equal(unchanged.body.withdrawal, withdrawal);
+        assert.equal(unchanged.body.category_code, '');
+
+        app.select(row);
+        app.page.changeAmount('300');
+        const changed = await app.save();
+        assert.equal(changed.body.deposit, deposit === '0' ? '0' : '300');
+        assert.equal(changed.body.withdrawal, withdrawal === '0' ? '0' : '300');
+        assert.equal(changed.body.category_code, '');
+    }
+});
+
 test('duplicate creates a new entry and preserves mismatched amounts unless changed', async () => {
     const row = { id: 8, date: '2020-01-01', title: '기존', deposit: '0', withdrawal: '200', category_code: '01', memo: '메모' };
     const app = await setup([row]);

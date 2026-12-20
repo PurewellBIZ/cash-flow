@@ -253,13 +253,18 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             const focus = event.submitter?.dataset.shortcutSave ? { form, active: document.activeElement } : null;
             runAction(async () => {
                 const values = new FormData(form);
-                const code = requireCategory(form);
+                const code = edit && !sourceCategory
+                    ? form.elements.namedItem('category_code').value.trim()
+                    : requireCategory(form);
                 const amount = values.get('amount').replace(/,/g, '');
+                const depositEntry = code
+                    ? isDeposit(code)
+                    : BigInt(edit?.deposit || 0) > 0n && BigInt(edit?.withdrawal || 0) === 0n;
                 const body = {
                     date: values.get('date'),
                     title: values.get('title'),
-                    deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : isDeposit(code) ? amount : '0',
-                    withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : isDeposit(code) ? '0' : amount,
+                    deposit: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.deposit : depositEntry ? amount : '0',
+                    withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : depositEntry ? '0' : amount,
                     category_code: code,
                     memo: values.get('memo'),
                 };

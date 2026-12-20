@@ -79,6 +79,59 @@ function openTextEditor(field, trigger, modalTemplates, itemTemplates, items) {
     });
 }
 
+function openCardPicker(cards, trigger, modalTemplates) {
+    return new Promise((resolve) => {
+        const heading = document.createElement('h2');
+        heading.textContent = '결제 카드 선택';
+        const form = document.createElement('form');
+        form.className = 'box';
+        const label = document.createElement('label');
+        label.textContent = '카드';
+        const select = document.createElement('select');
+        select.required = true;
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '카드 선택';
+        placeholder.disabled = true;
+        placeholder.selected = true;
+        select.append(placeholder);
+        for (const card of cards) {
+            const option = document.createElement('option');
+            option.value = String(card.id);
+            option.textContent = [card.company, card.name].filter(Boolean).join(' - ');
+            select.append(option);
+        }
+        label.append(select);
+        form.append(label);
+        const submit = document.createElement('button');
+        submit.className = 'go';
+        submit.textContent = '메모에 추가';
+        form.append(submit);
+        let cardId = null;
+        const modal = createModal(modalTemplates, {
+            trigger,
+            heading,
+            content: form,
+            onClose: () => {
+                modal.element.remove();
+                resolve(cardId);
+            },
+        });
+        form.onsubmit = (event) => {
+            event.preventDefault();
+            if (!select.value) {
+                select.reportValidity();
+                return;
+            }
+            cardId = select.value;
+            modal.close();
+        };
+        document.querySelector('#app').append(modal.element);
+        modal.open();
+        select.focus();
+    });
+}
+
 export function attachRowSelection(body, {
     onSingleSelect,
     categories,
@@ -119,6 +172,13 @@ export function attachRowSelection(body, {
         menu.append(button);
         return [field, button];
     });
+    const cardMemoItem = ['ledger', 'account_entry'].includes(kind) ? document.createElement('button') : null;
+    if (cardMemoItem) {
+        cardMemoItem.type = 'button';
+        cardMemoItem.setAttribute('role', 'menuitem');
+        cardMemoItem.textContent = '메모에 결제 카드 이름 추가';
+        menu.append(cardMemoItem);
+    }
     const sumOptions = kind === 'card_charge'
         ? [['선택항목 합산', ['amount', 'fee'], []]]
         : kind === 'account_entry'
@@ -278,6 +338,30 @@ export function attachRowSelection(body, {
             });
         };
     }
+    if (cardMemoItem) {
+        cardMemoItem.onclick = () => {
+            const ids = selectedIds();
+            const trigger = menuTarget;
+            closeMenu();
+            if (!ids.length) return;
+            runAction(async () => {
+                const cards = await api('/api/cards');
+                if (!cards.length) throw Error('등록된 카드가 없습니다.');
+                const cardId = await openCardPicker(cards, trigger, modalTemplates);
+                if (!cardId) return;
+                await api('/api/transactions/add-card-memo', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        kind,
+                        owner_id: ownerId === null ? null : Number(ownerId),
+                        ids,
+                        card_id: Number(cardId),
+                    }),
+                });
+                await onUpdated();
+            });
+        };
+    }
     for (const { action, button } of actionItems) {
         button.onclick = () => {
             const ids = selectedIds();
@@ -362,6 +446,10 @@ export function attachRowSelection(body, {
         menuTarget = row;
         for (const { action, button } of actionItems) {
             button.hidden = !action.enabled(selectedIds());
+        }
+        if (cardMemoItem) {
+            const ids = selectedIds();
+            cardMemoItem.hidden = !ids.length || ids.some((id) => !rowsById.get(id)?.transaction_date);
         }
         if (duplicateItem) duplicateItem.hidden = selectedIds().length !== 1;
         menu.hidden = false;

@@ -47,6 +47,15 @@ pub(super) struct TextAssignmentInput {
     value: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct CardMemoAssignmentInput {
+    kind: String,
+    #[serde(default)]
+    owner_id: Option<i64>,
+    ids: Vec<String>,
+    card_id: i64,
+}
+
 fn assignment_ids(ids: &[String], kind: &str, owner_id: Option<i64>) -> Result<Vec<i64>, Response> {
     if !matches!(
         (kind, owner_id),
@@ -73,6 +82,81 @@ fn assignment_ids(ids: &[String], kind: &str, owner_id: Option<i64>) -> Result<V
         return Err(error("거래 번호가 중복됐습니다.", StatusCode::BAD_REQUEST));
     }
     Ok(ids)
+}
+
+pub(super) async fn add_card_memo(
+    State(state): State<AppState>,
+    Json(input): Json<CardMemoAssignmentInput>,
+) -> Response {
+    if !matches!(
+        (input.kind.as_str(), input.owner_id),
+        ("ledger", None) | ("account_entry", Some(1..))
+    ) || input.card_id <= 0
+    {
+        return error(
+            "메모를 추가할 거래와 카드가 올바르지 않습니다.",
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let ids = match assignment_ids(&input.ids, &input.kind, input.owner_id) {
+        Ok(ids) => ids,
+        Err(response) => return response,
+    };
+    let mut db = match lock_db(&state) {
+        Ok(db) => db,
+        Err(response) => return response,
+    };
+    let tx = match db.transaction() {
+        Ok(tx) => tx,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let name = match tx.query_row(
+        "SELECT COALESCE(name,'') FROM cards WHERE id=?",
+        [input.card_id],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(name) if !name.trim().is_empty() => name,
+        Ok(_) => return error("카드 이름이 없습니다.", StatusCode::BAD_REQUEST),
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            return error("카드를 찾을 수 없습니다.", StatusCode::NOT_FOUND)
+        }
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let card_memo = format!("카드: {}", name.trim());
+    let sql = match input.kind.as_str() {
+        "ledger" => {
+            "UPDATE ledger SET memo=CASE
+                WHEN COALESCE(trim(memo),'')='' THEN ?1
+                WHEN instr(' · ' || trim(memo) || ' · ', ' · ' || ?1 || ' · ')>0 THEN memo
+                ELSE trim(memo) || ' · ' || ?1
+             END WHERE id=?2 AND transaction_date IS NOT NULL AND trim(transaction_date)<>''"
+        }
+        "account_entry" => {
+            "UPDATE account_entries SET memo=CASE
+                WHEN COALESCE(trim(memo),'')='' THEN ?1
+                WHEN instr(' · ' || trim(memo) || ' · ', ' · ' || ?1 || ' · ')>0 THEN memo
+                ELSE trim(memo) || ' · ' || ?1
+             END WHERE id=?2 AND account_id=?3
+                AND transaction_date IS NOT NULL AND trim(transaction_date)<>''"
+        }
+        _ => unreachable!("kind was validated above"),
+    };
+    for id in &ids {
+        let updated = match input.owner_id {
+            Some(owner_id) => tx.execute(sql, params![card_memo, id, owner_id]),
+            None => tx.execute(sql, params![card_memo, id]),
+        };
+        match updated {
+            Ok(1) => {}
+            Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
+            Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
+            Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    match tx.commit() {
+        Ok(()) => Json(json!({"ok": true, "count": ids.len()})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 pub(super) async fn categories(State(state): State<AppState>) -> Response {

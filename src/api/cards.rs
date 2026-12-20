@@ -538,10 +538,22 @@ pub(super) async fn pay(
             .used_date
             .as_deref()
             .filter(|date| !date.trim().is_empty());
+        let payment_memo = preview
+            .name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .map(|name| {
+                let card_memo = format!("카드: {}", name.trim());
+                match row.memo.as_deref().filter(|memo| !memo.trim().is_empty()) {
+                    Some(memo) => format!("{memo} · {card_memo}"),
+                    None => card_memo,
+                }
+            })
+            .or_else(|| row.memo.clone());
         if input.add_to_ledger {
             if let Err(e) = tx.execute(
                 "INSERT INTO ledger(date,transaction_date,title,income,expense,category_code,memo) VALUES(?,?,?,0,?,?,?)",
-                params![row.pay_date, transaction_date, row.title.as_deref().unwrap_or(""), total, row.category_code, row.memo],
+                params![row.pay_date, transaction_date, row.title.as_deref().unwrap_or(""), total, row.category_code, payment_memo],
             ) {
                 return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
             }
@@ -549,7 +561,7 @@ pub(super) async fn pay(
         if input.add_to_account {
             if let Err(e) = tx.execute(
                 "INSERT INTO account_entries(account_id,date,transaction_date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,0,?,?,?)",
-                params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, row.memo],
+                params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, payment_memo],
             ) {
                 return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
             }
