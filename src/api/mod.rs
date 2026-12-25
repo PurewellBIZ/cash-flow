@@ -1771,9 +1771,13 @@ mod tests {
                 address,
                 "POST",
                 "/api/accounts/7",
-                r#"{"date":"2026-01-01","title":"지출","withdrawal":100,"category_code":"11"}"#,
+                r#"{"date":"2026-01-01","title":"지출","withdrawal":100,"category_code":"11","save_to_ledger":true}"#,
             );
             let id = created["id"].as_i64().unwrap();
+            let ledger = request(address, "GET", "/api/ledger?from=2026-01-01", "");
+            assert_eq!(ledger["rows"][0]["title"], "지출");
+            assert_eq!(ledger["rows"][0]["expense"], "100");
+            assert_eq!(ledger["rows"][0]["category_code"], "11");
             let listed = request(
                 address,
                 "GET",
@@ -1807,6 +1811,10 @@ mod tests {
                     "",
                 )["rows"][0]["category_code"],
                 "12"
+            );
+            assert_eq!(
+                request(address, "GET", "/api/ledger?from=2026-01-01", "")["rows"].as_array().unwrap().len(),
+                1
             );
         })
         .await

@@ -46,14 +46,15 @@ async function setup(rows = [], fetchAccount = null) {
                         } };
                     }
                     const fields = Object.fromEntries(['id', 'date', 'title', 'memo', 'category_code', 'amount'].map((name) => [name, { value: '' }]));
-                    const controls = new Map();
+                    fields.save_to_ledger = { checked: true };
+                    const controls = new Map([['#account-entry-ledger-option', { hidden: false }]]);
                     const form = {
                         fields, elements: { namedItem: (name) => fields[name] },
                         querySelector(selector) {
                             if (!controls.has(selector)) controls.set(selector, {});
                             return controls.get(selector);
                         },
-                        reset() { for (const field of Object.values(fields)) field.value = ''; },
+                        reset() { for (const field of Object.values(fields)) if ('value' in field) field.value = ''; },
                     };
                     const elements = new Map([
                         ['#account-entry-form', form],
@@ -121,7 +122,7 @@ async function setup(rows = [], fetchAccount = null) {
         get page() { return page; },
         get displayed() { return displayed; },
         calls,
-        open(id) { return module.namespace.accounts(1, id); },
+        open(id, version = 1) { return module.namespace.accounts(version, id); },
         select(row) { selection.onSingleSelect({ dataset: { id: String(row.id) } }); },
         duplicate(row) { selection.onDuplicate(row); },
         async save() {
@@ -184,18 +185,44 @@ test('category determines the deposit or withdrawal on new entries', async () =>
         assert.equal(call.body.deposit, deposit);
         assert.equal(call.body.withdrawal, withdrawal);
         assert.equal(call.body.category_code, code);
+        assert.equal(call.body.save_to_ledger, true);
     }
+});
+
+test('new account entries can opt out of saving to the ledger', async () => {
+    const app = await setup();
+    app.page.chooseCategory('11');
+    app.page.form.fields.save_to_ledger.checked = false;
+    const call = await app.save();
+    assert.equal(call.body.save_to_ledger, false);
+});
+
+test('new account entries keep their date after save and reset on navigation', async () => {
+    const app = await setup();
+    const date = '2020-03-14';
+    app.page.form.fields.date.value = date;
+    app.page.chooseCategory('11');
+    await app.save();
+    assert.equal(app.page.form.fields.date.value, date);
+
+    await app.open('1', 1);
+    assert.equal(app.page.form.fields.date.value, date);
+    await app.open('1', 2);
+    assert.notEqual(app.page.form.fields.date.value, date);
 });
 
 test('editing preserves mismatched legacy amounts until category or amount changes', async () => {
     const row = { id: 7, date: '2026-01-01', title: '기존', deposit: '100', withdrawal: '200', category_code: '01' };
     const app = await setup([row]);
     app.select(row);
+    assert.equal(app.page.form.querySelector('#account-entry-ledger-option').hidden, true);
+    assert.equal(app.page.form.fields.save_to_ledger.checked, false);
     assert.equal(app.page.form.fields.amount.value, '100');
     assert.equal(app.page.form.querySelector('#account-entry-warning').hidden, false);
     let call = await app.save();
     assert.equal(call.body.deposit, '100');
     assert.equal(call.body.withdrawal, '200');
+    assert.notEqual(app.page.form.fields.date.value, row.date);
 
     app.select(row);
     app.page.chooseCategory('51');
@@ -246,6 +273,8 @@ test('duplicate creates a new entry and preserves mismatched amounts unless chan
     assert.notEqual(app.page.form.fields.date.value, row.date);
     assert.equal(app.page.form.fields.title.value, row.title);
     assert.equal(app.page.form.fields.memo.value, row.memo);
+    assert.equal(app.page.form.querySelector('#account-entry-ledger-option').hidden, false);
+    assert.equal(app.page.form.fields.save_to_ledger.checked, true);
     assert.equal(app.page.form.querySelector('#account-entry-warning').hidden, false);
     let call = await app.save();
     assert.equal(call.method, 'POST');

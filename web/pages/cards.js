@@ -135,8 +135,14 @@ let currentPage = 1;
 let cardsRequest = 0;
 let installmentDetailsVisible = false;
 let installmentDetailsVersion = null;
+let cardEntryDateVersion = null;
+let lastCardEntryDate = null;
 
 export async function cards(version, requestedId = '', resetMonth = true, focusRequest = null, draft = null) {
+    if (version !== cardEntryDateVersion) {
+        cardEntryDateVersion = version;
+        lastCardEntryDate = today();
+    }
     if (version !== installmentDetailsVersion) {
         installmentDetailsVersion = version;
         installmentDetailsVisible = false;
@@ -171,7 +177,7 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         if (request !== cardsRequest) return;
         if (paidFilter !== '0' && currentPage > 1 && result.rows.length === 0) {
             currentPage -= 1;
-            return await cards(version, cardId, false, focusRequest);
+            return await cards(version, cardId, false, focusRequest, draft);
         }
         const select = page.querySelector('#card-select');
         const form = page.querySelector('#card-charge-form');
@@ -299,13 +305,13 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             }
 
         };
-        const reset = () => {
+        const reset = (date = lastCardEntryDate || today()) => {
             edit = null;
             amount = '';
             fee = '0';
             payDateManual = false;
             form.reset();
-            form.elements.namedItem('used_date').value = today();
+            form.elements.namedItem('used_date').value = date;
             installmentInput.title = installmentHelp;
             form.querySelector('#card-entry-id-field').hidden = true;
             form.querySelector('#card-charge-cancel').hidden = true;
@@ -453,7 +459,10 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             kind: 'card_charge',
             rowsById,
             ownerId: cardId,
-            onUpdated: () => cards(version, cardId, false),
+            onUpdated: () => {
+                lastCardEntryDate = today();
+                return cards(version, cardId, false);
+            },
             isSelectable: (category) => !String(category.code).startsWith('0'),
             contextActions: [{
                 label: '선택한 것 결제하기',
@@ -514,13 +523,17 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
                     const data = await api(url, { method: edit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
                     saved = true;
                     if (data.count > 1) await showAlert(`${data.count}개 회차를 생성했습니다.`);
+                    lastCardEntryDate = edit ? today() : values.get('used_date');
                     await cards(version, cardId, false, focus);
                 } finally {
                     submit.disabled = saved;
                 }
             });
         };
-        form.querySelector('#card-charge-cancel').onclick = reset;
+        form.querySelector('#card-charge-cancel').onclick = () => {
+            lastCardEntryDate = today();
+            reset();
+        };
         reset();
         if (draft) {
             if (draft.editRow) selectRow(draft.editRow);

@@ -52,6 +52,8 @@ pub(super) struct AccountEntryInput {
     category_code: Option<String>,
     #[serde(default)]
     memo: Option<String>,
+    #[serde(default)]
+    save_to_ledger: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -765,19 +767,45 @@ pub(super) async fn create_account_entry(
     if let Err(message) = validate_entry(&input) {
         return error(message, StatusCode::BAD_REQUEST);
     }
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
     if let Err(response) = validate_entry_category(&db, input.category_code.as_deref()) {
         return response;
     }
-    match db.execute(
+    let transaction = match db.transaction() {
+        Ok(transaction) => transaction,
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    if let Err(e) = transaction.execute(
         "INSERT INTO account_entries(account_id,date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,?,?,?)",
         params![id, input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo.as_deref().map(str::trim)],
     ) {
-        Ok(_) => Json(json!({"id": db.last_insert_rowid()})).into_response(),
-        Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
+        return error(e.to_string(), StatusCode::BAD_REQUEST);
+    }
+    let entry_id = transaction.last_insert_rowid();
+    if input.save_to_ledger {
+        if let Err(e) = transaction.execute(
+            "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,?,?,?,?)",
+            params![
+                input.date,
+                input.title.trim(),
+                input.deposit,
+                input.withdrawal,
+                input
+                    .category_code
+                    .as_deref()
+                    .filter(|code| !code.is_empty()),
+                input.memo.as_deref().map(str::trim)
+            ],
+        ) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
+    match transaction.commit() {
+        Ok(()) => Json(json!({"id": entry_id})).into_response(),
+        Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 

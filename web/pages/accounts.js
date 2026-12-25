@@ -14,6 +14,8 @@ const today = () => {
 
 const isDeposit = (code) => String(code || '').startsWith('0');
 let accountsRequest = 0;
+let accountEntryDateVersion = null;
+let lastAccountEntryDate = null;
 
 const amountFromRow = (row) => {
     const deposit = String(row.deposit ?? 0);
@@ -27,6 +29,10 @@ const amountFromRow = (row) => {
 };
 
 export async function accounts(version, requestedId = '', focusRequest = null) {
+    if (version !== accountEntryDateVersion) {
+        accountEntryDateVersion = version;
+        lastAccountEntryDate = today();
+    }
     const request = ++accountsRequest;
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, categories, items, ledgerData] = await Promise.all([
@@ -147,6 +153,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                         });
                         saving = false;
                         modal.close();
+                        lastAccountEntryDate = values.get('date');
                         await accounts(version, selectedId);
                     } finally {
                         saving = false;
@@ -190,12 +197,15 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         attachEnterNavigation(form, categoryPicker);
 
         const reset = () => {
+            lastAccountEntryDate = today();
             edit = null;
             sourceCategory = null;
             amounts = { amount: '', originalAmounts: null, changed: false };
             form.reset();
             form.elements.namedItem('date').value = today();
             form.querySelector('#account-entry-id-field').hidden = true;
+            form.querySelector('#account-entry-ledger-option').hidden = false;
+            form.elements.namedItem('save_to_ledger').checked = true;
             form.querySelector('#account-entry-cancel').hidden = true;
             form.querySelector('.go').textContent = '저장하기 (F12)';
             form.querySelector('#account-entry-warning').hidden = true;
@@ -212,6 +222,8 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             form.elements.namedItem('date').value = duplicate ? today() : row.date;
             form.elements.namedItem('memo').value = row.memo || '';
             form.querySelector('#account-entry-id-field').hidden = duplicate;
+            form.querySelector('#account-entry-ledger-option').hidden = !duplicate;
+            form.elements.namedItem('save_to_ledger').checked = duplicate;
             form.querySelector('#account-entry-cancel').hidden = false;
             form.querySelector('.go').textContent = duplicate ? '저장하기 (F12)' : '수정하기 (F12)';
             itemInput.setValue(row.title || '');
@@ -267,11 +279,13 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                     withdrawal: amounts.originalAmounts && !amounts.changed ? amounts.originalAmounts.withdrawal : depositEntry ? '0' : amount,
                     category_code: code,
                     memo: values.get('memo'),
+                    save_to_ledger: !edit && form.elements.namedItem('save_to_ledger').checked,
                 };
                 await api(edit ? `/api/accounts/${selectedId}/entries/${edit.id}` : `/api/accounts/${selectedId}`, {
                     method: edit ? 'PUT' : 'POST',
                     body: JSON.stringify(body),
                 });
+                lastAccountEntryDate = edit ? today() : values.get('date');
                 await accounts(version, selectedId, focus);
             });
         };
@@ -280,7 +294,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
         attachSelectWheel(select);
         form.querySelector('.go').textContent = '저장하기 (F12)';
         amountInput.setValue('');
-        form.elements.namedItem('date').value = today();
+        form.elements.namedItem('date').value = lastAccountEntryDate;
         render();
         const rowsById = new Map(data.rows.map((row) => [String(row.id), row]));
         attachRowSelection(rowsBody, {
@@ -297,7 +311,10 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             kind: 'account_entry',
             rowsById,
             ownerId: selectedId,
-            onUpdated: () => accounts(version, selectedId),
+            onUpdated: () => {
+                lastAccountEntryDate = today();
+                return accounts(version, selectedId);
+            },
         });
         const restoreFocus = focusRequest && (!focusRequest.form || focusRequest.form.isConnected) &&
             document.activeElement === focusRequest.active;
