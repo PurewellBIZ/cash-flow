@@ -95,12 +95,6 @@ async function setup(screen, row) {
         '../components/amount-input.js': {
             attachAmountInput(_, __, options) {
                 const field = options.label === '총 수수료' ? 'fee' : 'amount';
-                if (options.value !== undefined) page.form.fields[field].value = options.value;
-                page.amountChanges ??= {};
-                page.amountChanges[field] = (value) => {
-                    page.form.fields[field].value = value;
-                    options.onChange(value);
-                };
                 return {
                     setValue(value) { page.form.fields[field] = { value }; },
                     setLabel() {},
@@ -143,10 +137,7 @@ async function setup(screen, row) {
     return {
         get page() { return page; },
         calls,
-        select() {
-            selection.onSingleSelect({ dataset: { id: String(row.id) } });
-            return action;
-        },
+        select() { selection.onSingleSelect({ dataset: { id: String(row.id) } }); },
         duplicate() { selection.onDuplicate(row); },
         async save() {
             page.form.onsubmit({ preventDefault() {} });
@@ -168,42 +159,6 @@ test('ledger displays the empty message only when there are no transactions', as
     assert.equal(empty.page.querySelector('#ledger-empty').hidden, false);
     const populated = await setup('ledger', { id: '1', income: '0', expense: '1' });
     assert.equal(populated.page.querySelector('#ledger-empty').hidden, true);
-});
-
-test('new ledger and card entries keep their date until navigation', async () => {
-    for (const screen of ['ledger', 'cards']) {
-        const app = await setup(screen);
-        const field = screen === 'ledger' ? 'date' : 'used_date';
-        const date = '2020-03-14';
-        app.page.form.fields[field].value = date;
-        app.page.form.fields.title.value = '과거 거래';
-        app.page.chooseCategory('11');
-        if (screen === 'ledger') app.page.form.fields.amount.value = '100';
-        else app.page.amountChanges.amount('100');
-
-        await app.save();
-        assert.equal(app.page.form.fields[field].value, date);
-
-        await app.open(1);
-        assert.equal(app.page.form.fields[field].value, date);
-        await app.open(2);
-        assert.notEqual(app.page.form.fields[field].value, date);
-    }
-});
-
-test('saving ledger and card edits resets the next-entry date', async () => {
-    const cases = [
-        ['ledger', { id: '1', date: '2020-03-14', title: '기존', income: '0', expense: '100', category_code: '11' }],
-        ['cards', { id: '1', used_date: '2020-03-14', pay_date: '2020-04-20', title: '기존', amount: '100', fee: '0', installments: 0, paid: false, category_code: '11' }],
-    ];
-    for (const [screen, row] of cases) {
-        const app = await setup(screen, row);
-        await app.select();
-        const field = screen === 'ledger' ? 'date' : 'used_date';
-        assert.equal(app.page.form.fields[field].value, row[field]);
-        await app.save();
-        assert.notEqual(app.page.form.fields[field].value, row[field]);
-    }
 });
 
 test('ledger and account empty messages use the card grid placement', async () => {

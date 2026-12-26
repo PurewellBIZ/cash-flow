@@ -467,9 +467,6 @@ cross-platform rules below.
 - Account transfer opens with F8 and saves with F12. The two distinct accounts
   receive a withdrawal of amount plus fee and a deposit of amount in one
   transaction. Subsequent edits and deletes affect each entry independently.
-- New account entries default to saving the matching income/expense to the
-  ledger in the same transaction; edits do not expose this option or add a
-  ledger row. The two rows are independent after creation.
 - The card list filters by card, payment status, and payment month through
   the end of the selected month; undated charges are excluded. The initial
   filter is unpaid and the next payment month, or the current month if the
@@ -615,9 +612,6 @@ platform-specific mapping above.
 - Keep the ledger, account, and card forms consistent: date, item, category,
   amount, and optional memo. Dates default to today; date, item, category, and
   amount are required.
-- After saving a new ledger, account, or card entry, keep its transaction date
-  for the next entry on that screen. Entering a page or saving an edit resets
-  the new-entry date to today.
 - Use the shared item autocomplete, category picker, amount input, and
   `attachEnterNavigation`. Autocomplete matches substrings, prioritizes
   prefixes, and accepts an open suggestion with Enter or Tab before moving

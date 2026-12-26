@@ -34,7 +34,6 @@ async function setup(screen, { openFocus = false, changeFocus = false, isCurrent
                 .map((name) => [name, element()]),
         );
         fields.amount.value = '100';
-        fields.save_to_ledger = Object.assign(element(), { checked: true });
         const controls = new Map();
         const form = {
             fields, isConnected: false, elements: { namedItem: (name) => fields[name] },

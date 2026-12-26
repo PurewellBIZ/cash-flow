@@ -52,8 +52,6 @@ pub(super) struct AccountEntryInput {
     category_code: Option<String>,
     #[serde(default)]
     memo: Option<String>,
-    #[serde(default)]
-    save_to_ledger: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -785,23 +783,21 @@ pub(super) async fn create_account_entry(
         return error(e.to_string(), StatusCode::BAD_REQUEST);
     }
     let entry_id = transaction.last_insert_rowid();
-    if input.save_to_ledger {
-        if let Err(e) = transaction.execute(
-            "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,?,?,?,?)",
-            params![
-                input.date,
-                input.title.trim(),
-                input.deposit,
-                input.withdrawal,
-                input
-                    .category_code
-                    .as_deref()
-                    .filter(|code| !code.is_empty()),
-                input.memo.as_deref().map(str::trim)
-            ],
-        ) {
-            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
-        }
+    if let Err(e) = transaction.execute(
+        "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,?,?,?,?)",
+        params![
+            input.date,
+            input.title.trim(),
+            input.deposit,
+            input.withdrawal,
+            input
+                .category_code
+                .as_deref()
+                .filter(|code| !code.is_empty()),
+            input.memo.as_deref().map(str::trim)
+        ],
+    ) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
     }
     match transaction.commit() {
         Ok(()) => Json(json!({"id": entry_id})).into_response(),

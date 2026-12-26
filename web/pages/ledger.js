@@ -14,8 +14,6 @@ const today = () => {
 const monthStart = (date) => `${date.slice(0, 7)}-01`;
 const isIncome = (code) => String(code || '').startsWith('0');
 let ledgerRequest = 0;
-let ledgerVersion = null;
-let lastEntryDate = null;
 const amountValue = (value) => {
     const text = String(value ?? '').replace(/,/g, '').trim();
     if (!/^\d+$/.test(text)) throw Error('금액은 0 이상의 정수로 입력해야 합니다.');
@@ -40,12 +38,7 @@ function updateAmountLabel(form, amountInput, warning) {
     form.querySelector('#amount-warning').hidden = !warning;
 }
 
-export async function ledger(version, previousGrid = null, focusRequest = null) {
-    if (version !== ledgerVersion) {
-        ledgerVersion = version;
-        lastEntryDate = today();
-        resetEdit();
-    }
+export async function ledger(version, previousGrid = null, focusRequest = null, newEntryDate = null) {
     const request = ++ledgerRequest;
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, data, categories, items] = await Promise.all([
@@ -83,7 +76,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
         itemInput.setTemplates(items.items);
         form.querySelector('#id-field').hidden = !edit;
         form.elements.namedItem('id').value = edit?.id || '';
-        form.elements.namedItem('date').value = edit?.date || lastEntryDate;
+        form.elements.namedItem('date').value = edit?.date || newEntryDate || today();
         form.elements.namedItem('memo').value = edit?.memo || '';
         form.querySelector('.go').textContent = edit ? '수정하기 (F12)' : '저장하기 (F12)';
         form.querySelector('#cancel').hidden = !edit;
@@ -126,10 +119,7 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
                 event.stopPropagation();
                 if (confirm('삭제할까요?')) runAction(async () => {
                     await api('/api/ledger/' + row.id, { method: 'DELETE' });
-                    if (state.edit?.id === row.id) {
-                        lastEntryDate = today();
-                        resetEdit();
-                    }
+                    if (state.edit?.id === row.id) resetEdit();
                     await ledger(version);
                 });
             };
@@ -165,7 +155,6 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             kind: 'ledger',
             rowsById,
             onUpdated: async () => {
-                lastEntryDate = today();
                 state.edit = null;
                 state.amountChanged = false;
                 await ledger(version, grid);
@@ -185,7 +174,6 @@ export async function ledger(version, previousGrid = null, focusRequest = null) 
             runAction(() => saveLedger(form, version, amounts.originalAmounts, focus));
         };
         form.querySelector('#cancel').onclick = () => {
-            lastEntryDate = today();
             resetEdit();
             runAction(() => ledger(version));
         };
@@ -233,7 +221,7 @@ async function saveLedger(form, version, originalAmounts, focusRequest) {
             memo: data.get('memo'),
         }),
     });
-    lastEntryDate = edit ? today() : data.get('date');
+    const newEntryDate = edit ? null : data.get('date');
     resetEdit();
-    await ledger(version, null, focusRequest);
+    await ledger(version, null, focusRequest, newEntryDate);
 }
