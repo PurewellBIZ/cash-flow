@@ -1855,7 +1855,7 @@ mod tests {
         .await
         .unwrap();
         let db = db.lock().unwrap();
-        for (table, count) in [("ledger", 2), ("account_entries", 1), ("card_charges", 1)] {
+        for (table, count) in [("ledger", 3), ("account_entries", 1), ("card_charges", 1)] {
             let mut statement = db
                 .prepare(&format!("SELECT title,memo FROM {table}"))
                 .unwrap();
@@ -1965,7 +1965,6 @@ mod tests {
             assert_eq!(selected, preview);
             let body = json!({
                 "month": "2026-03", "preview": preview,
-                "add_to_ledger": true, "add_to_account": true,
             })
             .to_string();
             assert_eq!(
@@ -2051,6 +2050,16 @@ mod tests {
             }).to_string();
             assert_eq!(request(address, "POST", "/api/cards/1/payment", &selected_body)["count"], 1);
             assert_eq!(request_with_status(address, "POST", "/api/cards/1/payment", &selected_body).0, 409);
+            let db = db.lock().unwrap();
+            for table in ["ledger", "account_entries"] {
+                assert_eq!(
+                    db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .unwrap(),
+                    3
+                );
+            }
         })
         .await
         .unwrap();

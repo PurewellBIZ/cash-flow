@@ -597,7 +597,7 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
     page.querySelector('#payment-sum').textContent = `총 결제금액 ${money(total.toString())}원`;
     page.querySelector('#payment-total').textContent = `${preview.rows.length}건 · 결제 합계 ${money(total.toString())}원`;
     page.querySelector('#payment-empty').hidden = preview.rows.length !== 0;
-    submit.disabled = preview.rows.length === 0;
+    submit.disabled = preview.rows.length === 0 || !preview.account_exists;
     page.querySelector('#payment-return').onclick = () => window.go('cards', cardId, month);
     page.querySelector('#payment-refresh').onclick = () => window.go('card-payment', cardId, month, null, paymentIds);
     form.onsubmit = async (event) => {
@@ -612,8 +612,6 @@ export async function cardPayment(version, cardId, month, paymentPreview = null,
                 method: 'POST',
                 body: JSON.stringify({
                     month, preview, selected_ids: paymentIds,
-                    add_to_ledger: form.elements.namedItem('add_to_ledger').checked,
-                    add_to_account: form.elements.namedItem('add_to_account').checked,
                 }),
             });
             completed = true;

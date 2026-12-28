@@ -479,11 +479,11 @@ cross-platform rules below.
 - New card charges are unpaid; editing preserves their payment state.
   Remaining installment amounts exclude fees; legacy installments without
   installment numbers show `-` for the number and remaining amount.
-- Monthly or selected-charge payment requires valid categories. Ledger and
-  linked-account entries are selected by default and use each charge's
-  payment date and amount plus fee; the card usage date is stored as the
-  actual transaction date. These records may duplicate existing entries and
-  are not updated by later changes to the card charge.
+- Monthly or selected-charge payment requires valid categories and a linked
+  account. It always creates ledger and linked-account entries using each
+  charge's payment date and amount plus fee; the card usage date is stored as
+  the actual transaction date. These records may duplicate existing entries
+  and are not updated by later changes to the card charge.
 - Ledger, account, and card rows support Ctrl/Shift (Command/Shift on macOS)
   or drag selection and context-menu bulk changes to category, item, and memo;
   an empty memo clears it. Ledger, account, and search rows show the actual

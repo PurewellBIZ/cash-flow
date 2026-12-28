@@ -76,8 +76,6 @@ pub(super) struct PaymentInput {
     preview: PaymentPreview,
     #[serde(default)]
     selected_ids: Option<Vec<String>>,
-    add_to_ledger: bool,
-    add_to_account: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -487,7 +485,7 @@ pub(super) async fn pay(
     if let Err(response) = validate_payment_categories(&preview) {
         return response;
     }
-    if input.add_to_account && !preview.account_exists {
+    if !preview.account_exists {
         return error(
             "연결 통장이 없습니다. 카드 관리에서 연결 통장을 설정해야 합니다.",
             StatusCode::BAD_REQUEST,
@@ -512,22 +510,20 @@ pub(super) async fn pay(
                 StatusCode::BAD_REQUEST,
             );
         }
-        if input.add_to_ledger
-            && row
-                .category_code
-                .as_deref()
-                .is_some_and(|code| code.starts_with('0'))
+        if row
+            .category_code
+            .as_deref()
+            .is_some_and(|code| code.starts_with('0'))
         {
             return error(
                 "수입 계정코드가 지정된 카드 거래가 있습니다. 계정코드를 확인해야 합니다.",
                 StatusCode::BAD_REQUEST,
             );
         }
-        if input.add_to_ledger
-            && row
-                .title
-                .as_deref()
-                .is_none_or(|title| title.trim().is_empty())
+        if row
+            .title
+            .as_deref()
+            .is_none_or(|title| title.trim().is_empty())
         {
             return error(
                 "품목이 없는 카드 거래가 있습니다. 해당 거래를 확인해야 합니다.",
@@ -550,21 +546,17 @@ pub(super) async fn pay(
                 }
             })
             .or_else(|| row.memo.clone());
-        if input.add_to_ledger {
-            if let Err(e) = tx.execute(
-                "INSERT INTO ledger(date,transaction_date,title,income,expense,category_code,memo) VALUES(?,?,?,0,?,?,?)",
-                params![row.pay_date, transaction_date, row.title.as_deref().unwrap_or(""), total, row.category_code, payment_memo],
-            ) {
-                return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
-            }
+        if let Err(e) = tx.execute(
+            "INSERT INTO ledger(date,transaction_date,title,income,expense,category_code,memo) VALUES(?,?,?,0,?,?,?)",
+            params![row.pay_date, transaction_date, row.title.as_deref().unwrap_or(""), total, row.category_code, payment_memo],
+        ) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
-        if input.add_to_account {
-            if let Err(e) = tx.execute(
-                "INSERT INTO account_entries(account_id,date,transaction_date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,0,?,?,?)",
-                params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, payment_memo],
-            ) {
-                return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
-            }
+        if let Err(e) = tx.execute(
+            "INSERT INTO account_entries(account_id,date,transaction_date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,0,?,?,?)",
+            params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, payment_memo],
+        ) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
         match tx.execute(
             "UPDATE card_charges SET paid=1 WHERE id=? AND card_id=? AND paid=0",
@@ -1085,14 +1077,12 @@ mod tests {
         state
     }
 
-    fn payment_input(state: &AppState, add_to_ledger: bool, add_to_account: bool) -> PaymentInput {
+    fn payment_input(state: &AppState) -> PaymentInput {
         let db = state.db.lock().unwrap();
         PaymentInput {
             month: "2026-03".into(),
             preview: payment_preview(&db, 1, "2026-03").unwrap().unwrap(),
             selected_ids: None,
-            add_to_ledger,
-            add_to_account,
         }
     }
 
@@ -1228,8 +1218,6 @@ mod tests {
             month: "2026-03".into(),
             preview: preview.clone(),
             selected_ids: Some(ids.clone()),
-            add_to_ledger: true,
-            add_to_account: true,
         };
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input()))
@@ -1304,8 +1292,6 @@ mod tests {
             month: "2026-03".into(),
             preview,
             selected_ids: Some(vec!["1".into(), "2".into()]),
-            add_to_ledger: true,
-            add_to_account: true,
         };
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
@@ -1359,15 +1345,13 @@ mod tests {
                 body["error"],
                 "계정과목이 없는 카드 내역이 있습니다. 계정과목을 지정한 후 결제해야 합니다."
             );
-            for (ledger, account) in [(true, true), (true, false), (false, true), (false, false)] {
-                let input = payment_input(&state, ledger, account);
-                assert_eq!(
-                    pay(State(state.clone()), Path(1), Json(input))
-                        .await
-                        .status(),
-                    StatusCode::BAD_REQUEST
-                );
-            }
+            let input = payment_input(&state);
+            assert_eq!(
+                pay(State(state.clone()), Path(1), Json(input))
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
             {
                 let db = state.db.lock().unwrap();
                 for table in ["ledger", "account_entries"] {
@@ -1390,7 +1374,7 @@ mod tests {
                 db.execute("UPDATE card_charges SET category_code='11' WHERE id=2", [])
                     .unwrap();
             }
-            let input = payment_input(&state, true, true);
+            let input = payment_input(&state);
             assert_eq!(
                 pay(State(state), Path(1), Json(input)).await.status(),
                 StatusCode::OK
@@ -1399,133 +1383,121 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn payment_copies_only_selected_month_and_options() {
-        for (ledger, account) in [(true, true), (true, false), (false, true), (false, false)] {
-            let state = payment_state();
-            let response = preview_payment(
-                State(state.clone()),
-                Path(1),
-                Query(HashMap::from([("month".into(), "2026-03".into())])),
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::OK);
-            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+    async fn payment_always_copies_selected_month_to_ledger_and_account() {
+        let state = payment_state();
+        let response = preview_payment(
+            State(state.clone()),
+            Path(1),
+            Query(HashMap::from([("month".into(), "2026-03".into())])),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let preview: PaymentPreview = serde_json::from_slice(&body).unwrap();
+        assert_eq!(preview.rows.len(), 2);
+        assert_eq!(preview.rows[0].id, "1");
+        let input = PaymentInput {
+            month: "2026-03".into(),
+            preview: preview.clone(),
+            selected_ids: None,
+        };
+        assert_eq!(
+            pay(State(state.clone()), Path(1), Json(input))
                 .await
-                .unwrap();
-            let preview: PaymentPreview = serde_json::from_slice(&body).unwrap();
-            assert_eq!(preview.rows.len(), 2);
-            assert_eq!(preview.rows[0].id, "1");
-            let input = PaymentInput {
-                month: "2026-03".into(),
-                preview: preview.clone(),
-                selected_ids: None,
-                add_to_ledger: ledger,
-                add_to_account: account,
-            };
-            assert_eq!(
-                pay(State(state.clone()), Path(1), Json(input))
-                    .await
-                    .status(),
-                StatusCode::OK
-            );
-            let db = state.db.lock().unwrap();
-            let paid: Vec<(i64, i64)> = db
-                .prepare("SELECT id,paid FROM card_charges ORDER BY id")
-                .unwrap()
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap();
-            assert_eq!(paid, vec![(1, 1), (2, 1), (3, 0), (4, 1), (5, 0)]);
-            let ledger_rows: Vec<(String, String, i64, Option<String>, Option<String>)> = db
-                .prepare("SELECT date,title,expense,category_code,memo FROM ledger ORDER BY date")
-                .unwrap()
-                .query_map([], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                })
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap();
-            assert_eq!(ledger_rows.len(), if ledger { 2 } else { 0 });
-            if ledger {
-                assert_eq!(
-                    ledger_rows[0],
-                    (
-                        "2026-03-10".into(),
-                        "First".into(),
-                        106,
-                        Some("11".into()),
-                        Some("Memo · 카드: Card".into())
-                    )
-                );
-                assert_eq!(ledger_rows[1].2, 22);
-                let dates: Vec<(String, Option<String>)> = db
-                    .prepare("SELECT date,transaction_date FROM ledger ORDER BY date")
-                    .unwrap()
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-                    .unwrap()
-                    .collect::<rusqlite::Result<_>>()
-                    .unwrap();
-                assert_eq!(
-                    dates,
-                    vec![
-                        ("2026-03-10".into(), Some("2026-02-01".into())),
-                        ("2026-03-20".into(), Some("2026-02-02".into())),
-                    ]
-                );
-            }
-            let account_rows: Vec<(i64, String, String, i64)> = db
-                .prepare(
-                    "SELECT account_id,date,title,withdrawal FROM account_entries ORDER BY date",
-                )
-                .unwrap()
-                .query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                })
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap();
-            assert_eq!(account_rows.len(), if account { 2 } else { 0 });
-            if account {
-                assert_eq!(
-                    account_rows[0],
-                    (7, "2026-03-10".into(), "First".into(), 106)
-                );
-                assert_eq!(account_rows[1].3, 22);
-                let dates: Vec<(String, Option<String>)> = db
-                    .prepare("SELECT date,transaction_date FROM account_entries ORDER BY date")
-                    .unwrap()
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-                    .unwrap()
-                    .collect::<rusqlite::Result<_>>()
-                    .unwrap();
-                assert_eq!(
-                    dates,
-                    vec![
-                        ("2026-03-10".into(), Some("2026-02-01".into())),
-                        ("2026-03-20".into(), Some("2026-02-02".into())),
-                    ]
-                );
-            }
-            drop(db);
-            let repeat = PaymentInput {
-                month: "2026-03".into(),
-                preview,
-                selected_ids: None,
-                add_to_ledger: ledger,
-                add_to_account: account,
-            };
-            assert_eq!(
-                pay(State(state), Path(1), Json(repeat)).await.status(),
-                StatusCode::CONFLICT
-            );
-        }
+                .status(),
+            StatusCode::OK
+        );
+        let db = state.db.lock().unwrap();
+        let paid: Vec<(i64, i64)> = db
+            .prepare("SELECT id,paid FROM card_charges ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(paid, vec![(1, 1), (2, 1), (3, 0), (4, 1), (5, 0)]);
+        let ledger_rows: Vec<(String, String, i64, Option<String>, Option<String>)> = db
+            .prepare("SELECT date,title,expense,category_code,memo FROM ledger ORDER BY date")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(ledger_rows.len(), 2);
+        assert_eq!(
+            ledger_rows[0],
+            (
+                "2026-03-10".into(),
+                "First".into(),
+                106,
+                Some("11".into()),
+                Some("Memo · 카드: Card".into())
+            )
+        );
+        assert_eq!(ledger_rows[1].2, 22);
+        let dates: Vec<(String, Option<String>)> = db
+            .prepare("SELECT date,transaction_date FROM ledger ORDER BY date")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            dates,
+            vec![
+                ("2026-03-10".into(), Some("2026-02-01".into())),
+                ("2026-03-20".into(), Some("2026-02-02".into())),
+            ]
+        );
+        let account_rows: Vec<(i64, String, String, i64)> = db
+            .prepare("SELECT account_id,date,title,withdrawal FROM account_entries ORDER BY date")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(account_rows.len(), 2);
+        assert_eq!(
+            account_rows[0],
+            (7, "2026-03-10".into(), "First".into(), 106)
+        );
+        assert_eq!(account_rows[1].3, 22);
+        let dates: Vec<(String, Option<String>)> = db
+            .prepare("SELECT date,transaction_date FROM account_entries ORDER BY date")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            dates,
+            vec![
+                ("2026-03-10".into(), Some("2026-02-01".into())),
+                ("2026-03-20".into(), Some("2026-02-02".into())),
+            ]
+        );
+        drop(db);
+        let repeat = PaymentInput {
+            month: "2026-03".into(),
+            preview,
+            selected_ids: None,
+        };
+        assert_eq!(
+            pay(State(state), Path(1), Json(repeat)).await.status(),
+            StatusCode::CONFLICT
+        );
     }
 
     #[tokio::test]
@@ -1537,7 +1509,7 @@ mod tests {
             .unwrap()
             .execute("UPDATE card_charges SET used_date=NULL WHERE id=2", [])
             .unwrap();
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
                 .await
@@ -1590,7 +1562,7 @@ mod tests {
             .unwrap()
             .execute("UPDATE card_charges SET used_date='' WHERE id=2", [])
             .unwrap();
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
                 .await
@@ -1613,7 +1585,7 @@ mod tests {
     #[tokio::test]
     async fn payment_rejects_stale_preview_and_missing_account() {
         let state = payment_state();
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         state
             .db
             .lock()
@@ -1631,7 +1603,7 @@ mod tests {
             db.execute("UPDATE cards SET account_id=NULL WHERE id=1", [])
                 .unwrap();
         }
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
                 .await
@@ -1667,7 +1639,7 @@ mod tests {
             )
             .unwrap();
         }
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
                 .await
@@ -1697,8 +1669,6 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             selected_ids: None,
-            add_to_ledger: true,
-            add_to_account: true,
         };
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(empty))
@@ -1722,7 +1692,7 @@ mod tests {
             let db = state.db.lock().unwrap();
             db.execute_batch("CREATE TRIGGER reject_second BEFORE INSERT ON account_entries WHEN NEW.title='Second' BEGIN SELECT RAISE(FAIL,'failed'); END;").unwrap();
         }
-        let input = payment_input(&state, true, true);
+        let input = payment_input(&state);
         assert_eq!(
             pay(State(state.clone()), Path(1), Json(input))
                 .await
