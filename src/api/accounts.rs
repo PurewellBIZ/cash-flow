@@ -1,3 +1,4 @@
+use super::links;
 use super::{error, lock_db, AppState};
 use axum::{
     extract::{Path, Query, State},
@@ -634,7 +635,7 @@ pub(super) async fn account_entries(
         Ok(statement) => statement,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let rows = match statement.query_map(params![id, from.as_deref()], |row| {
+    let mut rows = match statement.query_map(params![id, from.as_deref()], |row| {
         Ok(json!({
             "id": row.get::<_, i64>(0)?.to_string(),
             "date": row.get::<_, String>(1)?,
@@ -651,6 +652,9 @@ pub(super) async fn account_entries(
         Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
+    if let Err(e) = links::attach(&db, "account_entry", &mut rows) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let balance = db
         .query_row(
             "SELECT init_balance + COALESCE((SELECT SUM(deposit-withdrawal) FROM account_entries WHERE account_id=?),0) FROM accounts WHERE id=?",
@@ -740,6 +744,7 @@ pub(super) async fn transfer_accounts(
     };
     let from_memo = format!("입금통장: {to_label}");
     let to_memo = format!("출금통장: {from_label}");
+    let mut entry_ids = Vec::with_capacity(2);
     for (account, deposit, withdrawal, memo) in [
         (input.from_account, 0, withdrawal, &from_memo),
         (input.to_account, input.amount, 0, &to_memo),
@@ -750,6 +755,11 @@ pub(super) async fn transfer_accounts(
         ) {
             return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
+        entry_ids.push(tx.last_insert_rowid());
+    }
+    if let Err(e) = links::link_transfer(&tx, entry_ids[0], entry_ids[1], withdrawal - input.amount)
+    {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
     }
     match tx.commit() {
         Ok(()) => Json(json!({"ok": true})).into_response(),
@@ -799,6 +809,10 @@ pub(super) async fn create_account_entry(
     ) {
         return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
     }
+    let ledger_id = transaction.last_insert_rowid();
+    if let Err(e) = links::link_account_ledger(&transaction, ledger_id, entry_id) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
     match transaction.commit() {
         Ok(()) => Json(json!({"id": entry_id})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
@@ -813,17 +827,30 @@ pub(super) async fn update_account_entry(
     if let Err(message) = validate_entry(&input) {
         return error(message, StatusCode::BAD_REQUEST);
     }
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
     if let Err(response) = validate_entry_category(&db, input.category_code.as_deref()) {
         return response;
     }
-    match db.execute(
+    match links::transfer_amount_error(&db, entry, input.deposit, input.withdrawal) {
+        Ok(None) => {}
+        Ok(Some(message)) => return error(message, StatusCode::BAD_REQUEST),
+        Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+    let result = db.transaction().and_then(|tx| {
+        let changed = tx.execute(
         "UPDATE account_entries SET date=?,title=?,deposit=?,withdrawal=?,category_code=?,memo=? WHERE id=? AND account_id=?",
         params![input.date, input.title.trim(), input.deposit, input.withdrawal, input.category_code.as_deref().filter(|code| !code.is_empty()), input.memo, entry, id],
-    ) {
+        )?;
+        if changed > 0 {
+            links::sync_from(&tx, links::Side::AccountEntry, entry)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    });
+    match result {
         Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
@@ -834,14 +861,24 @@ pub(super) async fn delete_account_entry(
     State(state): State<AppState>,
     Path((id, entry)): Path<(i64, i64)>,
 ) -> Response {
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    match db.execute(
-        "DELETE FROM account_entries WHERE id=? AND account_id=?",
-        params![entry, id],
-    ) {
+    let result = db.transaction().and_then(|tx| {
+        let owned: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM account_entries WHERE id=? AND account_id=?)",
+            params![entry, id],
+            |row| row.get(0),
+        )?;
+        if !owned {
+            return Ok(0);
+        }
+        let deleted = links::delete_row(&tx, links::Side::AccountEntry, entry)?;
+        tx.commit()?;
+        Ok(deleted)
+    });
+    match result {
         Ok(0) => error("통장 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
@@ -1063,6 +1100,11 @@ pub(super) async fn payment_method_delete(
         }
     }
     let result = (|| {
+        if kind == "accounts" {
+            links::detach_account(&transaction, id)?;
+        } else {
+            links::detach_card(&transaction, id)?;
+        }
         transaction.execute(&format!("DELETE FROM {entries} WHERE {entry_key}=?"), [id])?;
         transaction.execute(&format!("DELETE FROM {table} WHERE id=?"), [id])
     })();

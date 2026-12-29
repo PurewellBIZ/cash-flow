@@ -686,7 +686,9 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|err| err.to_string())
     };
-    if version(&db)? != version(&expected)? {
+    // 버전 2 백업은 복원한 뒤 앱을 시작할 때 버전 3으로 마이그레이션한다.
+    let current = version(&db)?;
+    if current != version(&expected)? && current != 2 {
         return Err("데이터베이스 버전이 현재 앱과 달라.".into());
     }
     let mut tables = expected.prepare(
@@ -706,7 +708,10 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             )
             .map_err(|err| err.to_string())?;
         if !exists {
-            if name == "holidays" && version(&db)? == 2 {
+            // transfer_links는 버전 3 배포 전에 추가해 앱 시작 때 생성한다.
+            if name == "transfer_links"
+                || current == 2 && (name == "holidays" || name == "transaction_links")
+            {
                 continue;
             }
             return Err(format!("필수 테이블이 없습니다: {name}"));
@@ -714,7 +719,8 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
         let required = columns(&expected, &name)?;
         let actual = columns(&db, &name)?;
         for (column, definition) in &required {
-            if name == "recurring_rules"
+            if current == 2
+                && name == "recurring_rules"
                 && column == "business_day_adjustment"
                 && !actual.contains_key(column)
             {
@@ -826,7 +832,7 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&body).unwrap()
         };
         let info = read(database_info(State(state.clone())).await).await;
-        assert_eq!(info["version"], 2);
+        assert_eq!(info["version"], 3);
         let db_time = fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(
             info["modified"],
@@ -1081,7 +1087,7 @@ mod tests {
             .await
             .unwrap();
         let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(checked["version"], 2);
+        assert_eq!(checked["version"], 3);
         assert_eq!(checked["compatible"], true);
 
         let backup_metadata = fs::metadata(&backup_path).unwrap();
@@ -1098,7 +1104,7 @@ mod tests {
             .await
             .unwrap();
         let checked: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(checked["version"], 2);
+        assert_eq!(checked["version"], 3);
         assert_eq!(checked["compatible"], true);
 
         let incompatible_metadata = fs::metadata(&incompatible).unwrap();
@@ -1421,8 +1427,11 @@ mod tests {
         let bad = root.join("cashflow-20261203.sqlite");
         fs::copy(&valid, &bad).unwrap();
         let db = Connection::open(&bad).unwrap();
-        db.execute_batch("ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment")
-            .unwrap();
+        db.execute_batch(
+            "PRAGMA user_version=2; DROP TABLE transaction_links;
+             ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment",
+        )
+        .unwrap();
         drop(db);
         validate_file(&bad, None).unwrap();
         let db = Connection::open(&bad).unwrap();

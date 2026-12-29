@@ -1,3 +1,4 @@
+use super::links;
 use super::{error, lock_db, AppState};
 use axum::{
     extract::{Path, Query, State},
@@ -69,13 +70,16 @@ pub(super) async fn ledger(
         Ok(s) => s,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let rows = match stmt.query_map([&query.from], |r| Ok(json!({
+    let mut rows = match stmt.query_map([&query.from], |r| Ok(json!({
         "id": r.get::<_, i64>(0)?.to_string(), "date": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
         "income": r.get::<_, i64>(3)?.to_string(), "expense": r.get::<_, i64>(4)?.to_string(),
         "category_code": r.get::<_, Option<String>>(5)?, "category": r.get::<_, String>(6)?,
         "memo": r.get::<_, String>(7)?, "balance": r.get::<_, i64>(8)?,
         "transaction_date": r.get::<_, Option<String>>(9)?
     }))) { Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(), Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    if let Err(e) = links::attach(&db, "ledger", &mut rows) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let settle_day = db
         .query_row(
             "SELECT setting_value FROM settings WHERE setting_key='settle_day'",
@@ -185,22 +189,28 @@ pub(super) async fn update_ledger(
     Path(id): Path<i64>,
     Json(input): Json<LedgerInput>,
 ) -> Response {
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    match db.execute(
-        "UPDATE ledger SET date=?,title=?,income=?,expense=?,category_code=?,memo=? WHERE id=?",
-        params![
-            input.date,
-            input.title.trim(),
-            input.income,
-            input.expense,
-            input.category_code,
-            input.memo,
-            id
-        ],
-    ) {
+    let result = db.transaction().and_then(|tx| {
+        let changed = tx.execute(
+            "UPDATE ledger SET date=?,title=?,income=?,expense=?,category_code=?,memo=? WHERE id=?",
+            params![
+                input.date,
+                input.title.trim(),
+                input.income,
+                input.expense,
+                input.category_code,
+                input.memo,
+                id
+            ],
+        )?;
+        links::sync_from(&tx, links::Side::Ledger, id)?;
+        tx.commit()?;
+        Ok(changed)
+    });
+    match result {
         Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
@@ -208,11 +218,16 @@ pub(super) async fn update_ledger(
 }
 
 pub(super) async fn delete_ledger(State(state): State<AppState>, Path(id): Path<i64>) -> Response {
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    match db.execute("DELETE FROM ledger WHERE id=?", [id]) {
+    let result = db.transaction().and_then(|tx| {
+        let deleted = links::delete_row(&tx, links::Side::Ledger, id)?;
+        tx.commit()?;
+        Ok(deleted)
+    });
+    match result {
         Ok(0) => error("거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),

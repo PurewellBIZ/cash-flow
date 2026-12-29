@@ -1,3 +1,4 @@
+use super::links;
 use super::{error, ledger::deserialize_i64_or_string, lock_db, AppState};
 use axum::{
     extract::{Path, Query, State},
@@ -1144,6 +1145,12 @@ fn apply_selected(
                     )
                     .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
                     ledger_id = Some(tx.last_insert_rowid());
+                    links::link_account_ledger(
+                        &tx,
+                        tx.last_insert_rowid(),
+                        account_entry_id.expect("account entry was just inserted"),
+                    )
+                    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
                 }
             }
             "card" => {

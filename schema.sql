@@ -295,4 +295,25 @@ VALUES
     ('window_height', '800'),
     ('window_mode', 'normal');
 
-PRAGMA user_version = 2;
+CREATE TABLE
+    IF NOT EXISTS transaction_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('account_ledger', 'card_payment')),
+        ledger_id INTEGER NOT NULL UNIQUE REFERENCES ledger (id) ON DELETE RESTRICT,
+        account_entry_id INTEGER NOT NULL UNIQUE REFERENCES account_entries (id) ON DELETE RESTRICT,
+        card_charge_id INTEGER REFERENCES card_charges (id) ON DELETE RESTRICT,
+        CHECK ((kind = 'card_payment') = (card_charge_id IS NOT NULL))
+    );
+
+CREATE INDEX IF NOT EXISTS transaction_links_charge ON transaction_links (card_charge_id);
+
+CREATE TABLE
+    IF NOT EXISTS transfer_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        withdrawal_entry_id INTEGER NOT NULL UNIQUE REFERENCES account_entries (id) ON DELETE RESTRICT,
+        deposit_entry_id INTEGER NOT NULL UNIQUE REFERENCES account_entries (id) ON DELETE RESTRICT,
+        fee INTEGER NOT NULL CHECK (fee >= 0),
+        CHECK (withdrawal_entry_id != deposit_entry_id)
+    );
+
+PRAGMA user_version = 3;

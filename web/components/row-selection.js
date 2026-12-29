@@ -132,6 +132,20 @@ function openCardPicker(cards, trigger, modalTemplates) {
     });
 }
 
+async function openLinked(screen, link) {
+    const focus = { screen, id: link.id, date: link.date };
+    globalThis.linkedFocus = focus;
+    try {
+        await window.go(screen, link.owner || '');
+        const row = document.querySelector(`tr.ledger-row[data-id="${focus.id}"]`);
+        if (!row) throw Error('대상 거래를 목록에서 찾지 못했습니다.');
+        row.scrollIntoView({ block: 'center' });
+        row.click();
+    } finally {
+        if (globalThis.linkedFocus === focus) globalThis.linkedFocus = null;
+    }
+}
+
 export function attachRowSelection(body, {
     onSingleSelect,
     categories,
@@ -249,6 +263,22 @@ export function attachRowSelection(body, {
         button.textContent = action.label;
         menu.append(button);
         return { action, button };
+    });
+    const linkTargets = [['ledger', 'ledger', '가계부로 가기'], ['account', 'accounts', '통장으로 가기'], ['card', 'cards', '카드로 가기']];
+    const linkItems = linkTargets.map(([target, screen, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.textContent = label;
+        button.hidden = true;
+        menu.append(button);
+        button.onclick = () => {
+            const ids = selectedIds();
+            const link = ids.length === 1 ? rowsById.get(ids[0])?.links?.[target] : null;
+            closeMenu();
+            if (link) runAction(() => openLinked(screen, link));
+        };
+        return { target, button };
     });
     const duplicateItem = onDuplicate && document.createElement('button');
     if (duplicateItem) {
@@ -452,6 +482,10 @@ export function attachRowSelection(body, {
             cardMemoItem.hidden = !ids.length || ids.some((id) => !rowsById.get(id)?.transaction_date);
         }
         if (duplicateItem) duplicateItem.hidden = selectedIds().length !== 1;
+        for (const { target, button } of linkItems) {
+            const ids = selectedIds();
+            button.hidden = ids.length !== 1 || !rowsById.get(ids[0])?.links?.[target];
+        }
         menu.hidden = false;
         const bounds = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(0, Math.min(event.clientX, window.innerWidth - bounds.width))}px`;

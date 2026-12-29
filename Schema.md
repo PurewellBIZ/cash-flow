@@ -274,9 +274,38 @@
 
 초기 설정: `settle_day`(결산일, `25`), `start_page`(첫화면, `dashboard`), `last_page`(최근 사용한 페이지, `dashboard`; 요약·가계부·통장·카드·달력 중 하나를 정상 종료 시 저장), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `system`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). 앱은 `last_app_version`에 앱 버전과 UTC 빌드 날짜를 기록한다. 값이 바뀌면 내장 휴일 JSON에서 누락된 `(holiday_date, name)` 행만 추가하며, 기존 행은 덮어쓰거나 삭제하지 않는다. 이 값은 휴일 삽입과 같은 트랜잭션에서 갱신된다. `start_page`는 `dashboard`, `ledger`, `accounts`, `cards`, `calendar`, `recent` 중 하나이며, `recent`는 마지막 정상 종료 시 요약·가계부·통장·카드·달력 중 마지막 사용 화면을 다시 연다. `calculator_mode`는 `system` 또는 `component`이며, 기존 `windows`를 포함한 다른 값은 저장값을 변경하지 않고 `system`으로 처리한다. `font_family`에는 Windows 글꼴 이름 또는 `system-ui`를 저장할 수 있다. 개발 중인 macOS/Linux에서는 저장된 Windows 글꼴을 변경하지 않고 시스템 글꼴을 사용한다. 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
 
+## `transaction_links` — 거래 연결
+
+자동 생성한 가계부·통장·카드 결제 내역을 연결한다. 기존 거래는 추정해서 연결하지 않는다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 연결 ID(TID) |
+| `kind` | TEXT | NOT NULL, `account_ledger` 또는 `card_payment` CHECK | 연결 유형 |
+| `ledger_id` | INTEGER | NOT NULL, UNIQUE, `ledger` 참조, 삭제 제한 | 가계부 행 |
+| `account_entry_id` | INTEGER | NOT NULL, UNIQUE, `account_entries` 참조, 삭제 제한 | 통장 행 |
+| `card_charge_id` | INTEGER | `card_charges` 참조, 삭제 제한; `card_payment`에만 필수 | 결제한 카드 건 |
+
+인덱스: `transaction_links_charge(card_charge_id)`.
+
+## `transfer_links` — 통장 이체 연결
+
+통장 이체의 출금 행과 입금 행을 연결한다. 날짜·품목·금액을 함께 수정하고(출금액 = 입금액 + 수수료) 분류와 메모는 각각 관리한다. 한쪽을 삭제하면 둘 다 삭제한다. 기존 이체는 연결하지 않는다.
+
+| 컬럼 | 형식 | 제약·기본값 | 용도 |
+|---|---|---|---|
+| `id` | INTEGER | 기본 키, AUTOINCREMENT | 연결 식별자 |
+| `withdrawal_entry_id` | INTEGER | NOT NULL, UNIQUE, `account_entries` 참조, 삭제 제한 | 출금 행 |
+| `deposit_entry_id` | INTEGER | NOT NULL, UNIQUE, `account_entries` 참조, 삭제 제한 | 입금 행 |
+| `fee` | INTEGER | NOT NULL, 0 이상 CHECK | 이체 수수료 |
+
 ## 스키마 버전
 
-`schema.sql`은 `PRAGMA user_version`을 `2`로 설정한다.
+`schema.sql`은 `PRAGMA user_version`을 `3`으로 설정한다.
+
+### 버전 3
+
+`transaction_links` 테이블을 추가한다. 버전 2에서 조건부로 추가하던 `recurring_rules.business_day_adjustment`, `account_entries.category_code`, `accounts.sort_order`, `cards.sort_order`를 이 마이그레이션에서 처리한다. 버전 2 백업은 복원할 수 있으며 다음 시작 때 마이그레이션한다.
 
 `src/migrations.rs` 에 데이터베이스 버전별 마이그레이션 로직을 구현한다.
 

@@ -40,6 +40,10 @@ function updateAmountLabel(form, amountInput, warning) {
 
 export async function ledger(version, previousGrid = null, focusRequest = null, newEntryDate = null) {
     const request = ++ledgerRequest;
+    if (globalThis.linkedFocus?.screen === 'ledger') {
+        state.from = globalThis.linkedFocus.date;
+        state.edit = null;
+    }
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, data, categories, items] = await Promise.all([
             loadTemplates('ledger'),
@@ -117,7 +121,9 @@ export async function ledger(version, previousGrid = null, focusRequest = null, 
             element.querySelector('.balance').textContent = money(row.balance);
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
-                if (confirm('삭제할까요?')) runAction(async () => {
+                if (confirm(row.links?.card
+                    ? '결제로 생성한 통장·가계부 내역이 함께 삭제되며, 다른 결제 내역이 없으면 카드 거래는 미결제가 됩니다. 삭제할까요?'
+                    : row.links ? '연결된 통장·가계부 내역이 함께 삭제됩니다. 삭제할까요?' : '삭제할까요?')) runAction(async () => {
                     await api('/api/ledger/' + row.id, { method: 'DELETE' });
                     if (state.edit?.id === row.id) resetEdit();
                     await ledger(version);

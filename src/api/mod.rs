@@ -10,6 +10,7 @@ mod dashboard;
 mod export;
 mod items;
 mod ledger;
+mod links;
 mod name_templates;
 mod recurring;
 mod reports;
@@ -1850,12 +1851,12 @@ mod tests {
             request(address, "POST", "/api/accounts/7",
                 r#"{"date":"2026-01-01","title":"  품목 이름  ","withdrawal":"10","memo":"  첫 줄\n둘째 줄  "}"#);
             request(address, "POST", "/api/cards/8/charges",
-                r#"{"used_date":"2026-01-01","pay_date":"2026-02-01","title":"  품목 이름  ","amount":"10","fee":"0","installments":"0","paid":false,"memo":"  첫 줄\n둘째 줄  ","save_to_ledger":true}"#);
+                r#"{"used_date":"2026-01-01","pay_date":"2026-02-01","title":"  품목 이름  ","amount":"10","fee":"0","installments":"0","paid":false,"memo":"  첫 줄\n둘째 줄  "}"#);
         })
         .await
         .unwrap();
         let db = db.lock().unwrap();
-        for (table, count) in [("ledger", 3), ("account_entries", 1), ("card_charges", 1)] {
+        for (table, count) in [("ledger", 2), ("account_entries", 1), ("card_charges", 1)] {
             let mut statement = db
                 .prepare(&format!("SELECT title,memo FROM {table}"))
                 .unwrap();

@@ -1,3 +1,4 @@
+use super::links;
 use super::{error, lock_db, AppState};
 use axum::{
     extract::State,
@@ -151,6 +152,11 @@ pub(super) async fn add_card_memo(
             Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
             Ok(_) => return error("거래를 한 건씩만 변경할 수 없습니다.", StatusCode::CONFLICT),
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    for id in &ids {
+        if let Err(e) = sync_link(&tx, &input.kind, *id) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
     match tx.commit() {
@@ -504,9 +510,22 @@ pub(super) async fn assign_text(
             Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
         }
     }
+    for id in &ids {
+        if let Err(e) = sync_link(&tx, &input.kind, *id) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
     match tx.commit() {
         Ok(()) => Json(json!({"ok": true, "count": ids.len()})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+fn sync_link(db: &rusqlite::Connection, kind: &str, id: i64) -> rusqlite::Result<()> {
+    match kind {
+        "ledger" => links::sync_from(db, links::Side::Ledger, id),
+        "account_entry" => links::sync_from(db, links::Side::AccountEntry, id),
+        _ => Ok(()),
     }
 }
 
@@ -560,8 +579,35 @@ pub(super) async fn assign_category(
         Ok(tx) => tx,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
     };
-    for id in ids.iter().copied() {
-        let updated = if input.kind == "ledger" {
+    for mut id in ids.iter().copied() {
+        let mut kind = input.kind.as_str();
+        let mut sql = sql;
+        // 연결된 통장 행은 가계부 규칙(수입·지출 전환)을 적용한 뒤 반영한다.
+        if let ("account_entry", Some(owner)) = (kind, owner_id) {
+            let linked = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM account_entries WHERE id=? AND account_id=?)",
+                    params![id, owner],
+                    |row| row.get::<_, bool>(0),
+                )
+                .and_then(|owned| {
+                    if owned {
+                        links::linked_ledger_id(&tx, id)
+                    } else {
+                        Ok(None)
+                    }
+                });
+            match linked {
+                Ok(Some(ledger_id)) => {
+                    id = ledger_id;
+                    kind = "ledger";
+                    sql = "UPDATE ledger SET category_code=? WHERE id=?";
+                }
+                Ok(None) => {}
+                Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+            }
+        }
+        let updated = if kind == "ledger" {
             let existing = tx.query_row(
                 "SELECT category_code,income,expense FROM ledger WHERE id=?",
                 [id],
@@ -613,6 +659,11 @@ pub(super) async fn assign_category(
                 None => tx.execute(sql, params![code, id]),
             }
         };
+        if matches!(updated, Ok(1)) {
+            if let Err(e) = sync_link(&tx, kind, id) {
+                return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        }
         match updated {
             Ok(1) => {}
             Ok(0) => return error("선택한 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),

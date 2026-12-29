@@ -1,3 +1,4 @@
+use super::links;
 use super::{error, lock_db, AppState};
 use axum::{
     extract::{Path, Query, State},
@@ -552,10 +553,14 @@ pub(super) async fn pay(
         ) {
             return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
+        let ledger_id = tx.last_insert_rowid();
         if let Err(e) = tx.execute(
             "INSERT INTO account_entries(account_id,date,transaction_date,title,deposit,withdrawal,category_code,memo) VALUES(?,?,?,?,0,?,?,?)",
             params![preview.account_id, row.pay_date, transaction_date, row.title, total, row.category_code, payment_memo],
         ) {
+            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        if let Err(e) = links::link_card_payment(&tx, ledger_id, tx.last_insert_rowid(), &row.id) {
             return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
         match tx.execute(
@@ -589,8 +594,6 @@ pub(super) struct CardChargeInput {
     category_code: Option<String>,
     #[serde(default)]
     memo: Option<String>,
-    #[serde(default)]
-    save_to_ledger: bool,
 }
 
 fn zero() -> String {
@@ -613,9 +616,6 @@ fn amount(value: &str, label: &str) -> Result<i64, String> {
 }
 
 fn validate(input: &CardChargeInput, creating: bool) -> Result<(i64, i64, u32), String> {
-    if input.save_to_ledger && !creating {
-        return Err("가계부 저장은 새 카드 거래에서만 가능합니다.".to_string());
-    }
     if !valid_date(&input.used_date) || !valid_date(&input.pay_date) {
         return Err("올바른 거래일자와 결제일을 입력해야 합니다.".to_string());
     }
@@ -630,9 +630,6 @@ fn validate(input: &CardChargeInput, creating: bool) -> Result<(i64, i64, u32), 
                     .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit()))
         {
             return Err("계정코드를 확인해야 합니다.".to_string());
-        }
-        if input.save_to_ledger && code.starts_with('0') {
-            return Err("가계부에 저장할 지출 계정코드를 선택해야 합니다.".to_string());
         }
     }
     let principal = amount(&input.amount, "사용금액")?;
@@ -833,6 +830,9 @@ pub(super) async fn charges(
     if has_more {
         rows.pop();
     }
+    if let Err(e) = links::attach(&db, "card_charge", &mut rows) {
+        return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let payment = match next_payment(&db, id) {
         Ok(payment) => payment,
         Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
@@ -906,23 +906,6 @@ pub(super) async fn create(
             ) {
                 return error(e.to_string(), StatusCode::BAD_REQUEST);
             }
-        }
-    }
-    if input.save_to_ledger {
-        if let Err(e) = transaction.execute(
-            "INSERT INTO ledger(date,title,income,expense,category_code,memo) VALUES(?,?,0,?,?,?)",
-            params![
-                input.used_date,
-                input.title.trim(),
-                principal + fee,
-                input
-                    .category_code
-                    .as_deref()
-                    .filter(|code| !code.is_empty()),
-                input.memo.as_deref().map(str::trim),
-            ],
-        ) {
-            return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
     match transaction.commit() {
@@ -1005,14 +988,25 @@ pub(super) async fn delete(
             StatusCode::BAD_REQUEST,
         );
     };
-    let db = match lock_db(&state) {
+    let mut db = match lock_db(&state) {
         Ok(db) => db,
         Err(e) => return e,
     };
-    match db.execute(
-        "DELETE FROM card_charges WHERE id=? AND card_id=?",
-        params![entry, id],
-    ) {
+    let result = db.transaction().and_then(|tx| {
+        let owned: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM card_charges WHERE id=? AND card_id=?)",
+            params![entry, id],
+            |row| row.get(0),
+        )?;
+        if !owned {
+            return Ok(0);
+        }
+        links::detach_card_charge(&tx, entry)?;
+        let deleted = tx.execute("DELETE FROM card_charges WHERE id=?", [entry])?;
+        tx.commit()?;
+        Ok(deleted)
+    });
+    match result {
         Ok(0) => error("카드 거래를 찾을 수 없습니다.", StatusCode::NOT_FOUND),
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(e) => error(e.to_string(), StatusCode::BAD_REQUEST),
@@ -1041,7 +1035,7 @@ mod tests {
         }
     }
 
-    fn input(save_to_ledger: bool) -> CardChargeInput {
+    fn input() -> CardChargeInput {
         serde_json::from_value(json!({
             "used_date": "2026-03-15",
             "pay_date": "2026-04-20",
@@ -1051,8 +1045,7 @@ mod tests {
             "installments": "2",
             "paid": false,
             "category_code": "11",
-            "memo": "Memo",
-            "save_to_ledger": save_to_ledger
+            "memo": "Memo"
         }))
         .unwrap()
     }
@@ -1974,147 +1967,5 @@ mod tests {
             .find(|row| row["id"] == "1")
             .unwrap();
         assert_eq!(first["remaining_amount"], "42");
-    }
-
-    #[test]
-    fn ledger_copy_accepts_no_category_but_rejects_income_category() {
-        let mut charge = input(true);
-        charge.category_code = None;
-        assert!(validate(&charge, true).is_ok());
-        charge.category_code = Some("01".to_string());
-        assert!(validate(&charge, true).is_err());
-        charge.save_to_ledger = false;
-        assert!(validate(&charge, true).is_ok());
-    }
-
-    #[tokio::test]
-    async fn ledger_copy_is_optional_single_and_independent() {
-        let state = test_state();
-        assert_eq!(
-            create(State(state.clone()), Path(1), Json(input(false)))
-                .await
-                .status(),
-            StatusCode::OK
-        );
-        {
-            let db = state.db.lock().unwrap();
-            assert_eq!(
-                db.query_row("SELECT COUNT(*) FROM ledger", [], |row| row
-                    .get::<_, i64>(0))
-                    .unwrap(),
-                0
-            );
-        }
-        assert_eq!(
-            create(State(state.clone()), Path(1), Json(input(true)))
-                .await
-                .status(),
-            StatusCode::OK
-        );
-        let entry = {
-            let db = state.db.lock().unwrap();
-            let ledger = db
-                .query_row(
-                    "SELECT date,title,income,expense,category_code,memo FROM ledger",
-                    [],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                            row.get::<_, i64>(3)?,
-                            row.get::<_, String>(4)?,
-                            row.get::<_, String>(5)?,
-                        ))
-                    },
-                )
-                .unwrap();
-            assert_eq!(
-                ledger,
-                (
-                    "2026-03-15".into(),
-                    "Purchase".into(),
-                    0,
-                    106,
-                    "11".into(),
-                    "Memo".into()
-                )
-            );
-            assert_eq!(
-                db.query_row("SELECT COUNT(*) FROM ledger", [], |row| row
-                    .get::<_, i64>(0))
-                    .unwrap(),
-                1
-            );
-            db.query_row("SELECT MAX(id) FROM card_charges", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .unwrap()
-        };
-        let query = HashMap::from([("entry".to_string(), entry.to_string())]);
-        let mut edited = input(false);
-        edited.amount = "200".to_string();
-        assert_eq!(
-            update(
-                State(state.clone()),
-                Path(1),
-                Query(query.clone()),
-                Json(edited)
-            )
-            .await
-            .status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            update(
-                State(state.clone()),
-                Path(1),
-                Query(query.clone()),
-                Json(input(true))
-            )
-            .await
-            .status(),
-            StatusCode::BAD_REQUEST
-        );
-        assert_eq!(
-            delete(State(state.clone()), Path(1), Query(query))
-                .await
-                .status(),
-            StatusCode::OK
-        );
-        let db = state.db.lock().unwrap();
-        assert_eq!(
-            db.query_row("SELECT expense FROM ledger", [], |row| row.get::<_, i64>(0))
-                .unwrap(),
-            106
-        );
-    }
-
-    #[tokio::test]
-    async fn ledger_failure_rolls_back_card_installments() {
-        let state = test_state();
-        state
-            .db
-            .lock()
-            .unwrap()
-            .execute_batch(
-                "CREATE TRIGGER reject_ledger BEFORE INSERT ON ledger
-                 BEGIN SELECT RAISE(ABORT, 'ledger insert failed'); END;",
-            )
-            .unwrap();
-        assert_eq!(
-            create(State(state.clone()), Path(1), Json(input(true)))
-                .await
-                .status(),
-            StatusCode::INTERNAL_SERVER_ERROR
-        );
-        let db = state.db.lock().unwrap();
-        assert_eq!(
-            db.query_row("SELECT COUNT(*) FROM card_charges", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .unwrap(),
-            0
-        );
     }
 }

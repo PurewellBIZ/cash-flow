@@ -916,24 +916,6 @@ fn initialize_schema(
     let bank_templates_exist = table_exists("bank_templates")?;
     let card_templates_exist = table_exists("card_company_templates")?;
     let holidays_exist = table_exists("holidays")?;
-    let entries_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_entries')",
-        [],
-        |row| row.get(0),
-    )?;
-    if entries_exists {
-        let category_exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('account_entries') WHERE name='category_code')",
-            [],
-            |row| row.get(0),
-        )?;
-        if !category_exists {
-            tx.execute(
-                "ALTER TABLE account_entries ADD COLUMN category_code TEXT",
-                [],
-            )?;
-        }
-    }
     tx.execute_batch(include_str!("../schema.sql"))?;
     if new_database {
         let defaults: DefaultTemplates =
@@ -963,27 +945,6 @@ fn initialize_schema(
                 setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP",
             [&app_version],
         )?;
-    }
-    for (table, column, sql) in [
-        (
-            "accounts",
-            "sort_order",
-            "ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "cards",
-            "sort_order",
-            "ALTER TABLE cards ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
-        ),
-    ] {
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
-            [table, column],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            tx.execute(sql, [])?;
-        }
     }
     tx.commit()?;
     Ok(())
@@ -1015,7 +976,7 @@ mod tests {
         initialize_schema(&mut db, false)?;
         assert_eq!(
             db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
-            2
+            3
         );
         assert_eq!(
             db.query_row(
@@ -1083,14 +1044,14 @@ mod tests {
         let mut db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("../schema.sql"))?;
         db.execute_batch(
-            "ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment;
+            "PRAGMA user_version=2;\n             ALTER TABLE recurring_rules DROP COLUMN business_day_adjustment;
              INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,target_type,title,amount,category_code)
              VALUES('monthly','2026-01','day',1,'ledger','급여',10,'01');",
         )?;
         initialize_schema(&mut db, false)?;
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
-            2
+            3
         );
         assert_eq!(
             db.query_row(
@@ -1151,11 +1112,11 @@ mod tests {
             )?,
             0
         );
-        db.pragma_update(None, "user_version", 3)?;
+        db.pragma_update(None, "user_version", 4)?;
         assert!(initialize_schema(&mut db, false).is_err());
         assert_eq!(
             db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
-            3
+            4
         );
         assert_eq!(
             db.query_row("SELECT title FROM ledger", [], |r| r.get::<_, String>(0))?,

@@ -160,9 +160,16 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         const cardId = String(requestedId || cardsData[0]?.id || '');
         const selectedCard = cardsData.find((card) => String(card.id) === cardId);
         const nextPayment = selectedCard ? nextCardPayDate(today(), selectedCard) : '';
+        const focus = globalThis.linkedFocus?.screen === 'cards' ? globalThis.linkedFocus : null;
         if (resetMonth) {
             payMonth = (nextPayment || today()).slice(0, 7);
             currentPage = 1;
+        }
+        if (focus && !focus.applied) {
+            paidFilter = '';
+            payMonth = (focus.date || today()).slice(0, 7);
+            currentPage = 1;
+            focus.applied = true;
         }
         const query = new URLSearchParams({ pay_through: payMonth });
         if (paidFilter) query.set('paid', paidFilter);
@@ -171,6 +178,10 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
         if (request !== cardsRequest) return;
         if (paidFilter !== '0' && currentPage > 1 && result.rows.length === 0) {
             currentPage -= 1;
+            return await cards(version, cardId, false, focusRequest, draft, newEntryDate);
+        }
+        if (focus && result.hasMore && !result.rows.some((row) => String(row.id) === focus.id)) {
+            currentPage += 1;
             return await cards(version, cardId, false, focusRequest, draft, newEntryDate);
         }
         const select = page.querySelector('#card-select');
@@ -363,7 +374,9 @@ export async function cards(version, requestedId = '', resetMonth = true, focusR
             element.querySelector('.memo').textContent = row.memo || '';
             element.querySelector('.del').onclick = (event) => {
                 event.stopPropagation();
-                if (confirm('이 회차만 삭제할까요?')) runAction(async () => {
+                if (confirm(row.links
+                    ? '결제한 통장·가계부 내역은 남습니다. 이 회차만 삭제할까요?'
+                    : '이 회차만 삭제할까요?')) runAction(async () => {
                     await api(`/api/cards/${cardId}/charges?entry=${row.id}`, { method: 'DELETE' });
                     await cards(version, cardId, false);
                 });

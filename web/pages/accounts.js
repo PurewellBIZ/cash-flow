@@ -28,6 +28,7 @@ const amountFromRow = (row) => {
 
 export async function accounts(version, requestedId = '', focusRequest = null) {
     const request = ++accountsRequest;
+    if (globalThis.linkedFocus?.screen === 'accounts') state.from = globalThis.linkedFocus.date;
     try {
         const [templates, categoryTemplates, modalTemplates, amountTemplates, itemTemplates, datePickerTemplates, accountData, categories, items, ledgerData] = await Promise.all([
             loadTemplates('accounts'),
@@ -238,7 +239,11 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 element.querySelector('.memo').textContent = row.memo || '';
                 element.querySelector('.del').onclick = (event) => {
                     event.stopPropagation();
-                    if (confirm('삭제할까요?')) runAction(async () => {
+                    if (confirm(row.links?.transfer
+                    ? '이체한 상대 통장의 내역이 함께 삭제됩니다. 삭제할까요?'
+                    : row.links?.card
+                    ? '결제로 생성한 통장·가계부 내역이 함께 삭제되며, 다른 결제 내역이 없으면 카드 거래는 미결제가 됩니다. 삭제할까요?'
+                    : row.links ? '연결된 통장·가계부 내역이 함께 삭제됩니다. 삭제할까요?' : '삭제할까요?')) runAction(async () => {
                         await api(`/api/accounts/${selectedId}/entries/${row.id}`, { method: 'DELETE' });
                         if (edit?.id === row.id) reset();
                         await accounts(version, selectedId);

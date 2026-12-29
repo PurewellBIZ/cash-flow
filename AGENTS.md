@@ -466,7 +466,10 @@ cross-platform rules below.
   account number; legacy unknown usage is shown as `미지정`.
 - Account transfer opens with F8 and saves with F12. The two distinct accounts
   receive a withdrawal of amount plus fee and a deposit of amount in one
-  transaction. Subsequent edits and deletes affect each entry independently.
+  transaction. The two entries are linked in
+  `transfer_links`: date, item, and amounts mirror with the fee preserved,
+  category and memo stay independent, and deleting one deletes both. Transfers
+  created before this link existed stay independent.
 - The card list filters by card, payment status, and payment month through
   the end of the selected month; undated charges are excluded. The initial
   filter is unpaid and the next payment month, or the current month if the
@@ -484,6 +487,11 @@ cross-platform rules below.
   charge's payment date and amount plus fee; the card usage date is stored as
   the actual transaction date. These records may duplicate existing entries
   and are not updated by later changes to the card charge.
+- `transaction_links` connects generated account/ledger rows (`src/api/links.rs`).
+  Edits mirror to the partner row and deletes remove both rows; a card charge
+  returns to unpaid when its last payment is deleted. Deleting a charge, card,
+  or account keeps the remaining financial records and only drops or downgrades
+  the link. Every write path must go through these helpers.
 - Ledger, account, and card rows support Ctrl/Shift (Command/Shift on macOS)
   or drag selection and context-menu bulk changes to category, item, and memo;
   an empty memo clears it. Ledger, account, and search rows show the actual

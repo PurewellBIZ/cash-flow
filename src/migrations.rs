@@ -2,36 +2,61 @@ use rusqlite::Transaction;
 
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Error>> {
     let mut version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(0..=2).contains(&version) {
+    if !(0..=3).contains(&version) {
         return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into());
     }
     if version == 0 {
         version = 1;
     }
-    while version < 2 {
+    while version < 3 {
         match version {
             1 => migrate_to_2(tx)?,
+            2 => migrate_to_3(tx)?,
             _ => return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into()),
         }
         version += 1;
     }
-    let table_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='recurring_rules')",
-        [],
-        |row| row.get(0),
-    )?;
-    let column_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('recurring_rules') WHERE name='business_day_adjustment')",
-        [],
-        |row| row.get(0),
-    )?;
-    if table_exists && !column_exists {
-        tx.execute(
-            "ALTER TABLE recurring_rules ADD COLUMN business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next'))",
-            [],
-        )?;
-    }
     Ok(())
+}
+
+fn migrate_to_3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    for (table, column, definition) in [
+        (
+            "recurring_rules",
+            "business_day_adjustment",
+            "TEXT NOT NULL DEFAULT 'none' CHECK (business_day_adjustment IN ('none', 'previous', 'next'))",
+        ),
+        ("account_entries", "category_code", "TEXT"),
+        ("accounts", "sort_order", "INTEGER NOT NULL DEFAULT 0"),
+        ("cards", "sort_order", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        let missing: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)
+                AND NOT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+            [table, column],
+            |row| row.get(0),
+        )?;
+        if missing {
+            tx.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+                [],
+            )?;
+        }
+    }
+    tx.execute_batch(
+        "CREATE TABLE
+    IF NOT EXISTS transaction_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('account_ledger', 'card_payment')),
+        ledger_id INTEGER NOT NULL UNIQUE REFERENCES ledger (id) ON DELETE RESTRICT,
+        account_entry_id INTEGER NOT NULL UNIQUE REFERENCES account_entries (id) ON DELETE RESTRICT,
+        card_charge_id INTEGER REFERENCES card_charges (id) ON DELETE RESTRICT,
+        CHECK ((kind = 'card_payment') = (card_charge_id IS NOT NULL))
+    );
+
+CREATE INDEX IF NOT EXISTS transaction_links_charge ON transaction_links (card_charge_id);
+        PRAGMA user_version = 3;",
+    )
 }
 
 fn migrate_to_2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
