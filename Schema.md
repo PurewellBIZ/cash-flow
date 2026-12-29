@@ -194,7 +194,7 @@
 | `anchor_date` | TEXT | NULL 허용 | 격주 기준일 (`YYYY-MM-DD`); 14일 간격 계산 기준 |
 | `target_type` | TEXT | NOT NULL, 가계부·통장·카드 CHECK | 거래 생성 대상 |
 | `target_id` | INTEGER | NULL 허용 | 통장 또는 카드 식별자 |
-| `sync_ledger` | INTEGER | NOT NULL, 기본값 `0`, 0/1 CHECK | 통장 거래를 가계부에도 생성할지 여부 |
+| `sync_ledger` | INTEGER | NOT NULL, 기본값 `0`, 0/1 CHECK | 사용하지 않음. 통장 대상 반복 거래는 항상 가계부에도 생성 |
 | `title` | TEXT | NOT NULL | 품목 |
 | `amount` | INTEGER | NOT NULL, 0 이상 CHECK | 반복 금액 |
 | `category_code` | TEXT | NOT NULL | 계정과목 코드 |

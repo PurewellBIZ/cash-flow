@@ -419,14 +419,12 @@ button, input, select, textarea {
     color: #b00020
 }
 
-.recurring-sync-ledger,
 .recurring-active {
     display: flex;
     align-items: center;
     gap: 6px
 }
 
-.recurring-sync-ledger input,
 .recurring-active input {
     width: auto
 }

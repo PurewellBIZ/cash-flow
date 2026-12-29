@@ -43,7 +43,6 @@ export async function recurring(version, selectedMonth = '', manage = false) {
     const targetType = form.elements.namedItem('target_type');
     const targetId = form.elements.namedItem('target_id');
     const targetLabel = root.querySelector('.recurring-target-id-label');
-    const syncLedger = root.querySelector('.recurring-sync-ledger');
     const categoryInput = form.elements.namedItem('category_code');
     const daySelect = form.elements.namedItem('execution_day');
     const frequencyInput = form.elements.namedItem('frequency');
@@ -137,7 +136,6 @@ export async function recurring(version, selectedMonth = '', manage = false) {
             option.textContent = `삭제된 ${type === 'account' ? '통장' : '카드'} (${selectedId})`;
             targetId.append(option);
         }
-        syncLedger.hidden = type !== 'account';
         if (selectedId) targetId.value = String(selectedId);
         const selectedCategory = currentData.choices.categories.find((category) => category.code === categoryInput.value);
         if (type === 'card' && selectedCategory && isIncome(selectedCategory.code)) {
@@ -187,7 +185,6 @@ export async function recurring(version, selectedMonth = '', manage = false) {
         setTargetOptions(rule.target_id);
         form.elements.namedItem('anchor_month').value = rule.anchor_month;
         form.elements.namedItem('end_month').value = rule.end_month || '';
-        form.elements.namedItem('sync_ledger').checked = rule.sync_ledger;
         form.elements.namedItem('active').checked = rule.active;
         form.elements.namedItem('memo').value = rule.memo || '';
         itemInput.setValue(rule.title);
@@ -214,7 +211,7 @@ export async function recurring(version, selectedMonth = '', manage = false) {
         for (const rule of rules) {
             const row = cloneTemplate(pageTemplates, 'rule-row').firstElementChild;
             row.classList.toggle('disabled', !rule.active);
-            row.querySelector('.recurring-rule-active').textContent = rule.active ? '사용중' : '중지';
+            row.querySelector('.recurring-rule-active').textContent = rule.active ? '사용🟢' : '중지🔴';
             row.querySelector('.recurring-rule-frequency').textContent = frequencies[rule.frequency];
             row.querySelector('.recurring-rule-day').textContent = rule.execution_type === 'day'
                 ? (rule.execution_day === 31 ? '말일' : `${rule.execution_day}일`)
@@ -445,7 +442,6 @@ export async function recurring(version, selectedMonth = '', manage = false) {
                 anchor_date: frequencyInput.value === 'biweekly' ? anchorDateInput.value : null,
                 target_type: targetType.value,
                 target_id: targetType.value === 'ledger' ? null : Number(targetId.value),
-                sync_ledger: targetType.value === 'account' && form.elements.namedItem('sync_ledger').checked,
                 title,
                 amount,
                 category_code: code,

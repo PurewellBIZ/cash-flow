@@ -54,8 +54,8 @@
                         <label>활성
                             <select class="recurring-active-filter">
                                 <option value="">전체</option>
-                                <option value="true">사용중</option>
-                                <option value="false">중지</option>
+                                <option value="true">사용🟢</option>
+                                <option value="false">중지🔴</option>
                             </select>
                         </label>
                     </div>
@@ -144,8 +144,6 @@
                         <label class="recurring-target-id-label">통장
                             <select name="target_id"></select>
                         </label>
-                        <label class="recurring-sync-ledger"><input name="sync_ledger" type="checkbox"> 가계부에도 함께
-                            기록</label>
                         <label>시작월<input name="anchor_month" type="month" min="1000-01" max="9999-12"
                                 title="월 단위 반복은 시작월을 기준으로 계산하며, 격주는 기준일에서 14일 간격으로 계산합니다." required></label>
                         <label>종료월(선택)<input name="end_month" type="month" min="1000-01" max="9999-12"></label>

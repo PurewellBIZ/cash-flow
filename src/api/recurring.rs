@@ -29,8 +29,6 @@ pub(super) struct RuleInput {
     anchor_date: Option<String>,
     target_type: String,
     target_id: Option<i64>,
-    #[serde(default)]
-    sync_ledger: bool,
     title: String,
     #[serde(deserialize_with = "deserialize_i64_or_string")]
     amount: i64,
@@ -90,7 +88,6 @@ struct RuleView {
     anchor_date: Option<String>,
     target_type: String,
     target_id: Option<i64>,
-    sync_ledger: bool,
     title: String,
     amount: i64,
     category_code: String,
@@ -201,7 +198,6 @@ impl RuleView {
             "target_type": self.target_type,
             "target_id": self.target_id,
             "target_name": target_name,
-            "sync_ledger": self.sync_ledger,
             "title": self.title,
             "amount": self.amount.to_string(),
             "category_code": self.category_code,
@@ -496,7 +492,7 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
         .prepare(
             "SELECT r.id,r.frequency,r.anchor_month,r.execution_type,r.execution_day,
                 r.execution_week,r.execution_weekday,r.anchor_date,r.target_type,r.target_id,
-                r.sync_ledger,r.title,r.amount,r.category_code,c.name,r.end_month,r.memo,
+                0,r.title,r.amount,r.category_code,c.name,r.end_month,r.memo,
                 r.active,r.sort_order,a.bank,a.name,a.is_active,card.company,card.name,card.pay_day,
                 (SELECT MAX(substr(COALESCE(applied_date,occurrence_date),1,7)) FROM recurring_runs history
                  WHERE history.rule_id=r.id AND history.status='applied'),
@@ -523,7 +519,6 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
                 anchor_date: row.get(7)?,
                 target_type: row.get(8)?,
                 target_id: row.get(9)?,
-                sync_ledger: row.get::<_, i64>(10)? != 0,
                 title: row.get(11)?,
                 amount: row.get(12)?,
                 category_code: row.get(13)?,
@@ -751,9 +746,9 @@ fn validate_input(
         .map(|date| date.trim().to_owned())
         .filter(|date| !date.is_empty());
     match input.target_type.as_str() {
-        "ledger" if input.target_id.is_none() && !input.sync_ledger => {}
+        "ledger" if input.target_id.is_none() => {}
         "account" if input.target_id.is_some_and(|id| id > 0) => {}
-        "card" if input.target_id.is_some_and(|id| id > 0) && !input.sync_ledger => {}
+        "card" if input.target_id.is_some_and(|id| id > 0) => {}
         "ledger" | "account" | "card" => return Err("반복 거래 대상을 확인해야 합니다.".into()),
         _ => return Err("반복 거래 대상을 선택해야 합니다.".into()),
     }
@@ -902,7 +897,7 @@ pub(super) async fn create(
             input.anchor_date,
             input.target_type,
             input.target_id,
-            input.sync_ledger as i64,
+            0_i64, // sync_ledger: 사용하지 않는 컬럼
             input.title,
             input.amount,
             input.category_code,
@@ -951,7 +946,7 @@ pub(super) async fn update(
             input.anchor_date,
             input.target_type,
             input.target_id,
-            input.sync_ledger as i64,
+            0_i64, // sync_ledger: 사용하지 않는 컬럼
             input.title,
             input.amount,
             input.category_code,
@@ -1130,28 +1125,26 @@ fn apply_selected(
                 )
                 .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
                 account_entry_id = Some(tx.last_insert_rowid());
-                if rule.sync_ledger {
-                    tx.execute(
-                        "INSERT INTO ledger(date,title,income,expense,category_code,memo)
-                         VALUES(?1,?2,?3,?4,?5,?6)",
-                        params![
-                            item.date,
-                            rule.title,
-                            if is_income { item.amount } else { 0 },
-                            if is_income { 0 } else { item.amount },
-                            rule.category_code,
-                            memo
-                        ],
-                    )
-                    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
-                    ledger_id = Some(tx.last_insert_rowid());
-                    links::link_account_ledger(
-                        &tx,
-                        tx.last_insert_rowid(),
-                        account_entry_id.expect("account entry was just inserted"),
-                    )
-                    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
-                }
+                tx.execute(
+                    "INSERT INTO ledger(date,title,income,expense,category_code,memo)
+                     VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![
+                        item.date,
+                        rule.title,
+                        if is_income { item.amount } else { 0 },
+                        if is_income { 0 } else { item.amount },
+                        rule.category_code,
+                        memo
+                    ],
+                )
+                .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+                ledger_id = Some(tx.last_insert_rowid());
+                links::link_account_ledger(
+                    &tx,
+                    tx.last_insert_rowid(),
+                    account_entry_id.expect("account entry was just inserted"),
+                )
+                .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
             }
             "card" => {
                 let pay_day = parse_pay_day(rule.card_pay_day.as_deref().unwrap_or(""))
@@ -1713,6 +1706,9 @@ mod tests {
             amount: 125000,
             memo: Some("4월 정기비".into()),
         }];
+        // 예전에 저장한 sync_ledger 값과 관계없이 가계부에도 기록한다.
+        db.execute("UPDATE recurring_rules SET sync_ledger=0 WHERE id=2", [])
+            .unwrap();
         let tx = db.transaction().unwrap();
         let created = apply_selected(&tx, "2025-04", &items).unwrap();
         assert!(created[0]["ledger_id"].as_i64().is_some());
