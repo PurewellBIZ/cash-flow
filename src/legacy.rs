@@ -526,7 +526,7 @@ pub(crate) fn import_legacy(
     progress(10, "데이터 교체 준비 중");
     let mut db = db.lock().map_err(|_| "데이터베이스 잠금에 실패했습니다.")?;
     let tx = db.transaction()?;
-    // 카드 테이블을 다시 만들기 전에 참조부터 지운다.
+    
     tx.execute("DELETE FROM transaction_links", [])?;
     tx.execute("DELETE FROM transfer_links", [])?;
     reset_card_tables_for_import(&tx)?;

@@ -132,9 +132,7 @@ CREATE TABLE
         memo TEXT,
         installment_group_id INTEGER,
         installment_number INTEGER,
-        category_code TEXT,
-        sync_ledger INTEGER NOT NULL DEFAULT 0,
-        ledger_managed INTEGER NOT NULL DEFAULT 0
+        category_code TEXT
     );
 
 CREATE INDEX IF NOT EXISTS card_charges_card_date ON card_charges (card_id, used_date);
@@ -160,7 +158,6 @@ CREATE TABLE
         anchor_date TEXT,
         target_type TEXT NOT NULL CHECK (target_type IN ('ledger', 'account', 'card')),
         target_id INTEGER,
-        sync_ledger INTEGER NOT NULL DEFAULT 0 CHECK (sync_ledger IN (0, 1)),
         title TEXT NOT NULL,
         amount INTEGER NOT NULL CHECK (amount >= 0),
         category_code TEXT NOT NULL,
@@ -175,16 +172,10 @@ CREATE TABLE
             (
                 target_type = 'ledger'
                 AND target_id IS NULL
-                AND sync_ledger = 0
             )
             OR (
-                target_type = 'account'
+                target_type IN ('account', 'card')
                 AND target_id IS NOT NULL
-            )
-            OR (
-                target_type = 'card'
-                AND target_id IS NOT NULL
-                AND sync_ledger = 0
             )
         ),
         CHECK (

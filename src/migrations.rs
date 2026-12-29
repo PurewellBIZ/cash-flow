@@ -56,7 +56,132 @@ fn migrate_to_3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 
 CREATE INDEX IF NOT EXISTS transaction_links_charge ON transaction_links (card_charge_id);
         PRAGMA user_version = 3;",
-    )
+    )?;
+    drop_unused_columns(tx)
+}
+
+/// 쓰지 않는 `sync_ledger`, `ledger_managed` 열을 제거한다.
+/// `recurring_rules`는 CHECK 제약 때문에 다시 만들며, 호출자는 외래 키 검사를 꺼 두어야 한다.
+fn drop_unused_columns(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let has_column = |table: &str, column: &str| -> rusqlite::Result<bool> {
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+            [table, column],
+            |row| row.get(0),
+        )
+    };
+    for column in ["sync_ledger", "ledger_managed"] {
+        if has_column("card_charges", column)? {
+            tx.execute(
+                &format!("ALTER TABLE card_charges DROP COLUMN {column}"),
+                [],
+            )?;
+        }
+    }
+    if !has_column("recurring_rules", "sync_ledger")? {
+        return Ok(());
+    }
+    // 삭제한 규칙의 ID를 재사용하지 않도록 AUTOINCREMENT 값을 보존한다.
+    let sequence: Option<i64> = tx.query_row(
+        "SELECT MAX(seq) FROM sqlite_sequence WHERE name='recurring_rules'",
+        [],
+        |row| row.get(0),
+    )?;
+    tx.execute_batch(
+        "CREATE TEMP TABLE recurring_rules_old AS SELECT * FROM recurring_rules;
+        DROP TABLE recurring_rules;
+        CREATE TABLE recurring_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        frequency TEXT NOT NULL CHECK (
+            frequency IN (
+                'weekly',
+                'biweekly',
+                'monthly',
+                'bimonthly',
+                'quarterly',
+                'yearly'
+            )
+        ),
+        anchor_month TEXT NOT NULL,
+        execution_type TEXT NOT NULL CHECK (execution_type IN ('day', 'weekday')),
+        execution_day INTEGER CHECK (execution_day BETWEEN 1 AND 31),
+        execution_week INTEGER CHECK (execution_week BETWEEN 1 AND 5),
+        execution_weekday INTEGER CHECK (execution_weekday BETWEEN 1 AND 7),
+        anchor_date TEXT,
+        target_type TEXT NOT NULL CHECK (target_type IN ('ledger', 'account', 'card')),
+        target_id INTEGER,
+        title TEXT NOT NULL,
+        amount INTEGER NOT NULL CHECK (amount >= 0),
+        category_code TEXT NOT NULL,
+        end_month TEXT,
+        memo TEXT,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        business_day_adjustment TEXT NOT NULL DEFAULT 'none' CHECK (
+            business_day_adjustment IN ('none', 'previous', 'next')
+        ),
+        CHECK (
+            (
+                target_type = 'ledger'
+                AND target_id IS NULL
+            )
+            OR (
+                target_type IN ('account', 'card')
+                AND target_id IS NOT NULL
+            )
+        ),
+        CHECK (
+            (
+                frequency IN ('weekly', 'biweekly')
+                AND execution_type = 'weekday'
+                AND execution_day IS NULL
+                AND execution_week IS NULL
+                AND execution_weekday IS NOT NULL
+            )
+            OR (
+                frequency NOT IN ('weekly', 'biweekly')
+                AND execution_type = 'day'
+                AND execution_day IS NOT NULL
+                AND execution_week IS NULL
+                AND execution_weekday IS NULL
+                AND anchor_date IS NULL
+            )
+            OR (
+                frequency NOT IN ('weekly', 'biweekly')
+                AND execution_type = 'weekday'
+                AND execution_day IS NULL
+                AND execution_week IS NOT NULL
+                AND execution_weekday IS NOT NULL
+                AND anchor_date IS NULL
+            )
+        ),
+        CHECK (
+            (
+                frequency = 'biweekly'
+                AND anchor_date IS NOT NULL
+            )
+            OR (
+                frequency != 'biweekly'
+                AND anchor_date IS NULL
+            )
+        )
+    );
+        INSERT INTO recurring_rules (id,frequency,anchor_month,execution_type,execution_day,execution_week,execution_weekday,anchor_date,target_type,target_id,title,amount,category_code,end_month,memo,active,sort_order,business_day_adjustment)
+            SELECT id,frequency,anchor_month,execution_type,execution_day,execution_week,execution_weekday,anchor_date,target_type,target_id,title,amount,category_code,end_month,memo,active,sort_order,business_day_adjustment FROM recurring_rules_old;
+        DROP TABLE recurring_rules_old;
+        CREATE INDEX recurring_rules_order ON recurring_rules (sort_order, id);",
+    )?;
+    if let Some(sequence) = sequence {
+        tx.execute(
+            "DELETE FROM sqlite_sequence WHERE name='recurring_rules'",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO sqlite_sequence(name,seq) VALUES('recurring_rules',?1)",
+            [sequence],
+        )?;
+    }
+    Ok(())
 }
 
 fn migrate_to_2(tx: &Transaction<'_>) -> rusqlite::Result<()> {

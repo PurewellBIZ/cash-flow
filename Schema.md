@@ -172,8 +172,6 @@
 | `installment_group_id` | INTEGER | NULL 허용 | 같은 할부 건을 묶는 식별자 |
 | `installment_number` | INTEGER | NULL 허용 | 할부 회차 |
 | `category_code` | TEXT | NULL 허용 | 연결된 분류 코드 |
-| `sync_ledger` | INTEGER | NOT NULL, 기본값 `0` | 가계부 거래 동기화 설정 |
-| `ledger_managed` | INTEGER | NOT NULL, 기본값 `0` | 가계부에서 관리하는 거래인지 여부 |
 
 인덱스: `card_charges_card_date(card_id, used_date)`.
 
@@ -194,7 +192,6 @@
 | `anchor_date` | TEXT | NULL 허용 | 격주 기준일 (`YYYY-MM-DD`); 14일 간격 계산 기준 |
 | `target_type` | TEXT | NOT NULL, 가계부·통장·카드 CHECK | 거래 생성 대상 |
 | `target_id` | INTEGER | NULL 허용 | 통장 또는 카드 식별자 |
-| `sync_ledger` | INTEGER | NOT NULL, 기본값 `0`, 0/1 CHECK | 사용하지 않음. 통장 대상 반복 거래는 항상 가계부에도 생성 |
 | `title` | TEXT | NOT NULL | 품목 |
 | `amount` | INTEGER | NOT NULL, 0 이상 CHECK | 반복 금액 |
 | `category_code` | TEXT | NOT NULL | 계정과목 코드 |
@@ -304,6 +301,8 @@
 `schema.sql`은 `PRAGMA user_version`을 `3`으로 설정한다.
 
 ### 버전 3
+
+사용하지 않는 `card_charges.sync_ledger`, `card_charges.ledger_managed`, `recurring_rules.sync_ledger`를 제거한다. `recurring_rules`는 ID와 반영 이력을 유지하며 다시 만든다.
 
 `transaction_links` 테이블을 추가한다. 버전 2에서 조건부로 추가하던 `recurring_rules.business_day_adjustment`, `account_entries.category_code`, `accounts.sort_order`, `cards.sort_order`를 이 마이그레이션에서 처리한다. 버전 2 백업은 복원할 수 있으며 다음 시작 때 마이그레이션한다.
 

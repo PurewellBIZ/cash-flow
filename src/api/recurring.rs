@@ -492,7 +492,7 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
         .prepare(
             "SELECT r.id,r.frequency,r.anchor_month,r.execution_type,r.execution_day,
                 r.execution_week,r.execution_weekday,r.anchor_date,r.target_type,r.target_id,
-                0,r.title,r.amount,r.category_code,c.name,r.end_month,r.memo,
+                r.title,r.amount,r.category_code,c.name,r.end_month,r.memo,
                 r.active,r.sort_order,a.bank,a.name,a.is_active,card.company,card.name,card.pay_day,
                 (SELECT MAX(substr(COALESCE(applied_date,occurrence_date),1,7)) FROM recurring_runs history
                  WHERE history.rule_id=r.id AND history.status='applied'),
@@ -515,28 +515,28 @@ fn load_rules(db: &Connection, month: &str) -> Result<Vec<RuleView>, String> {
                 execution_day: row.get(4)?,
                 execution_week: row.get(5)?,
                 execution_weekday: row.get(6)?,
-                business_day_adjustment: row.get(27)?,
+                business_day_adjustment: row.get(26)?,
                 anchor_date: row.get(7)?,
                 target_type: row.get(8)?,
                 target_id: row.get(9)?,
-                title: row.get(11)?,
-                amount: row.get(12)?,
-                category_code: row.get(13)?,
-                category_name: row.get(14)?,
-                end_month: row.get(15)?,
-                memo: row.get::<_, Option<String>>(16)?.unwrap_or_default(),
-                active: row.get::<_, i64>(17)? != 0,
-                sort_order: row.get(18)?,
-                account_bank: row.get(19)?,
-                account_name: row.get(20)?,
-                account_active: row.get(21)?,
-                card_company: row.get(22)?,
-                card_name: row.get(23)?,
-                card_pay_day: row.get(24)?,
+                title: row.get(10)?,
+                amount: row.get(11)?,
+                category_code: row.get(12)?,
+                category_name: row.get(13)?,
+                end_month: row.get(14)?,
+                memo: row.get::<_, Option<String>>(15)?.unwrap_or_default(),
+                active: row.get::<_, i64>(16)? != 0,
+                sort_order: row.get(17)?,
+                account_bank: row.get(18)?,
+                account_name: row.get(19)?,
+                account_active: row.get(20)?,
+                card_company: row.get(21)?,
+                card_name: row.get(22)?,
+                card_pay_day: row.get(23)?,
                 runs: HashMap::new(),
                 holidays: Arc::clone(&holidays),
-                latest_applied_month: row.get(25)?,
-                run_count: row.get(26)?,
+                latest_applied_month: row.get(24)?,
+                run_count: row.get(25)?,
             })
         })
         .map_err(|err| err.to_string())?
@@ -884,8 +884,8 @@ pub(super) async fn create(
     match db.execute(
         "INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
              execution_week,execution_weekday,anchor_date,target_type,target_id,
-             sync_ledger,title,amount,category_code,end_month,memo,active,business_day_adjustment,sort_order)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,
+             title,amount,category_code,end_month,memo,active,business_day_adjustment,sort_order)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,
              COALESCE((SELECT MAX(sort_order)+1 FROM recurring_rules),0))",
         params![
             input.frequency,
@@ -897,7 +897,6 @@ pub(super) async fn create(
             input.anchor_date,
             input.target_type,
             input.target_id,
-            0_i64, // sync_ledger: 사용하지 않는 컬럼
             input.title,
             input.amount,
             input.category_code,
@@ -934,8 +933,8 @@ pub(super) async fn update(
     match db.execute(
         "UPDATE recurring_rules SET frequency=?1,anchor_month=?2,execution_type=?3,
              execution_day=?4,execution_week=?5,execution_weekday=?6,anchor_date=?7,
-             target_type=?8,target_id=?9,sync_ledger=?10,title=?11,amount=?12,category_code=?13,
-             end_month=?14,memo=?15,active=?16,business_day_adjustment=?17 WHERE id=?18",
+             target_type=?8,target_id=?9,title=?10,amount=?11,category_code=?12,
+             end_month=?13,memo=?14,active=?15,business_day_adjustment=?16 WHERE id=?17",
         params![
             input.frequency,
             input.anchor_month,
@@ -946,7 +945,6 @@ pub(super) async fn update(
             input.anchor_date,
             input.target_type,
             input.target_id,
-            0_i64, // sync_ledger: 사용하지 않는 컬럼
             input.title,
             input.amount,
             input.category_code,
@@ -1155,8 +1153,8 @@ fn apply_selected(
                     .ok_or_else(|| bad_request("카드 결제일을 계산할 수 없습니다."))?;
                 tx.execute(
                     "INSERT INTO card_charges(card_id,used_date,title,amount,fee,installments,paid,
-                         pay_date,memo,category_code,sync_ledger,ledger_managed)
-                     VALUES(?1,?2,?3,?4,0,0,0,?5,?6,?7,0,0)",
+                         pay_date,memo,category_code)
+                     VALUES(?1,?2,?3,?4,0,0,0,?5,?6,?7)",
                     params![
                         rule.target_id,
                         item.date,
@@ -1294,13 +1292,13 @@ mod tests {
              INSERT INTO accounts(id,bank,name,is_active) VALUES(1,'은행','주거래',1);
              INSERT INTO cards(id,company,name,pay_day) VALUES(1,'카드사','신용카드','20');
              INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
-                 execution_week,execution_weekday,anchor_date,target_type,target_id,sync_ledger,
+                 execution_week,execution_weekday,anchor_date,target_type,target_id,
                  title,amount,category_code,end_month,memo,active,sort_order)
-             VALUES('monthly','2025-01','day',31,NULL,NULL,NULL,'ledger',NULL,0,
+             VALUES('monthly','2025-01','day',31,NULL,NULL,NULL,'ledger',NULL,
                     '급여',5000000,'01',NULL,NULL,1,0),
-                   ('quarterly','2025-01','day',15,NULL,NULL,NULL,'account',1,1,
+                   ('quarterly','2025-01','day',15,NULL,NULL,NULL,'account',1,
                     '생활비',100000,'11',NULL,'정기비',1,1),
-                   ('monthly','2025-01','day',15,NULL,NULL,NULL,'card',1,0,
+                   ('monthly','2025-01','day',15,NULL,NULL,NULL,'card',1,
                     '구독료',12000,'11',NULL,NULL,1,2)",
         )
         .unwrap();
@@ -1618,15 +1616,15 @@ mod tests {
         let db = database();
         db.execute_batch(
             "INSERT INTO recurring_rules(frequency,anchor_month,execution_type,execution_day,
-                 execution_week,execution_weekday,anchor_date,target_type,target_id,sync_ledger,
+                 execution_week,execution_weekday,anchor_date,target_type,target_id,
                  title,amount,category_code,active,sort_order)
-             VALUES('weekly','2025-01','weekday',NULL,NULL,5,NULL,'ledger',NULL,0,
+             VALUES('weekly','2025-01','weekday',NULL,NULL,5,NULL,'ledger',NULL,
                     '매주 금요일',100,'11',1,3),
-                   ('biweekly','2025-01','weekday',NULL,NULL,5,'2025-02-07','ledger',NULL,0,
+                   ('biweekly','2025-01','weekday',NULL,NULL,5,'2025-02-07','ledger',NULL,
                     '격주 금요일',200,'11',1,4),
-                   ('monthly','2025-01','weekday',NULL,5,1,NULL,'ledger',NULL,0,
+                   ('monthly','2025-01','weekday',NULL,5,1,NULL,'ledger',NULL,
                     '마지막 월요일',300,'11',1,5),
-                   ('monthly','2025-01','weekday',NULL,2,5,NULL,'ledger',NULL,0,
+                   ('monthly','2025-01','weekday',NULL,2,5,NULL,'ledger',NULL,
                     '두 번째 금요일',400,'11',1,6)",
         )
         .unwrap();
@@ -1706,9 +1704,6 @@ mod tests {
             amount: 125000,
             memo: Some("4월 정기비".into()),
         }];
-        // 예전에 저장한 sync_ledger 값과 관계없이 가계부에도 기록한다.
-        db.execute("UPDATE recurring_rules SET sync_ledger=0 WHERE id=2", [])
-            .unwrap();
         let tx = db.transaction().unwrap();
         let created = apply_selected(&tx, "2025-04", &items).unwrap();
         assert!(created[0]["ledger_id"].as_i64().is_some());

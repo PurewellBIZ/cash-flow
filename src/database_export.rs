@@ -130,6 +130,8 @@ pub(crate) fn table_purpose(table: &str) -> &'static str {
         "category_budgets" => "계정과목별 월 예산",
         "settings" => "앱 설정(잠금 비밀번호 포함)",
         "holidays" => "휴일 및 기념일",
+        "transaction_links" => "거래 간 연결 정보",
+        "transfer_links" => "이체 거래 간 연결 정보",
         _ => "추가 사용자 데이터",
     }
 }

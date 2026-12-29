@@ -792,42 +792,6 @@ fn seed_default_holidays(
     Ok(())
 }
 
-pub(crate) fn import_holiday_file(
-    db: &mut Connection,
-    paths: &StoragePaths,
-    path: &FsPath,
-) -> Result<(usize, usize), Box<dyn std::error::Error>> {
-    let filename = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("파일 이름이 올바르지 않습니다.")?;
-    let json = fs::read_to_string(path).map_err(|err| format!("{filename} 읽기 실패: {err}"))?;
-    let holidays = parse_holidays(filename, &json, false)?;
-    let mut missing = false;
-    {
-        let mut stmt =
-            db.prepare("SELECT EXISTS(SELECT 1 FROM holidays WHERE holiday_date=?1 AND name=?2)")?;
-        for holiday in &holidays {
-            let exists: bool = stmt.query_row(
-                rusqlite::params![holiday.holiday_date, holiday.name],
-                |row| row.get(0),
-            )?;
-            missing |= !exists;
-        }
-    }
-    if !missing {
-        return Ok((0, holidays.len()));
-    }
-    if !paths.session_backup_created.load(Ordering::Acquire) {
-        backup_db(db, &paths.backup).map_err(|err| format!("가져오기 전 백업 실패: {err}"))?;
-        paths.session_backup_created.store(true, Ordering::Release);
-    }
-    let tx = db.transaction()?;
-    let inserted = insert_holidays(&tx, &holidays)?;
-    tx.commit()?;
-    Ok((inserted, holidays.len() - inserted))
-}
-
 pub(crate) fn seed_default_templates(
     tx: &Transaction<'_>,
     banks: bool,
@@ -902,6 +866,14 @@ fn initialize_schema(
     db: &mut Connection,
     new_database: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let foreign_keys: bool = db.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    db.pragma_update(None, "foreign_keys", false)?;
+    let result = apply_schema(db, new_database);
+    db.pragma_update(None, "foreign_keys", foreign_keys)?;
+    result
+}
+
+fn apply_schema(db: &mut Connection, new_database: bool) -> Result<(), Box<dyn std::error::Error>> {
     let app_version = current_app_version()?;
     let tx = db.transaction()?;
     let previous_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -2187,6 +2159,51 @@ mod tests {
         assert!(path.is_file());
         drop(db);
         fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn version_two_drops_unused_columns_and_keeps_rules_and_history(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch("PRAGMA foreign_keys=ON;")?;
+        initialize_schema(&mut db, false)?;
+        // 현재 스키마를 버전 2 형태로 되돌린다.
+        db.execute_batch(
+            "ALTER TABLE card_charges ADD COLUMN sync_ledger INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE card_charges ADD COLUMN ledger_managed INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE recurring_rules ADD COLUMN sync_ledger INTEGER NOT NULL DEFAULT 0
+                 CHECK (sync_ledger = 0 OR target_type = 'account');
+             INSERT INTO recurring_rules(id,frequency,anchor_month,execution_type,execution_day,
+                 target_type,target_id,title,amount,category_code,sync_ledger)
+             VALUES(3,'monthly','2025-01','day',1,'account',1,'a',10,'11',1),
+                   (9,'monthly','2025-01','day',1,'ledger',NULL,'b',10,'11',0);
+             DELETE FROM recurring_rules WHERE id=9;
+             INSERT INTO recurring_runs(rule_id,occurrence_date,status) VALUES(3,'2025-01-01','skipped');
+             PRAGMA user_version=2;",
+        )?;
+        initialize_schema(&mut db, false)?;
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0));
+        assert_eq!(
+            count(
+                "SELECT COUNT(*) FROM pragma_table_info('card_charges')
+                 WHERE name IN ('sync_ledger','ledger_managed')"
+            )?,
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM pragma_table_info('recurring_rules') WHERE name='sync_ledger'")?,
+            0
+        );
+        assert_eq!(count("SELECT rule_id FROM recurring_runs")?, 3);
+        assert_eq!(count("SELECT id FROM recurring_rules")?, 3);
+        assert_eq!(
+            count("SELECT seq FROM sqlite_sequence WHERE name='recurring_rules'")?,
+            9
+        );
+        assert_eq!(count("PRAGMA foreign_keys")?, 1);
+        assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check")?, 0);
+        assert!(db.execute("DELETE FROM recurring_rules", []).is_err());
         Ok(())
     }
 }

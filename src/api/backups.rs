@@ -713,7 +713,6 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|err| err.to_string())
     };
-    // 버전 2 백업은 복원한 뒤 앱을 시작할 때 버전 3으로 마이그레이션한다.
     let current = version(&db)?;
     if current != version(&expected)? && current != 2 {
         return Err("데이터베이스 버전이 현재 앱과 달라.".into());
@@ -735,7 +734,6 @@ pub(crate) fn validate_file(path: &Path, live: Option<&str>) -> Result<(), Strin
             )
             .map_err(|err| err.to_string())?;
         if !exists {
-            // transfer_links는 버전 3 배포 전에 추가해 앱 시작 때 생성한다.
             if name == "transfer_links"
                 || current == 2 && (name == "holidays" || name == "transaction_links")
             {
