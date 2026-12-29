@@ -96,7 +96,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             transferForm.elements.namedItem('date').value = today();
             const transferItem = attachItemAutocomplete(content, itemTemplates, {
                 required: true,
-                onChange() {},
+                onChange() { },
             });
             transferItem.setTemplates(items.items);
             transferItem.input.addEventListener('keydown', (event) => {
@@ -105,11 +105,11 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 }
             });
             attachAmountInput(content, amountTemplates, {
-                label: '이체금액', required: true, onChange() {},
+                label: '이체금액', required: true, onChange() { },
                 container: content.querySelector('.transfer-amount'),
             });
             attachAmountInput(content, amountTemplates, {
-                label: '이체수수료', value: '0', required: true, onChange() {},
+                label: '이체수수료', value: '0', required: true, onChange() { },
                 container: content.querySelector('.transfer-fee'),
             });
             content.querySelector('.transfer-amount input').setAttribute('aria-label', '이체금액');
@@ -240,14 +240,14 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 element.querySelector('.del').onclick = (event) => {
                     event.stopPropagation();
                     if (confirm(row.links?.transfer
-                    ? '이체한 상대 통장의 내역이 함께 삭제됩니다. 삭제할까요?'
-                    : row.links?.card
-                    ? '결제로 생성한 통장·가계부 내역이 함께 삭제되며, 다른 결제 내역이 없으면 카드 거래는 미결제가 됩니다. 삭제할까요?'
-                    : row.links ? '연결된 통장·가계부 내역이 함께 삭제됩니다. 삭제할까요?' : '삭제할까요?')) runAction(async () => {
-                        await api(`/api/accounts/${selectedId}/entries/${row.id}`, { method: 'DELETE' });
-                        if (edit?.id === row.id) reset();
-                        await accounts(version, selectedId);
-                    });
+                        ? '이체한 상대 통장의 내역이 함께 삭제됩니다. 삭제할까요?'
+                        : row.links?.card
+                            ? '결제로 생성한 통장·가계부 내역이 함께 삭제되며, 다른 결제 내역이 없으면 카드 거래는 미결제가 됩니다. 삭제할까요?'
+                            : row.links ? '연결된 통장·가계부 내역이 함께 삭제됩니다. 삭제할까요?' : '삭제할까요?')) runAction(async () => {
+                                await api(`/api/accounts/${selectedId}/entries/${row.id}`, { method: 'DELETE' });
+                                if (edit?.id === row.id) reset();
+                                await accounts(version, selectedId);
+                            });
                 };
                 rowsBody.append(element);
             }
@@ -262,7 +262,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                     ? form.elements.namedItem('category_code').value.trim()
                     : requireCategory(form);
                 const amount = values.get('amount').replace(/,/g, '');
-                const depositEntry = code
+                const depositEntry = code && !edit?.links?.transfer
                     ? isDeposit(code)
                     : BigInt(edit?.deposit || 0) > 0n && BigInt(edit?.withdrawal || 0) === 0n;
                 const body = {

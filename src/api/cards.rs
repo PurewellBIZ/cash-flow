@@ -1968,4 +1968,26 @@ mod tests {
             .unwrap();
         assert_eq!(first["remaining_amount"], "42");
     }
+
+    #[tokio::test]
+    async fn insert_failure_rolls_back_card_installments() {
+        let state = test_state();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_second BEFORE INSERT ON card_charges
+                 WHEN NEW.installment_number=2
+                 BEGIN SELECT RAISE(ABORT, 'insert failed'); END;",
+            )
+            .unwrap();
+        let response = create(State(state.clone()), Path(1), Json(input())).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let db = state.db.lock().unwrap();
+        let count: i64 = db
+            .query_row("SELECT COUNT(*) FROM card_charges", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
 }
