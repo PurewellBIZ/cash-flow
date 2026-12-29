@@ -11,6 +11,8 @@ export async function settings(version) {
     const fontSize = page.querySelector('#font-size');
     const confirmExit = page.querySelector('#confirm-exit');
     const windowMode = page.querySelector('#window-mode');
+    const holidayApiKey = page.querySelector('#holiday-api-key');
+    const holidayApiStatus = page.querySelector('#holiday-api-status');
     day.value = data.settle_day || '';
     startPage.value = data.start_page ?? 'dashboard';
     const storedFont = data.font_family ?? 'Malgun Gothic';
@@ -31,6 +33,10 @@ export async function settings(version) {
     setFontSize(fontSize.value);
     confirmExit.value = data.confirm_exit ?? 'yes';
     windowMode.value = data.window_mode ?? 'normal';
+    let hasHolidayApiKey = Boolean(data.holiday_api_key);
+    holidayApiStatus.textContent = hasHolidayApiKey
+        ? 'API Key가 설정되어 있습니다.' : 'API Key가 설정되지 않았습니다.';
+    if (hasHolidayApiKey) holidayApiKey.placeholder = '(설정됨)';
     const passwordStatus = page.querySelector('#password-status');
     const clearPassword = page.querySelector('#clear-password');
     const updatePasswordStatus = (hasPassword) => {
@@ -82,7 +88,22 @@ export async function settings(version) {
         beforeSave: () => { if (!window.ipc?.postMessage) throw Error('창 모드를 변경할 수 없습니다.'); },
         afterSave: (value) => window.ipc.postMessage(`window-mode:${value}`),
     });
-    page.querySelector('#calendar-update-button').onclick = () => window.startCalendarUpdate();
+    page.querySelector('#calendar-update-button').onclick = () => runAction(async () => {
+        const key = holidayApiKey.value.trim();
+        if (key) {
+            await api('/api/settings', {
+                method: 'PUT',
+                body: JSON.stringify({ key: 'holiday_api_key', value: key }),
+            });
+            holidayApiKey.value = '';
+            holidayApiKey.placeholder = '(설정됨)';
+            holidayApiStatus.textContent = 'API Key가 설정되어 있습니다.';
+            hasHolidayApiKey = true;
+        } else if (!hasHolidayApiKey) {
+            throw Error('공공데이터포털 API Key를 입력해 주세요.');
+        }
+        window.startCalendarUpdate();
+    });
     for (const input of [day, password]) {
         input.onkeydown = (event) => {
             if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {

@@ -71,7 +71,7 @@ pub(super) async fn settings(State(state): State<AppState>) -> Response {
         let (key, value) = row;
         result.insert(
             key.clone(),
-            if key == "app_password" && !value.is_empty() {
+            if matches!(key.as_str(), "app_password" | "holiday_api_key") && !value.is_empty() {
                 json!("(설정됨)")
             } else {
                 json!(value)

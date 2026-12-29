@@ -1,7 +1,7 @@
 use super::{
     build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
-    DatabaseExport, NoticeWindow, CALENDAR_UPDATE_FINISHED, DATABASE_EXPORT,
-    DATABASE_EXPORT_FINISHED, DATABASE_EXPORT_PROGRESS, OPEN_CALENDAR_UPDATE,
+    DatabaseExport, NoticeWindow, CALENDAR_UPDATE_FINISHED, CALENDAR_UPDATE_PROGRESS,
+    DATABASE_EXPORT, DATABASE_EXPORT_FINISHED, DATABASE_EXPORT_PROGRESS, OPEN_CALENDAR_UPDATE,
     OPEN_THIRD_PARTY_NOTICES,
 };
 use crate::{
@@ -359,6 +359,13 @@ pub(crate) fn run(
                 };
             }
             Event::UserEvent(command) => {
+                if command == CALENDAR_UPDATE_PROGRESS {
+                    if let Err(err) = calendar_update.progress(&webview) {
+                        eprintln!("달력 업데이트 진행률 표시 실패: {err}");
+                    }
+                    *control_flow = ControlFlow::Wait;
+                    return;
+                }
                 if command == CALENDAR_UPDATE_FINISHED {
                     if let Err(err) = calendar_update.finish(&webview) {
                         eprintln!("달력 업데이트 결과 표시 실패: {err}");

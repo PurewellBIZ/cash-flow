@@ -17,7 +17,7 @@ const exportsByModule = {
     './components/markdown-view.js': ['initMarkdownView'],
 };
 
-test('calendar update opens the picker and reports progress and completion', async () => {
+test('calendar update reports progress and completion', async () => {
     const calls = [];
     const status = {};
     const progress = {};
@@ -52,9 +52,12 @@ test('calendar update opens the picker and reports progress and completion', asy
     assert.equal(overlay.hidden, false);
     assert.equal(progress.hidden, false);
     assert.equal(close.hidden, true);
-    window.calendarUpdateFinished({ inserted: 2, skipped: 3 });
+    window.calendarUpdateProgress(40, 100);
+    assert.equal(progress.value, 40);
+    assert.match(status.textContent, /40%/);
+    window.calendarUpdateFinished({ inserted: 2, deleted: 3 });
     assert.equal(progress.hidden, true);
-    assert.match(status.textContent, /2건 추가, 3건 유지/);
+    assert.match(status.textContent, /기존 데이터 3건 삭제, 새 데이터 2건 추가/);
     close.onclick();
     assert.equal(overlay.hidden, true);
     assert.ok(calls.includes('restore-focus'));

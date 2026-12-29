@@ -691,14 +691,40 @@ fn current_app_version() -> Result<String, Box<dyn std::error::Error>> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HolidayRecord {
-    holiday_date: String,
-    name: String,
+pub(crate) struct HolidayRecord {
+    pub(crate) holiday_date: String,
+    pub(crate) name: String,
     #[serde(rename = "type")]
-    kind: String,
-    is_holiday: i64,
-    lunar: i64,
-    source: String,
+    pub(crate) kind: String,
+    pub(crate) is_holiday: i64,
+    pub(crate) lunar: i64,
+    pub(crate) source: String,
+}
+
+pub(crate) fn replace_holidays(
+    db: &mut Connection,
+    paths: &StoragePaths,
+    years: &[i32],
+    holidays: &[HolidayRecord],
+) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+    if years.is_empty() {
+        return Ok((0, 0));
+    }
+    if !paths.session_backup_created.load(Ordering::Acquire) {
+        backup_db(db, &paths.backup).map_err(|err| format!("달력 업데이트 전 백업 실패: {err}"))?;
+        paths.session_backup_created.store(true, Ordering::Release);
+    }
+    let tx = db.transaction()?;
+    let mut deleted = 0usize;
+    for year in years {
+        deleted += tx.execute(
+            "DELETE FROM holidays WHERE substr(holiday_date,1,4)=?1",
+            rusqlite::params![year.to_string()],
+        )?;
+    }
+    let inserted = insert_holidays(&tx, holidays)?;
+    tx.commit()?;
+    Ok((inserted, deleted))
 }
 
 fn parse_holidays(
@@ -1506,6 +1532,55 @@ mod tests {
                 .get::<_, i64>(0))?,
             0
         );
+        Ok(())
+    }
+
+    #[test]
+    fn replace_holidays_replaces_only_selected_years() -> Result<(), Box<dyn std::error::Error>> {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cash-flow-holiday-replace-{}-{timestamp}",
+            std::process::id()
+        ));
+        let data = root.join("data");
+        let backup = root.join("backup");
+        fs::create_dir_all(&data)?;
+        let path = data.join("cashflow.sqlite");
+        let mut db = open_db(&path)?;
+        db.execute(
+            "INSERT INTO holidays(holiday_date,name,type,is_holiday,lunar,source) VALUES
+             ('2090-01-01','old','public',1,0,'manual'),
+             ('2091-01-01','old','public',1,0,'manual'),
+             ('2092-01-01','keep','public',1,0,'manual')",
+            [],
+        )?;
+        let paths = StoragePaths::new(&path, &backup)?;
+        let records = vec![HolidayRecord {
+            holiday_date: "2090-01-02".into(),
+            name: "new".into(),
+            kind: "public".into(),
+            is_holiday: 1,
+            lunar: 0,
+            source: "api".into(),
+        }];
+        assert_eq!(
+            replace_holidays(&mut db, &paths, &[2090, 2091], &records)?,
+            (1, 2)
+        );
+        let selected: i64 = db.query_row(
+            "SELECT COUNT(*) FROM holidays WHERE substr(holiday_date,1,4) IN ('2090','2091')",
+            [],
+            |row| row.get(0),
+        )?;
+        let keep: i64 = db.query_row(
+            "SELECT COUNT(*) FROM holidays WHERE holiday_date='2092-01-01'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(selected, 1);
+        assert_eq!(keep, 1);
+        drop(db);
+        fs::remove_dir_all(&root)?;
         Ok(())
     }
 

@@ -41,6 +41,9 @@ window.calendarUpdateStarted = () => {
     calendarUpdateActive = true;
     overlay.querySelector('#calendar-update-status').textContent = '휴일 데이터를 가져오는 중...';
     overlay.querySelector('#calendar-update-progress').hidden = false;
+    const progress = overlay.querySelector('#calendar-update-progress');
+    progress.value = 5;
+    progress.max = 100;
     overlay.querySelector('#calendar-update-close').hidden = true;
     overlay.hidden = false;
     overlay.onkeydown = (event) => {
@@ -62,7 +65,7 @@ window.calendarUpdateFinished = (result) => {
     const status = overlay.querySelector('#calendar-update-status');
     status.textContent = result.error
         ? `달력 업데이트 실패: ${result.error}`
-        : `달력 업데이트 완료: ${result.inserted}건 추가, ${result.skipped}건 유지`;
+        : `달력 업데이트 완료: 기존 데이터 ${result.deleted}건 삭제, 새 데이터 ${result.inserted}건 추가`;
     overlay.querySelector('#calendar-update-progress').hidden = true;
     const close = overlay.querySelector('#calendar-update-close');
     close.hidden = false;
@@ -72,6 +75,15 @@ window.calendarUpdateFinished = (result) => {
         calendarUpdateTrigger?.focus?.();
     };
     close.focus();
+};
+
+window.calendarUpdateProgress = (completed, total) => {
+    const overlay = document.querySelector('#calendar-update');
+    const progress = overlay.querySelector('#calendar-update-progress');
+    progress.max = total;
+    progress.value = completed;
+    overlay.querySelector('#calendar-update-status').textContent =
+        `휴일 데이터를 가져오는 중... ${completed}%`;
 };
 
 window.databaseExportStarted = databaseExportStarted;

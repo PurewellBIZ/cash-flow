@@ -69,8 +69,13 @@
                             1280×800px입니다. F11 키로 창 모드를 전환할 수 있습니다.</small></td>
                 </tr>
                 <tr>
-                    <td>달력 업데이트</td>
-                    <td><button id="calendar-update-button" type="button">휴일 JSON 가져오기</button></td>
+                    <td><label for="holiday-api-key">공공데이터포털 API Key</label></td>
+                    <td>
+                        <div class="settings-value"><input id="holiday-api-key" type="password"
+                                autocomplete="off" aria-describedby="holiday-api-status"><button
+                                id="calendar-update-button" type="button">업데이트</button></div>
+                        <p id="holiday-api-status"></p>
+                    </td>
                 </tr>
             </tbody>
         </table>
