@@ -199,7 +199,11 @@ fn protected_file(path: &Path, live: Option<&str>) -> Result<bool, String> {
 }
 
 fn regular_file(path: &Path) -> Result<bool, String> {
-    let metadata = fs::symlink_metadata(path).map_err(|err| err.to_string())?;
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err.to_string()),
+    };
     if !metadata.file_type().is_file() {
         return Ok(false);
     }
@@ -219,7 +223,13 @@ fn backup_file_path(directory: &Path, name: &str) -> Result<std::path::PathBuf, 
         return Err("백업 폴더명이 올바르지 않습니다.".into());
     }
     let folder = directory.join(name);
-    let metadata = fs::symlink_metadata(&folder).map_err(|err| err.to_string())?;
+    let metadata = match fs::symlink_metadata(&folder) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err("백업 폴더가 존재하지 않습니다.".into())
+        }
+        Err(err) => return Err(err.to_string()),
+    };
     if !metadata.file_type().is_dir() {
         return Err("백업 폴더가 올바르지 않습니다.".into());
     }
@@ -264,7 +274,10 @@ pub(super) async fn files(
             let path = if backup_date(&name).is_some()
                 && entry.file_type().map_err(|err| err.to_string())?.is_dir()
             {
-                let path = backup_file_path(&paths.backup, &name)?;
+                let path = match backup_file_path(&paths.backup, &name) {
+                    Ok(path) => path,
+                    Err(_) => continue,
+                };
                 if !regular_file(&path)? {
                     continue;
                 }
@@ -390,23 +403,30 @@ pub(super) async fn delete_file(
         paths.backup.join(&selection.name)
     };
     let delete = || -> Result<(), String> {
+        if !regular_file(&path)? {
+            return Ok(());
+        }
+        if protected_file(&path, live.as_deref())? {
+            return Err("삭제할 수 없는 파일입니다.".into());
+        }
         #[cfg(windows)]
         let guard = {
             use std::os::windows::fs::OpenOptionsExt;
             use windows::Win32::Storage::FileSystem::{
                 DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_SHARE_READ,
             };
-            fs::OpenOptions::new()
+            match fs::OpenOptions::new()
                 .read(true)
                 .access_mode(FILE_GENERIC_READ.0 | DELETE.0)
                 .share_mode(FILE_SHARE_READ.0)
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
                 .open(&path)
-                .map_err(|err| err.to_string())?
+            {
+                Ok(guard) => guard,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(err) => return Err(err.to_string()),
+            }
         };
-        if !regular_file(&path)? || protected_file(&path, live.as_deref())? {
-            return Err("삭제할 수 없는 파일입니다.".into());
-        }
         #[cfg(windows)]
         let metadata = guard.metadata().map_err(|err| err.to_string())?;
         #[cfg(not(windows))]
@@ -447,7 +467,11 @@ pub(super) async fn delete_file(
             Ok(())
         }
         #[cfg(not(windows))]
-        fs::remove_file(path).map_err(|err| err.to_string())
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.to_string()),
+        }
     };
     match delete() {
         Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
@@ -544,7 +568,10 @@ pub(super) async fn list(
             {
                 continue;
             }
-            let path = backup_file_path(&paths.backup, &name)?;
+            let path = match backup_file_path(&paths.backup, &name) {
+                Ok(path) => path,
+                Err(_) => continue,
+            };
             if !regular_file(&path)? {
                 continue;
             }
@@ -1010,6 +1037,9 @@ mod tests {
         let backup_path = root.join(backup_folder).join("cashflow.sqlite");
         fs::create_dir(backup_path.parent().unwrap()).unwrap();
         fs::copy(&valid, &backup_path).unwrap();
+        fs::create_dir(root.join("20261104_1200")).unwrap();
+        fs::write(root.join("gone.sqlite"), b"will be removed").unwrap();
+        fs::remove_file(root.join("gone.sqlite")).unwrap();
         let alias = root.join("live-alias.sqlite");
         fs::hard_link(&live, &alias).unwrap();
         let journal = root.join("live.sqlite-journal");
@@ -1060,6 +1090,15 @@ mod tests {
             modified: modified.into(),
             size,
         };
+        for (name, size) in [("gone.sqlite", 0), ("20261104_1200", 0)] {
+            let response = delete_file(
+                State(state.clone()),
+                Extension(paths.clone()),
+                Json(selection(name, "", size)),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
         let validate = |selection| {
             validate_managed_file(
                 State(state.clone()),
