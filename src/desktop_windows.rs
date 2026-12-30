@@ -243,7 +243,7 @@ pub(crate) fn run(
     let notices_url = format!("http://{addr}/api/third-party-notices");
     let data_directory = dirs::data_local_dir()
         .ok_or("로컬 앱 데이터 폴더를 찾을 수 없습니다.")?
-        .join("CashFlowRust")
+        .join("cash-flow")
         .join("WebView2");
     let mut web_context = WebContext::new(Some(data_directory));
     let proxy = event_loop.create_proxy();

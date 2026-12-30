@@ -184,16 +184,19 @@ fn api_items(
             ("_type", &"json".to_string()),
         ])
         .send()
-        .map_err(|err| format!("공공데이터포털 호출 실패: {err}"))?;
+        .map_err(|err| format!("공공데이터포털 호출 실패: {}", err.without_url()))?;
     if !response.status().is_success() {
         return Err(format!(
             "공공데이터포털 호출 실패: HTTP {}",
             response.status()
         ));
     }
-    let json: serde_json::Value = response
-        .json()
-        .map_err(|err| format!("공공데이터포털 응답을 읽지 못했습니다: {err}"))?;
+    let json: serde_json::Value = response.json().map_err(|err| {
+        format!(
+            "공공데이터포털 응답을 읽지 못했습니다: {}",
+            err.without_url()
+        )
+    })?;
     let header = json
         .pointer("/response/header")
         .ok_or_else(|| "공공데이터포털 응답 형식이 올바르지 않습니다.".to_owned())?;
@@ -228,7 +231,7 @@ fn fetch_holiday_api(
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
-        .map_err(|err| format!("API 클라이언트를 만들지 못했습니다: {err}"))?;
+        .map_err(|err| format!("API 클라이언트를 만들지 못했습니다: {}", err.without_url()))?;
     let mut records = Vec::new();
     for (stage, (year, operation, is_anniversary)) in years
         .iter()

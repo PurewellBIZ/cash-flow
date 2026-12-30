@@ -590,6 +590,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.40.0.
 
 **License:** MIT
 
+### reqwest 0.12.28
+
+**Source:** [crates.io](https://crates.io/crates/reqwest/0.12.28)
+
+**License:** MIT OR Apache-2.0
+
 ### rusqlite 0.43.0
 
 **Source:** [crates.io](https://crates.io/crates/rusqlite/0.43.0)

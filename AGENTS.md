@@ -5,9 +5,9 @@
 Cash Flow is a Korean-language household accounting desktop
 application for Windows, macOS, and Linux. The main executable contains an
 Axum localhost API, SQLite storage, and a Wry webview interface.
-The application itself has no external network functionality; its only network
-communication is loopback traffic between the UI and local API. User-opened
-external links may connect to external sites.
+The application normally uses only loopback traffic between the UI and local API.
+It can call South Korea's public data portal special-day API to retrieve holiday
+data. User-opened external links may connect to external sites.
 The application is licensed under MIT; retain `LICENSE` in all distributions.
 Third-party components have their own licenses and notices.
 
@@ -118,11 +118,10 @@ only if appropriate by running this in an administrator PowerShell:
 Import-Certificate -FilePath .\dist\cash-flow-msix.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 ```
 
-Self-signing does not replace a publicly trusted release signature. The old
-`CashFlowRust` MSIX has a different identity and certificate and installs as a
-separate app; back up its data before removal and move it to the new app
-manually, and trust the new public certificate. The MSIX does not include
-`cash-flow-import.exe`.
+Self-signing does not replace a publicly trusted release signature. No legacy
+MSIX identity is supported, so previous MSIX data is not migrated
+automatically. Back up data manually before installation. The MSIX does not
+include `cash-flow-import.exe`.
 
 ## Repository Layout
 
@@ -373,10 +372,10 @@ must be absolute or start with `%LOCALDATA%`. `CASHFLOW_DB_PATH` overrides
 only the database file path, not the backup directory. The importer and main
 application use the same INI and override policy.
 
-If the target database does not exist, the application copies previous local
-installed data when available, or `%APPDATA%\CashFlowRust\cashflow.sqlite`.
-Existing document-folder backups are left unchanged. Previous MSIX package
-data may not be migrated automatically across package identities. Removing an
+If the target database does not exist, the application does not migrate legacy
+MSIX data automatically. Existing document-folder backups are left unchanged.
+Previous MSIX package data may not be migrated automatically across package
+identities. Removing an
 MSIX can delete both its data and backups, so keep separate backups.
 
 Automatic backups are created once per app session immediately before the first
@@ -602,7 +601,7 @@ cross-platform rules below.
 - Cancel WebView2's F5 browser accelerator through
   `ICoreWebView2Controller::AcceleratorKeyPressed` without disabling other
   browser accelerator keys.
-- WebView2 data is stored in `%LOCALAPPDATA%\CashFlowRust\WebView2`. Only one
+- WebView2 data is stored in `%LOCALAPPDATA%\cash-flow\WebView2`. Only one
   instance runs per Windows login session; another launch activates it, or
   flashes its taskbar button when Windows prevents activation.
 - F9 opens the configured system or built-in calculator. The built-in

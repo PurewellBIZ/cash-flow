@@ -18,8 +18,8 @@ use windows::{
     },
 };
 
-const WINDOW_MARKER: windows::core::PCWSTR = w!("CashFlowRust.SingleInstance.Window");
-const INSTANCE_NAME: windows::core::PCWSTR = w!("Local\\CashFlowRust.SingleInstance");
+const WINDOW_MARKER: windows::core::PCWSTR = w!("CashFlow.SingleInstance.Window");
+const INSTANCE_NAME: windows::core::PCWSTR = w!("Local\\CashFlow.SingleInstance");
 
 pub(crate) struct Instance {
     handle: HANDLE,
@@ -148,10 +148,10 @@ mod tests {
 
     #[test]
     fn exclusive_lock_blocks_other_threads() {
-        let name = w!("Local\\CashFlowRust.SingleInstance.Test");
+        let name = w!("Local\\CashFlow.SingleInstance.Test");
         let lock = try_acquire_named(name).unwrap().unwrap();
         let blocked = std::thread::spawn(|| {
-            try_acquire_named(w!("Local\\CashFlowRust.SingleInstance.Test"))
+            try_acquire_named(w!("Local\\CashFlow.SingleInstance.Test"))
                 .unwrap()
                 .is_none()
         });

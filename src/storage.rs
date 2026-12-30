@@ -138,16 +138,12 @@ pub(crate) fn application_directories(
             }
         };
         let local = dirs::data_local_dir();
-        let (data, backup, installed) = parse_application_directories(&config, local.as_deref())
+        let (data, backup, _installed) = parse_application_directories(&config, local.as_deref())
             .map_err(|error| format!("설정 파일 오류 ({}): {error}", path.display()))?;
         Ok(ApplicationDirectories {
             data,
             backup,
-            previous_installed_data: local.filter(|_| installed).map(|path| {
-                path.join("CashFlowRust")
-                    .join("data")
-                    .join("cashflow.sqlite")
-            }),
+            previous_installed_data: None,
         })
     }
 }
@@ -246,7 +242,7 @@ pub(crate) fn application_db_path(
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let override_path = std::env::var_os("CASHFLOW_DB_PATH");
     #[cfg(windows)]
-    let legacy = dirs::data_dir().map(|path| path.join("CashFlowRust").join("cashflow.sqlite"));
+    let legacy: Option<PathBuf> = None;
     #[cfg(not(windows))]
     let legacy: Option<PathBuf> = None;
     resolve_db_path(
