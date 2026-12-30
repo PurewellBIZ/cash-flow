@@ -452,6 +452,25 @@ pub(crate) struct NoticeWindow {
     pub window: Window,
 }
 
+fn build_webview(
+    builder: WebViewBuilder<'_>,
+    window: &Window,
+) -> Result<WebView, Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let vbox = window
+            .default_vbox()
+            .ok_or("GTK 컨테이너를 찾을 수 없습니다.")?;
+        Ok(builder.build_gtk(vbox)?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(builder.build(window)?)
+    }
+}
+
 pub(crate) fn build_notice_window(
     target: &EventLoopWindowTarget<usize>,
     web_context: &mut WebContext,
@@ -461,9 +480,8 @@ pub(crate) fn build_notice_window(
         .with_title("")
         .with_inner_size(LogicalSize::new(900.0, 700.0))
         .build(target)?;
-    let webview = WebViewBuilder::new_with_web_context(web_context)
-        .with_url(url)
-        .build(&window)?;
+    let builder = WebViewBuilder::new_with_web_context(web_context).with_url(url);
+    let webview = build_webview(builder, &window)?;
     Ok(NoticeWindow {
         _webview: webview,
         window,

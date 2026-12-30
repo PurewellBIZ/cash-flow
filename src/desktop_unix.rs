@@ -1,5 +1,5 @@
 use super::{
-    build_notice_window, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
+    build_notice_window, build_webview, is_recent_page, load_last_page, save_last_page, CalendarUpdate,
     DatabaseExport, NoticeWindow, CALENDAR_UPDATE_FINISHED, CALENDAR_UPDATE_PROGRESS,
     DATABASE_EXPORT, DATABASE_EXPORT_FINISHED, DATABASE_EXPORT_PROGRESS, OPEN_CALENDAR_UPDATE,
     OPEN_THIRD_PARTY_NOTICES,
@@ -245,7 +245,7 @@ pub(crate) fn run(
     let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
     let ipc_current_page = Rc::clone(&current_page);
 
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+    let builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(&url)
         .with_clipboard(true)
         .with_ipc_handler(move |request| {
@@ -309,8 +309,8 @@ pub(crate) fn run(
             if let Err(err) = download_proxy.send_event(SEARCH_CSV_FINISHED) {
                 eprintln!("CSV 저장 결과 전달 실패: {err}");
             }
-        })
-        .build(&window)?;
+        });
+    let webview = build_webview(builder, &window)?;
 
     let main_window_id = window.id();
     let mut notice_windows: Vec<NoticeWindow> = Vec::new();

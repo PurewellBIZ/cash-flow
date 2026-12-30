@@ -651,6 +651,8 @@ platform-specific mapping above.
   descriptions; keep validation and error messages visible.
 - Preserve the Korean user-facing text and the existing compact desktop
   layout unless the task explicitly asks for a UX change.
+- 알림과 확인에는 시스템 `alert` 또는 `confirm`을 사용하지 않고,
+  각각 `showAlert`와 `showConfirm`만 사용합니다.
 - Use formal Korean declarative sentences for user-facing messages (for
   example, `저장했습니다.` and `삭제할 수 없습니다.`); keep confirmation prompts
   as polite questions (for example, `삭제할까요?`). Do not change
