@@ -23,6 +23,7 @@ legacy-import = ["dep:jetdb"]
 axum = "0.8"
 chrono = "0.4"
 dirs = "7"
+getrandom = "0.4"
 muda = { version = "=0.22.2", default-features = false, features = ["gtk3"] }
 tao = "0.38"
 wry = "0.58.2"

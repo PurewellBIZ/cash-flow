@@ -224,6 +224,12 @@ Bundled by `rusqlite` through `libsqlite3-sys` 0.40.0.
 
 **License:** MIT OR Apache-2.0
 
+### getrandom 0.4.4
+
+**Source:** [crates.io](https://crates.io/crates/getrandom/0.4.4)
+
+**License:** MIT OR Apache-2.0
+
 ### hashbrown 0.17.2
 
 **Source:** [crates.io](https://crates.io/crates/hashbrown/0.17.2)

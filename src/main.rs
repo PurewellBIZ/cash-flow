@@ -5,6 +5,7 @@ mod api;
 mod database_export;
 mod desktop;
 mod menu;
+mod session_token;
 #[cfg(windows)]
 mod restore_windows;
 #[cfg(windows)]
@@ -98,7 +99,10 @@ async fn run(instance: &mut single_instance::Instance) -> Result<bool, Box<dyn s
     let paths = StoragePaths::new(&path, &backup_directory)?;
     let db = Arc::new(Mutex::new(connection));
     let db_for_api = Arc::clone(&db);
-    let app = api::router(db_for_api, Arc::clone(&unlocked)).layer(axum::Extension(paths.clone()));
+    session_token::init()?;
+    let app = api::router(db_for_api, Arc::clone(&unlocked))
+        .layer(axum::Extension(paths.clone()))
+        .layer(axum::middleware::from_fn(session_token::require));
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr: SocketAddr = listener.local_addr()?;
     #[cfg(windows)]

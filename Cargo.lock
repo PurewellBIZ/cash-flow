@@ -244,6 +244,7 @@ dependencies = [
  "axum",
  "chrono",
  "dirs",
+ "getrandom 0.4.4",
  "jetdb",
  "muda",
  "pulldown-cmark",

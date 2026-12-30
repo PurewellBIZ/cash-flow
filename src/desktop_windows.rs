@@ -268,6 +268,7 @@ pub(crate) fn run(
     let current_page = Rc::new(RefCell::new(load_last_page(&db)?));
     let ipc_current_page = Rc::clone(&current_page);
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_initialization_script(crate::session_token::init_script())
         .with_url(&url)
         .with_clipboard(true)
         .with_ipc_handler(move |request| {
