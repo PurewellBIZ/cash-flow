@@ -47,7 +47,7 @@ window.calendarUpdateStarted = () => {
     overlay.querySelector('#calendar-update-close').hidden = true;
     overlay.hidden = false;
     overlay.onkeydown = (event) => {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing) return;
         const close = overlay.querySelector('#calendar-update-close');
         if (event.key === 'Tab') {
             event.preventDefault();
@@ -294,7 +294,7 @@ window.saveActiveInput = saveActiveInput;
 
 document.addEventListener('keydown', (event) => {
     if (platform() !== 'windows' && !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        !event.defaultPrevented && !event.isComposing) {
         if (event.key === 'F5') {
             event.preventDefault();
             return;
@@ -309,16 +309,13 @@ document.addEventListener('keydown', (event) => {
         }
     }
     if (event.target.closest?.('.modal-backdrop')) return;
-    if (primaryModifier(event) && !event.altKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
-        const offset = !event.shiftKey && (event.key === ',' || event.code === 'Comma') ? -1
-            : !event.shiftKey && (event.key === '.' || event.code === 'Period') ? 1
-                : !event.shiftKey && event.key === '[' ? -12
-                    : !event.shiftKey && event.key === ']' ? 12 : null;
+    if (primaryModifier(event) && !event.altKey && !event.defaultPrevented && !event.isComposing) {
+        const offset = event.shiftKey && (event.key === '<' || event.key === ',' || event.code === 'Comma') ? -12
+            : event.shiftKey && (event.key === '>' || event.key === '.' || event.code === 'Period') ? 12
+                : !event.shiftKey && (event.key === ',' || event.code === 'Comma') ? -1
+                    : !event.shiftKey && (event.key === '.' || event.code === 'Period') ? 1 : null;
         if (offset !== null && !document.querySelector('.modal-backdrop:not([hidden])')) {
-            const button = document.querySelector(
-                `#app .transaction-wrap .date-picker button[data-month-offset="${offset}"], ` +
-                `#app .transaction-wrap .card-month-tools button[data-month-offset="${offset}"]`,
-            );
+            const button = document.querySelector(`#app [data-month-offset="${offset}"]:not(:disabled)`);
             if (button) {
                 event.preventDefault();
                 if (!button.disabled) button.click();
@@ -327,7 +324,7 @@ document.addEventListener('keydown', (event) => {
         return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || event.isComposing) return;
     if (event.key === 'F1') {
         event.preventDefault();
         go('ledger');

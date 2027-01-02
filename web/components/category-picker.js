@@ -236,7 +236,7 @@ export function attachCategoryPicker(page, templates, modalTemplates, categories
         add.focus();
     };
     modal.dialog.onkeydown = (event) => {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing) return;
         const editing = event.target.closest?.('input, textarea, select');
         if (event.key === 'Backspace' && !addForm.hidden) {
             if (!editing) event.preventDefault();

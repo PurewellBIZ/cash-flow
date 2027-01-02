@@ -68,7 +68,7 @@ export function attachItemAutocomplete(page, templates, {
         render();
     };
     input.onkeydown = (event) => {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing) return;
         const items = suggestions();
         if (!open || !items.length) return;
         if (event.key === 'Tab' || event.key === 'Enter') {

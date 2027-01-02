@@ -58,7 +58,7 @@ export async function backups(version) {
             return runAction(() => action);
         };
         retention.onkeydown = (event) => {
-            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+            if (event.key === 'Enter' && !event.isComposing) {
                 event.preventDefault();
                 retention.blur();
             }

@@ -18,9 +18,14 @@ export function primaryModifier(event) {
         : event.ctrlKey && !event.metaKey;
 }
 export function monthShortcutTitle(offset) {
-    const key = { '-12': '[', '-1': ',', '1': '.', '12': ']' }[offset];
-    if (!key) throw Error('날짜 단축키가 올바르지 않습니다.');
-    return `${platform() === 'macos' ? '⌘' : 'Ctrl'}+${key}`;
+    const shortcut = {
+        '-12': 'Shift+,',
+        '-1': ',',
+        '1': '.',
+        '12': 'Shift+.',
+    }[offset];
+    if (!shortcut) throw Error('날짜 단축키가 올바르지 않습니다.');
+    return `${platform() === 'macos' ? '⌘' : 'Ctrl'}+${shortcut}`;
 }
 export function setFontFamily(value = 'Malgun Gothic') {
     if (!['Malgun Gothic', 'Gulim', 'Dotum', 'Batang', 'Gungsuh', 'system-ui'].includes(value)) {
@@ -59,7 +64,7 @@ export function attachSelectWheel(select) {
 
 export function attachEnterNavigation(form, categoryPicker, { includeSelect = false } = {}) {
     form.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing ||
             event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         const target = event.target;
         const category = target.matches('.category-picker-trigger');

@@ -27,7 +27,7 @@ export function createModal(templates, { trigger, heading, content, beforeClose,
         }
     });
     dialog.addEventListener('keydown', (event) => {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             close('escape');

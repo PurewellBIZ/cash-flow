@@ -119,7 +119,7 @@ export async function settings(version) {
     });
     for (const input of [day, password]) {
         input.onkeydown = (event) => {
-            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+            if (event.key === 'Enter' && !event.isComposing) {
                 event.preventDefault();
                 input.blur();
             }

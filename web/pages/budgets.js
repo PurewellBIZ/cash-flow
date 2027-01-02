@@ -398,7 +398,7 @@ export async function budgets(version, initialMonth = '') {
     openReportButton.onclick = () => window.go('report', '', month);
 
     form.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing ||
             event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         if (!(event.target instanceof HTMLInputElement)) return;
         event.preventDefault();

@@ -100,7 +100,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
             });
             transferItem.setTemplates(items.items);
             transferItem.input.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' && event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+                if (event.key === 'Enter' && event.defaultPrevented && !event.isComposing) {
                     from.focus();
                 }
             });
@@ -156,7 +156,7 @@ export async function accounts(version, requestedId = '', focusRequest = null) {
                 });
             };
             modal.dialog.addEventListener('keydown', (event) => {
-                if (event.key === 'F12' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+                if (event.key === 'F12' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
                     event.preventDefault();
                     if (!saving) transferForm.requestSubmit(save);
                 }
