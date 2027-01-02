@@ -14,7 +14,7 @@
             <section class="card-management-list" hidden aria-label="카드 목록">
                 <div class="grid">
                     <table class="fixed-action-table card-management-table">
-                        <thead><tr><th>카드사</th><th>카드이름</th><th>카드번호</th><th>결제일</th><th>연결 통장</th><th>결제 예정 금액</th><th>메모</th><th class="action-column">관리</th></tr></thead>
+                        <thead><tr><th>카드사</th><th>카드이름</th><th>카드번호</th><th>결제일</th><th>연결 통장</th><th>결제 예정 금액</th><th>사용여부</th><th>메모</th><th class="action-column">관리</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
@@ -37,7 +37,7 @@
 <template id="card-management-row">
     <tr class="ledger-row" tabindex="0">
         <td class="company"></td><td class="name"></td><td class="card-number"></td><td class="pay-day"></td>
-        <td class="account"></td><td class="payment n"></td><td class="memo"></td>
+        <td class="account"></td><td class="payment n"></td><td class="active"></td><td class="memo"></td>
         <td class="action-column"><button type="button" class="move-up">🔼</button><button type="button" class="move-down">🔽</button><button type="button" class="delete">삭제</button></td>
     </tr>
 </template>

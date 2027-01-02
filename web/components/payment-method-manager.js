@@ -36,6 +36,7 @@ const configs = {
             ['cash_service_limit', '현금서비스', 'optional-amount'],
             ['loan_limit', '대출한도', 'optional-amount'],
             ['issued_at', '발행일', 'date'],
+            ['is_active', '사용여부', 'active'],
             ['card_password', '카드비밀번호', 'password'],
             ['cvc', 'CVC', 'cvc'],
             ['memo', '메모', 'textarea'],
@@ -77,6 +78,7 @@ export async function paymentMethodManager(version, type, selectedId = '') {
         ...emptyForm(config),
         sort_position: String(currentOptions.length + 1),
         ...(type === 'accounts' ? { is_active: '1' } : {}),
+        ...(type === 'cards' ? { is_active: '1' } : {}),
     });
 
     const setError = (message) => {
@@ -103,12 +105,13 @@ export async function paymentMethodManager(version, type, selectedId = '') {
                 ['.bank', item.bank], ['.name', item.name], ['.owner', item.owner],
                 ['.account-number', item.account_number],
                 ['.balance', item.balance_exact == null ? '—' : money(item.balance_exact)],
-                ['.active', item.is_active == null ? '미지정' : Number(item.is_active) === 0 ? '미사용' : '사용중'],
+                ['.active', Number(item.is_active) === 0 ? '미사용' : '사용중'],
                 ['.memo', item.memo],
             ] : [
                 ['.company', item.company], ['.name', item.name], ['.card-number', item.card_number],
                 ['.pay-day', item.pay_day], ['.account', account ? `${account.bank} - ${account.name}` : item.account_id ? `번호 ${item.account_id}` : '—'],
                 ['.payment', item.payment ? money(item.payment.amount) : '—'],
+                ['.active', item.is_active == null ? '사용중' : Number(item.is_active) === 0 ? '미사용' : '사용중'],
                 ['.memo', item.memo],
             ];
             for (const [selector, value] of cells) row.querySelector(selector).textContent = value ?? '';
@@ -144,6 +147,9 @@ export async function paymentMethodManager(version, type, selectedId = '') {
     };
     const setValues = (next) => {
         values = { ...emptyForm(config), ...next };
+        if (type === 'accounts' || type === 'cards') {
+            if (values.is_active === '' || values.is_active == null) values.is_active = '1';
+        }
         initial = { ...values };
         for (const [key, , kind] of config.fields) {
             const input = fields.querySelector(`[data-field="${key}"]`);
@@ -401,7 +407,9 @@ export async function paymentMethodManager(version, type, selectedId = '') {
             if (previous) {
                 const active = previous.is_active;
                 Object.assign(previous, values);
-                if (type === 'accounts' && values.is_active === '') previous.is_active = active;
+                if (type === 'accounts' || type === 'cards') {
+                    if (values.is_active === '') previous.is_active = active;
+                }
             }
             else currentOptions.push({ ...values, id: managedId });
             setValues(values);

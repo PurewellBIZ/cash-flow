@@ -128,7 +128,7 @@ export async function search(version) {
             summaryCount.textContent = `전체 ${money(result.total_count)}건`;
             summaryIncome.textContent = `수입 ${money(result.total_income)}원`;
             summaryExpense.textContent = `지출 ${money(result.total_expense)}원`;
-            summaryNet.textContent = `순수지 ${money(netAmount)}원`;
+            summaryNet.textContent = `수지차액 ${money(netAmount)}원`;
             summaryNet.classList.toggle('red', netAmount < 0n);
         }
         tagSummary.hidden = !result;

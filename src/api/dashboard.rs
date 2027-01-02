@@ -142,7 +142,7 @@ fn calculate(db: &Connection, today: NaiveDate) -> Result<Value, String> {
     }
     let net = income
         .checked_sub(expense)
-        .ok_or("결산 순수지가 정수 범위를 벗어났습니다.")?;
+        .ok_or("결산 수지차액이 정수 범위를 벗어났습니다.")?;
 
     let mut cards = Vec::<Card>::new();
     let mut indices = HashMap::new();

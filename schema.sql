@@ -58,7 +58,7 @@ CREATE TABLE
         legacy_number INTEGER,
         s1 TEXT,
         s2 TEXT,
-        is_active INTEGER,
+        is_active INTEGER NOT NULL DEFAULT 1,
         sort_order INTEGER NOT NULL DEFAULT 0
     );
 
@@ -113,6 +113,7 @@ CREATE TABLE
         cash_period_4 INTEGER,
         s1 TEXT,
         s2 TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
         sort_order INTEGER NOT NULL DEFAULT 0
     );
 
@@ -284,7 +285,8 @@ VALUES
     ('backup_retention_days', '15'),
     ('window_width', '1280'),
     ('window_height', '800'),
-    ('window_mode', 'normal');
+    ('window_mode', 'normal'),
+    ('holiday_last_updated', '');
 
 CREATE TABLE
     IF NOT EXISTS transaction_links (

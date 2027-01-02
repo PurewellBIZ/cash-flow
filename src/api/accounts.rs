@@ -192,7 +192,7 @@ fn save_account(
     let validated = (|| -> Result<_, String> {
         let position = sort_position(input.sort_position)?;
         let active = match input.is_active.as_deref() {
-            None | Some("") => None,
+            None | Some("") => Some(1),
             Some("1") => Some(1),
             Some("0") => Some(0),
             _ => return Err("사용여부를 확인해야 합니다.".to_string()),
@@ -231,7 +231,7 @@ fn save_account(
         );
     }
     let result = if let Some(id) = id {
-        tx.execute("UPDATE accounts SET bank=?,name=?,owner=?,account_number=?,init_balance=?,issued_date=?,maturity_date=?,memo=?,is_active=COALESCE(?,is_active) WHERE id=?",
+        tx.execute("UPDATE accounts SET bank=?,name=?,owner=?,account_number=?,init_balance=?,issued_date=?,maturity_date=?,memo=?,is_active=? WHERE id=?",
             params![bank, name, owner, number, balance, issued, maturity, memo, active, id])
     } else {
         tx.execute("INSERT INTO accounts(id,bank,name,owner,account_number,init_balance,issued_date,maturity_date,memo,is_active,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT MAX(sort_order) FROM accounts),0))",
@@ -304,6 +304,12 @@ fn save_card(
         let company = text(input.company, "카드사", true)?;
         let name = text(input.name, "카드이름", true)?;
         let number = text(input.card_number, "카드번호", true)?;
+        let active = match input.is_active.as_deref() {
+            None | Some("") => Some(1),
+            Some("1") => Some(1),
+            Some("0") => Some(0),
+            _ => return Err("사용여부를 확인해야 합니다.".to_string()),
+        };
         let account_id = input
             .account_id
             .and_then(|value| value.parse::<i64>().ok())
@@ -390,6 +396,7 @@ fn save_card(
             account_date(input.issued_at, "발행일", None)?,
             text(input.memo, "메모", false)?,
             sort_position(input.sort_position)?,
+            active,
         ))
     })();
     let (
@@ -409,6 +416,7 @@ fn save_card(
         issued,
         memo,
         position,
+        active,
     ) = match validated {
         Ok(values) => values,
         Err(message) => return error(message, StatusCode::BAD_REQUEST),
@@ -442,13 +450,13 @@ fn save_card(
     }
     let result = if let Some(id) = id {
         tx.execute(
-            "UPDATE cards SET company=?,name=?,card_number=?,account_id=?,card_password=?,cvc=?,expiry_year=?,expiry_month=?,pay_day=?,billing_start_month=?,billing_start_day=?,billing_end_month=?,billing_end_day=?,credit_limit=?,cash_service_limit=?,loan_limit=?,issued_at=?,memo=? WHERE id=?",
-            params![company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo, id],
+            "UPDATE cards SET company=?,name=?,card_number=?,account_id=?,card_password=?,cvc=?,expiry_year=?,expiry_month=?,pay_day=?,billing_start_month=?,billing_start_day=?,billing_end_month=?,billing_end_day=?,credit_limit=?,cash_service_limit=?,loan_limit=?,issued_at=?,memo=?,is_active=? WHERE id=?",
+            params![company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo, active, id],
         )
     } else {
         tx.execute(
-            "INSERT INTO cards(id,company,name,card_number,account_id,card_password,cvc,expiry_year,expiry_month,pay_day,billing_start_month,billing_start_day,billing_end_month,billing_end_day,credit_limit,cash_service_limit,loan_limit,issued_at,memo,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT MAX(sort_order) FROM cards),0))",
-            params![next, company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo],
+            "INSERT INTO cards(id,company,name,card_number,account_id,card_password,cvc,expiry_year,expiry_month,pay_day,billing_start_month,billing_start_day,billing_end_month,billing_end_day,credit_limit,cash_service_limit,loan_limit,issued_at,memo,is_active,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT MAX(sort_order) FROM cards),0))",
+            params![next, company, name, number, account_id, password, cvc, expiry_year, expiry_month, pay_day, start_month, start_day, end_month, end_day, credit_limit, cash_limit, loan_limit, issued, memo, active],
         )
     };
     match result {
@@ -487,7 +495,7 @@ pub(super) async fn accounts(State(state): State<AppState>) -> Response {
                 "balance_exact": balance.to_string(),
                 "owner": r.get::<_, Option<String>>(4)?,
                 "account_number": r.get::<_, Option<String>>(5)?,
-                "is_active": r.get::<_, Option<i64>>(6)?,
+                "is_active": r.get::<_, i64>(6).unwrap_or(1),
                 "memo": r.get::<_, Option<String>>(7)?,
                 "maturity_date": r.get::<_, Option<String>>(8)?,
             }))
@@ -567,7 +575,7 @@ pub(super) async fn cards(State(state): State<AppState>) -> Response {
         Ok(db) => db,
         Err(e) => return e,
     };
-    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,''),card_number,account_id,memo,billing_start_month,billing_start_day,billing_end_month,billing_end_day FROM cards ORDER BY sort_order,id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
+    let mut stmt = match db.prepare("SELECT id,COALESCE(company,''),COALESCE(name,''),COALESCE(pay_day,''),card_number,account_id,memo,billing_start_month,billing_start_day,billing_end_month,billing_end_day,is_active FROM cards ORDER BY sort_order,id") { Ok(s) => s, Err(e) => return error(e.to_string(), StatusCode::INTERNAL_SERVER_ERROR) };
     let rows = stmt
         .query_map([], |r| {
             let id = r.get::<_, i64>(0)?;
@@ -584,6 +592,7 @@ pub(super) async fn cards(State(state): State<AppState>) -> Response {
                 "billing_start_day": r.get::<_, Option<i64>>(8)?,
                 "billing_end_month": r.get::<_, Option<i64>>(9)?,
                 "billing_end_day": r.get::<_, Option<i64>>(10)?,
+                "is_active": r.get::<_, i64>(11).unwrap_or(1),
                 "payment": payment,
             }))
         })
@@ -953,7 +962,7 @@ pub(super) async fn payment_method_get(
     let sql = if kind == "accounts" {
         "SELECT a.id,a.bank,a.name,a.owner,a.account_number,a.init_balance,a.issued_date,a.maturity_date,a.memo,a.is_active,1+(SELECT COUNT(*) FROM accounts b WHERE b.sort_order<a.sort_order OR (b.sort_order=a.sort_order AND b.id<a.id)) FROM accounts a WHERE a.id=?"
     } else {
-        "SELECT a.id,a.company,a.name,a.pay_day,a.card_number,a.account_id,a.memo,a.account_number,a.card_password,a.cvc,a.expiry_year,a.expiry_month,a.billing_start_month,a.billing_start_day,a.billing_end_month,a.billing_end_day,a.credit_limit,a.cash_service_limit,a.loan_limit,a.issued_at,a.payment_period_1,a.payment_period_2,a.payment_period_3,a.payment_period_4,1+(SELECT COUNT(*) FROM cards b WHERE b.sort_order<a.sort_order OR (b.sort_order=a.sort_order AND b.id<a.id)) FROM cards a WHERE a.id=?"
+        "SELECT a.id,a.company,a.name,a.pay_day,a.card_number,a.account_id,a.memo,a.account_number,a.card_password,a.cvc,a.expiry_year,a.expiry_month,a.billing_start_month,a.billing_start_day,a.billing_end_month,a.billing_end_day,a.credit_limit,a.cash_service_limit,a.loan_limit,a.issued_at,a.payment_period_1,a.payment_period_2,a.payment_period_3,a.payment_period_4,1+(SELECT COUNT(*) FROM cards b WHERE b.sort_order<a.sort_order OR (b.sort_order=a.sort_order AND b.id<a.id)),a.is_active FROM cards a WHERE a.id=?"
     };
     let mut statement = match db.prepare(sql) {
         Ok(statement) => statement,
@@ -971,7 +980,7 @@ pub(super) async fn payment_method_get(
                 "issued_date": row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 "maturity_date": row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                 "memo": row.get::<_, Option<String>>(8)?.unwrap_or_default(),
-                "is_active": row.get::<_, Option<i64>>(9)?.map(|value| if value == 0 { "0" } else { "1" }).unwrap_or(""),
+                "is_active": row.get::<_, i64>(9).map(|value| if value == 0 { "0" } else { "1" }).unwrap_or("1"),
                 "sort_position": row.get::<_, i64>(10)?.to_string(),
             }))
         } else {
@@ -1001,6 +1010,7 @@ pub(super) async fn payment_method_get(
                 "issued_at": row.get::<_, Option<String>>(19)?.map(|value| value.chars().take(10).collect::<String>()).unwrap_or_default(),
                 "billing_legacy_unconverted": start_month.is_none() && legacy_period.iter().any(Option::is_some),
                 "sort_position": row.get::<_, i64>(24)?.to_string(),
+                "is_active": row.get::<_, i64>(25).map(|value| if value == 0 { "0" } else { "1" }).unwrap_or("1"),
             }))
         }
     });

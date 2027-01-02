@@ -1,5 +1,11 @@
 import { api, calculatorMode, cloneTemplate, loadTemplates, platform, runAction, setFontFamily, setFontSize, shell } from '../lib.js';
 
+const formatHolidayUpdateTimestamp = (timestamp) => {
+    if (!timestamp) return '';
+    const match = String(timestamp).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return match ? `${match[1]} ${match[2]} (KST)` : String(timestamp);
+};
+
 export async function settings(version) {
     const [templates, data] = await Promise.all([loadTemplates('settings'), api('/api/settings')]);
     const page = cloneTemplate(templates);
@@ -34,8 +40,15 @@ export async function settings(version) {
     confirmExit.value = data.confirm_exit ?? 'yes';
     windowMode.value = data.window_mode ?? 'normal';
     let hasHolidayApiKey = Boolean(data.holiday_api_key);
-    holidayApiStatus.textContent = hasHolidayApiKey
-        ? 'API Key가 설정되어 있습니다.' : 'API Key가 설정되지 않았습니다.';
+    let lastHolidayUpdate = formatHolidayUpdateTimestamp(data.holiday_last_updated);
+    const updateHolidayApiStatus = () => {
+        holidayApiStatus.textContent = hasHolidayApiKey
+            ? 'API Key가 설정되어 있습니다.' : 'API Key가 설정되지 않았습니다.';
+        if (lastHolidayUpdate) {
+            holidayApiStatus.textContent += ` · 마지막 업데이트: ${lastHolidayUpdate}`;
+        }
+    };
+    updateHolidayApiStatus();
     if (hasHolidayApiKey) holidayApiKey.placeholder = '(설정됨)';
     const passwordStatus = page.querySelector('#password-status');
     const clearPassword = page.querySelector('#clear-password');
@@ -97,8 +110,8 @@ export async function settings(version) {
             });
             holidayApiKey.value = '';
             holidayApiKey.placeholder = '(설정됨)';
-            holidayApiStatus.textContent = 'API Key가 설정되어 있습니다.';
             hasHolidayApiKey = true;
+            updateHolidayApiStatus();
         } else if (!hasHolidayApiKey) {
             throw Error('공공데이터포털 API Key를 입력해 주세요.');
         }

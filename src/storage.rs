@@ -1,5 +1,5 @@
-use chrono::{Local, NaiveDate, NaiveDateTime};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, MAIN_DB};
+use chrono::{FixedOffset, Local, NaiveDate, NaiveDateTime, Utc};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction, MAIN_DB};
 use serde::Deserialize;
 #[cfg(windows)]
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
@@ -719,6 +719,17 @@ pub(crate) fn replace_holidays(
         )?;
     }
     let inserted = insert_holidays(&tx, holidays)?;
+    let kst = Utc::now()
+        .with_timezone(&FixedOffset::east_opt(9 * 3600).expect("KST offset is valid"))
+        .format("%Y-%m-%d %H:%M:%S+09:00")
+        .to_string();
+    tx.execute(
+        "INSERT INTO settings(setting_key,setting_value,updated_at)
+         VALUES('holiday_last_updated',?1,CURRENT_TIMESTAMP)
+         ON CONFLICT(setting_key) DO UPDATE
+         SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP",
+        params![kst],
+    )?;
     tx.commit()?;
     Ok((inserted, deleted))
 }
@@ -1175,6 +1186,20 @@ mod tests {
                 })?;
             assert_eq!(order, 7);
         }
+        let active: Option<i64> = db.query_row(
+            "SELECT is_active FROM cards WHERE id=2",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(active, Some(1));
+        db.execute("UPDATE cards SET is_active=0 WHERE id=2", [])?;
+        initialize_schema(&mut db, false)?;
+        let active: Option<i64> = db.query_row(
+            "SELECT is_active FROM cards WHERE id=2",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(active, Some(0));
         assert_eq!(
             db.query_row(
                 "SELECT category_code FROM account_entries WHERE id=3",
@@ -1508,6 +1533,12 @@ mod tests {
         )?;
         assert_eq!(selected, 1);
         assert_eq!(keep, 1);
+        let last_updated: String = db.query_row(
+            "SELECT setting_value FROM settings WHERE setting_key='holiday_last_updated'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert!(last_updated.ends_with("+09:00"));
         drop(db);
         fs::remove_dir_all(&root)?;
         Ok(())

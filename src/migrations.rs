@@ -5,6 +5,7 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Er
     if !(0..=3).contains(&version) {
         return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into());
     }
+    ensure_card_is_active(tx)?;
     if version == 0 {
         version = 1;
     }
@@ -15,6 +16,30 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), Box<dyn std::error::Er
             _ => return Err(format!("지원하지 않는 데이터베이스 버전입니다: {version}").into()),
         }
         version += 1;
+    }
+    Ok(())
+}
+
+fn ensure_card_is_active(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    for table in ["accounts", "cards"] {
+        let missing: bool = tx.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='{table}')
+                 AND NOT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='is_active')"
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        if missing {
+            tx.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"),
+                [],
+            )?;
+        }
+        tx.execute(
+            &format!("UPDATE {table} SET is_active=1 WHERE is_active IS NULL"),
+            [],
+        )?;
     }
     Ok(())
 }

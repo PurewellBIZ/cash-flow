@@ -1318,7 +1318,7 @@ mod tests {
             assert!(body["error"]
                 .as_str()
                 .unwrap()
-                .contains("순수지 계산 중 정수 오버플로"));
+                .contains("수지차액 계산 중 정수 오버플로"));
         })
         .await
         .unwrap();
@@ -2583,7 +2583,7 @@ mod tests {
             assert_eq!(list[0]["is_active"], -1);
             assert_eq!(list[0]["memo"], "Memo");
             assert_eq!(list[1]["is_active"], 0);
-            assert!(list[2]["is_active"].is_null());
+            assert_eq!(list[2]["is_active"], 1);
 
             request(
                 address,
@@ -2725,7 +2725,7 @@ mod tests {
                 r#"{"bank":"Bank","name":"First","owner":"Owner","account_number":"123","issued_date":"legacy date","is_active":""}"#);
             let legacy = request(address, "GET", "/api/accounts/manage?id=1", "");
             assert_eq!(legacy["issued_date"], "legacy date");
-            assert_eq!(legacy["is_active"], "");
+            assert_eq!(legacy["is_active"], "1");
             assert_eq!(request(address, "GET", "/api/accounts/manage?id=2", "")["is_active"], "1");
             test_db.lock().unwrap().execute_batch(
                 "CREATE TRIGGER reject_order BEFORE UPDATE OF sort_order ON accounts

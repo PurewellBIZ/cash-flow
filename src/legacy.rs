@@ -94,7 +94,7 @@ fn legacy_account_active(value: &str) -> Result<Option<i64>, Box<dyn std::error:
     match value.trim() {
         "0" => Ok(Some(1)),
         "1" => Ok(Some(0)),
-        "" => Ok(None),
+        "" => Ok(Some(1)),
         value => Err(format!("통장정보: 잘못된 사용여부: {value}").into()),
     }
 }
@@ -643,7 +643,7 @@ mod tests {
     fn account_usage_uses_legacy_convention() {
         assert_eq!(legacy_account_active("0").unwrap(), Some(1));
         assert_eq!(legacy_account_active("1").unwrap(), Some(0));
-        assert_eq!(legacy_account_active("  ").unwrap(), None);
+        assert_eq!(legacy_account_active("  ").unwrap(), Some(1));
         assert!(legacy_account_active("2").is_err());
     }
 
@@ -938,7 +938,7 @@ mod tests {
             let expected = match legacy_value(&row, "통장정보", "사용여부")?.trim() {
                 "0" => Some(1),
                 "1" => Some(0),
-                "" => None,
+                "" => Some(1),
                 value => return Err(format!("unexpected example account usage: {value}").into()),
             };
             let actual: Option<i64> =

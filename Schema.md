@@ -85,7 +85,7 @@
 | `legacy_number` | INTEGER | NULL 허용 | 이전 가계부의 계좌 번호 |
 | `s1` | TEXT | NULL 허용 | 이전 데이터 호환용 값 |
 | `s2` | TEXT | NULL 허용 | 이전 데이터 호환용 값 |
-| `is_active` | INTEGER | NULL 허용 | 사용 여부 (`1`: 사용, `0`: 미사용, NULL: 미상) |
+| `is_active` | INTEGER | NOT NULL, 기본값 `1` | 사용 여부 (`1`: 사용, `0`: 미사용) |
 | `sort_order` | INTEGER | NOT NULL, 기본값 `0` | 계좌 목록 표시 순서 |
 
 ## `account_entries` — 계좌 입출금 내역
@@ -147,6 +147,7 @@
 | `cash_period_4` | INTEGER | NULL 허용 | 현금 서비스 주기 설정 4 |
 | `s1` | TEXT | NULL 허용 | 이전 데이터 호환용 값 |
 | `s2` | TEXT | NULL 허용 | 이전 데이터 호환용 값 |
+| `is_active` | INTEGER | NOT NULL, 기본값 `1` | 사용 여부 (`1`: 사용, `0`: 미사용) |
 | `sort_order` | INTEGER | NOT NULL, 기본값 `0` | 카드 목록 표시 순서 |
 
 인덱스: `cards_account(account_id)`.
@@ -269,7 +270,7 @@
 | `setting_value` | TEXT | NOT NULL | 설정값 |
 | `updated_at` | TEXT | NOT NULL, 기본값 `CURRENT_TIMESTAMP` | 마지막 갱신 시각 |
 
-초기 설정: `settle_day`(결산일, `25`), `start_page`(첫화면, `dashboard`), `last_page`(최근 사용한 페이지, `dashboard`; 요약·가계부·통장·카드·달력 중 하나를 정상 종료 시 저장), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `system`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`). 앱은 `last_app_version`에 앱 버전과 UTC 빌드 날짜를 기록한다. 값이 바뀌면 내장 휴일 JSON에서 누락된 `(holiday_date, name)` 행만 추가하며, 기존 행은 덮어쓰거나 삭제하지 않는다. 이 값은 휴일 삽입과 같은 트랜잭션에서 갱신된다. `start_page`는 `dashboard`, `ledger`, `accounts`, `cards`, `calendar`, `recent` 중 하나이며, `recent`는 마지막 정상 종료 시 요약·가계부·통장·카드·달력 중 마지막 사용 화면을 다시 연다. `calculator_mode`는 `system` 또는 `component`이며, 기존 `windows`를 포함한 다른 값은 저장값을 변경하지 않고 `system`으로 처리한다. `font_family`에는 Windows 글꼴 이름 또는 `system-ui`를 저장할 수 있다. 개발 중인 macOS/Linux에서는 저장된 Windows 글꼴을 변경하지 않고 시스템 글꼴을 사용한다. 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
+초기 설정: `settle_day`(결산일, `25`), `start_page`(첫화면, `dashboard`), `last_page`(최근 사용한 페이지, `dashboard`; 요약·가계부·통장·카드·달력 중 하나를 정상 종료 시 저장), `app_password`(앱 잠금 비밀번호, 빈 문자열), `calculator_mode`(계산기 모드, `system`), `font_family`(글꼴, `Malgun Gothic`), `font_size`(글꼴 크기, `14`), `confirm_exit`(종료 확인, `yes`), `backup_retention_days`(백업 보관 일수, `15`), `window_width`/`window_height`(일반 창의 기본 내부 크기, `1280`/`800`픽셀), `window_mode`(창 모드, `normal`), `holiday_last_updated`(마지막 공공데이터포털 달력 업데이트 시각, 빈 문자열 또는 `YYYY-MM-DD HH:mm:ss+09:00`). 앱은 `last_app_version`에 앱 버전과 UTC 빌드 날짜를 기록한다. 값이 바뀌면 내장 휴일 JSON에서 누락된 `(holiday_date, name)` 행만 추가하며, 기존 행은 덮어쓰거나 삭제하지 않는다. 이 값은 휴일 삽입과 같은 트랜잭션에서 갱신된다. `start_page`는 `dashboard`, `ledger`, `accounts`, `cards`, `calendar`, `recent` 중 하나이며, `recent`는 마지막 정상 종료 시 요약·가계부·통장·카드·달력 중 마지막 사용 화면을 다시 연다. `calculator_mode`는 `system` 또는 `component`이며, 기존 `windows`를 포함한 다른 값은 저장값을 변경하지 않고 `system`으로 처리한다. `font_family`에는 Windows 글꼴 이름 또는 `system-ui`를 저장할 수 있다. 개발 중인 macOS/Linux에서는 저장된 Windows 글꼴을 변경하지 않고 시스템 글꼴을 사용한다. 백업 보관 일수는 1~4294967295의 정수이며 일반 백업과 가져오기 전 백업에 적용한다. 일반 창 크기는 1280×800픽셀보다 작게 설정할 수 없으며, 마지막 일반 창 크기를 저장한다. 창 모드는 `normal`(일반 크기) 또는 `fullscreen`(전체 화면)이다.
 
 ## `transaction_links` — 거래 연결
 

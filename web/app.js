@@ -66,6 +66,22 @@ window.calendarUpdateFinished = (result) => {
     status.textContent = result.error
         ? `달력 업데이트 실패: ${result.error}`
         : `달력 업데이트 완료: 기존 데이터 ${result.deleted}건 삭제, 새 데이터 ${result.inserted}건 추가`;
+    if (!result.error) {
+        const settingsStatus = document.querySelector('#holiday-api-status');
+        if (settingsStatus) {
+            const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Seoul',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+            }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+            const timestamp = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} (KST)`;
+            settingsStatus.textContent = `API Key가 설정되어 있습니다. · 마지막 업데이트: ${timestamp}`;
+        }
+    }
     overlay.querySelector('#calendar-update-progress').hidden = true;
     const close = overlay.querySelector('#calendar-update-close');
     close.hidden = false;
@@ -336,6 +352,69 @@ document.addEventListener('keydown', (event) => {
         saveActiveInput(true);
     }
 });
+
+function setupCopyContextMenu() {
+    const menu = document.createElement('div');
+    menu.className = 'bulk-context-menu copy-context-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const copyItem = document.createElement('button');
+    copyItem.type = 'button';
+    copyItem.setAttribute('role', 'menuitem');
+    copyItem.textContent = '복사';
+    menu.append(copyItem);
+    document.body.append(menu);
+
+    let copyText = '';
+    const closeMenu = () => {
+        menu.hidden = true;
+        document.removeEventListener('pointerdown', closeOutside);
+        document.removeEventListener('keydown', closeOnEscape);
+    };
+    const closeOutside = (event) => {
+        if (!menu.contains(event.target)) closeMenu();
+    };
+    const closeOnEscape = (event) => {
+        if (event.key === 'Escape') closeMenu();
+    };
+
+    document.addEventListener('contextmenu', (event) => {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+
+        const target = event.target instanceof Element ? event.target : null;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+            copyText = target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0);
+        } else {
+            copyText = document.getSelection()?.toString() ?? '';
+        }
+        if (!copyText) {
+            closeMenu();
+            return;
+        }
+
+        menu.hidden = false;
+        const bounds = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(0, Math.min(event.clientX, window.innerWidth - bounds.width))}px`;
+        menu.style.top = `${Math.max(0, Math.min(event.clientY, window.innerHeight - bounds.height))}px`;
+        document.addEventListener('pointerdown', closeOutside);
+        document.addEventListener('keydown', closeOnEscape);
+        copyItem.focus();
+    });
+
+    copyItem.onclick = async () => {
+        const text = copyText;
+        closeMenu();
+        try {
+            if (!navigator.clipboard?.writeText) throw Error('클립보드를 사용할 수 없습니다.');
+            await navigator.clipboard.writeText(text);
+        } catch (error) {
+            showAlert(`복사하지 못했습니다: ${error.message}`);
+        }
+    };
+}
+
+setupCopyContextMenu();
 
 async function start() {
     const app = document.querySelector('#app');

@@ -945,6 +945,10 @@ body.selecting-rows {
     background: #e4eefc
 }
 
+.copy-context-menu {
+    min-width: 120px
+}
+
 .selection-sum-result {
     display: flex;
     gap: 8px

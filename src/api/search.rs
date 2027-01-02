@@ -262,7 +262,7 @@ pub(super) async fn search(
         Some(amount) => amount,
         None => {
             return error(
-                "검색 결과 순수지 계산 중 정수 오버플로가 발생했습니다.",
+                "검색 결과 수지차액 계산 중 정수 오버플로가 발생했습니다.",
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
